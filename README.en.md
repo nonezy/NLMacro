@@ -87,7 +87,7 @@ NLMacro recognizes parts of the game UI from window screenshots and sends mouse 
 
 ## Launch the game and run the macro
 
-- **Open Nightcap** starts the Nightcap Flatpak with merchant diagnostics. Nightcap logs merchant announcements even when the game chat is closed.
+- **Open Nightcap** starts the Nightcap Flatpak with [ExpChat diagnostics](#nightcap-with-expchat-diagnostics).
 - **Open Sober** opens the Roblox private server link saved under **Notifications → Private server**.
 - **Nightcap via proxy** and **Sober via proxy** use the entered **SOCKS5 port**. Run a local SOCKS5 proxy on the same computer, with UDP support and no authentication. Close any running copy of the game client before using a proxy launch button.
 
@@ -97,7 +97,27 @@ Enter Sol’s RNG, click **Start**, then switch back to the game window. You can
 
 Enter a Discord webhook URL on the **Notifications** tab, enable **Send notifications**, and select the events you want to receive. **Test webhook** checks access without sending a message. The optional private server link is included in alerts for biome starts and merchant arrivals. Controller alerts require a confirmed biome change after use.
 
-**Merchant detection is verified only in Nightcap.** Nightcap with `ExpChat` diagnostics works with the game chat closed. In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
+### Nightcap with ExpChat diagnostics
+
+**Merchant detection is verified only in Nightcap.** `ExpChat` records merchant announcements in the Nightcap log even when the game chat is closed.
+
+1. Close Nightcap if you already started it from the desktop menu.
+2. Open NLMacro and click **Open Nightcap**. If you use SOCKS5, click **Nightcap via proxy**. Both buttons enable `ExpChat` for that launch.
+3. Join Sol’s RNG. Select the merchants you want under **Notifications**, then click **Start** in NLMacro. Start monitoring before a merchant arrives, since the macro skips earlier events.
+
+To start the Nightcap Flatpak manually, close any running Nightcap window and run this command in a terminal:
+
+```sh
+flatpak run \
+  --env='MOCKTAIL_CLIENT_SETTINGS_OVERRIDES_JSON={"FStringDebugLuaLogLevel":"trace","FStringDebugLuaLogPattern":"ExpChat/mountClientApp"}' \
+  io.github.CoderDayton.nightcap
+```
+
+Repeat the command each time you want diagnostics in a manual launch. On KDE Plasma and labwc, use the NLMacro launch buttons for fishing and gameplay input. They also configure XWayland.
+
+When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off both fishing and controller automation before clicking **Start**.
+
+In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
 
 ## Terminal commands
 
