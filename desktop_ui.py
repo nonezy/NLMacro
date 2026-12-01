@@ -137,11 +137,22 @@ class Window:
         self.test_button = ttk.Button(discord, text=tr("Проверить вебхук"), command=self.test_webhook)
         self.test_button.grid(row=4, column=1, sticky="w", pady=(4, 0))
         events = self.section(notifications, tr("События"))
-        for index, (key, label) in enumerate(desktop_config.NOTIFICATION_LABELS.items()):
-            self.check(events, tr(label), key, index // 2 + 1, index % 2 * 2)
-        ttk.Label(events, text=tr("В Nightcap объявления видны в журнале при закрытом чате."),
-                  style="CardMuted.TLabel").grid(row=5, column=0, columnspan=4, sticky="w", pady=(3, 0))
-        self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 6, 0)
+        event_rows = (
+            ("notify_biome_start", "notify_biome_end"),
+            ("notify_mari", "notify_rin"),
+            ("notify_jester", "notify_status"),
+            ("notify_br",),
+            ("notify_sc",),
+        )
+        for row, keys in enumerate(event_rows, 1):
+            for col, key in enumerate(keys):
+                label = tr(desktop_config.NOTIFICATION_LABELS[key])
+                self.check(events, label, key, row, col * 2, span=4 if len(keys) == 1 else 2)
+        ttk.Label(events, text=tr("Обнаружение торговцев проверено только в Nightcap.\n"
+                                  "В Sober распознавание открытого чата через OCR экспериментальное."),
+                  style="CardMuted.TLabel", justify="left", wraplength=520).grid(
+            row=6, column=0, columnspan=4, sticky="w", pady=(3, 0))
+        self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 7, 0, span=4)
 
         actions = ttk.Frame(shell)
         actions.pack(fill="x", pady=(2, 5))
@@ -180,9 +191,9 @@ class Window:
         ttk.Label(card, text=title, style="Section.TLabel").grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 3))
         return card
 
-    def check(self, parent, text, key, row, column):
+    def check(self, parent, text, key, row, column, *, span=2):
         ttk.Checkbutton(parent, text=text, variable=self.fields[key]).grid(
-            row=row, column=column, columnspan=2, sticky="w", padx=(0, 12))
+            row=row, column=column, columnspan=span, sticky="w", padx=(0, 12))
 
     def links(self):
         return discord_notify.webhook_settings(self.fields["webhook_url"].get(), self.fields["private_server"].get())

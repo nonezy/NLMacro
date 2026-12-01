@@ -16,11 +16,59 @@ chmod +x NLMacro-x86_64.AppImage
 
 Для установки в меню приложений запусти `./NLMacro-x86_64.AppImage --appimage-extract-and-run --install`. Установка выполняется для текущего пользователя. AppImage содержит Python, Tkinter, OpenCV, модели OCR и tun2proxy. Команда `--doctor` проверяет встроенные компоненты, внешний клиент Roblox, системные утилиты и доступ к устройствам ввода. `--appimage-extract-and-run` позволяет запускать AppImage там, где FUSE недоступен.
 
-Roblox запускается отдельно через Flatpak Nightcap или Sober. Для управления игрой нужен доступ на запись к `/dev/uinput`, а для прокси — локальный SOCKS5 с UDP и доступ к `/dev/net/tun`.
+Roblox запускается отдельно через Flatpak Nightcap или Sober. Для управления игрой нужен доступ к `/dev/uinput`. Если запускаешь клиент через прокси, также пригодятся локальный SOCKS5 с UDP и доступ к `/dev/net/tun`. Ниже описано, [как выдать права](#доступ-к-устройствам).
+
+## Доступ к устройствам
+
+Открой терминал под своим обычным пользователем. Если `--doctor` уже показывает `OK` для нужного устройства, этот раздел можно пропустить. `sudo` нужен только для настройки Linux. Сам NLMacro запускай из обычного сеанса.
+
+### Клавиатура и мышь — `/dev/uinput`
+
+Это устройство позволяет NLMacro отправлять нажатия и движения мыши. Команды загружают модуль сейчас и при следующих загрузках, затем выдают доступ пользователям группы `nlmacro`. [Документация Linux](https://docs.kernel.org/input/uinput.html) · [Правила udev](https://www.freedesktop.org/software/systemd/man/latest/udev.html)
+
+```sh
+sudo modprobe uinput
+printf '%s\n' uinput | sudo tee /etc/modules-load.d/nlmacro-uinput.conf
+getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
+sudo usermod -aG nlmacro "$(id -un)"
+printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="nlmacro", MODE="0660"' \
+  | sudo tee /etc/udev/rules.d/99-nlmacro-uinput.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput
+```
+
+Выйди из графического сеанса и войди снова, чтобы применилось членство в группе. Проверь доступ без `sudo`:
+
+```sh
+test -w /dev/uinput && echo "uinput: OK"
+```
+
+### Туннель SOCKS5 — `/dev/net/tun`
+
+Этот раздел нужен только для кнопок **Nightcap через прокси** и **Sober через прокси**. Если файла нет, загрузи модуль и включи его загрузку при старте системы. [Документация Linux по TUN/TAP](https://docs.kernel.org/networking/tuntap.html) · [Загрузка модулей при старте](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html)
+
+```sh
+sudo modprobe tun
+printf '%s\n' tun | sudo tee /etc/modules-load.d/nlmacro-tun.conf
+test -r /dev/net/tun && test -w /dev/net/tun && echo "TUN: OK"
+```
+
+Если файл уже есть, но проверка не выдаёт `TUN: OK`, выдай доступ группе `nlmacro`:
+
+```sh
+getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
+sudo usermod -aG nlmacro "$(id -un)"
+printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="tun", GROUP="nlmacro", MODE="0660"' \
+  | sudo tee /etc/udev/rules.d/99-nlmacro-tun.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=tun
+```
+
+Выйди из графического сеанса и войди снова, затем повтори проверку. Для туннеля нужны также разрешённые пользовательские пространства имён. Команда `unshare --user --map-root-user --net --mount true` проверяет это без `sudo`. Если получишь `Operation not permitted`, проверь настройки и документацию своего дистрибутива.
 
 ## Установка из исходников
 
-Нужны Sober, доступ на запись к `/dev/uinput`, системный Python с Tkinter и `uv` либо Python 3.12 с `venv`. На CachyOS/Arch системный Tkinter входит в пакет `tk`. Системные пакеты для сборки `evdev` могут понадобиться при отсутствии готового колеса.
+Нужны Nightcap или Sober, доступ на запись к `/dev/uinput`, системный Python с Tkinter и `uv` либо Python 3.12 с `venv`. На CachyOS/Arch системный Tkinter входит в пакет `tk`. Системные пакеты для сборки `evdev` могут понадобиться при отсутствии готового колеса.
 
 Из распакованной папки:
 
@@ -53,9 +101,11 @@ NLMacro распознаёт интерфейс игры по снимкам о�
 
 Во вкладке **Уведомления** введи URL вебхука, включи **Отправлять уведомления** и выбери события. Начало и окончание биома, появление каждого торговца (Mari, Rin, Jester), успешное использование каждого контроллера и запуск с остановкой макроса настраиваются отдельно. Кнопка **Проверить вебхук** проверяет доступ без публикации в канале. Настройки применяются при следующем запуске сеанса и сохраняются в `${XDG_CONFIG_HOME:-~/.config}/mmacro-linux/desktop.json`.
 
-Чтобы обнаруживать торговцев при закрытом чате, запусти Flatpak-версию Nightcap через кнопку **Открыть Nightcap** или команду `./mmacro nightcap`. Диагностика `ExpChat` действует на один запуск. Войди в Sol’s RNG и нажми **Запустить** в NLMacro. Прибытия выбранных торговцев видны в журнале сеанса, а при включённом Discord отправляются на вебхук. Чтобы получать уведомления без рыбалки и применения контроллеров, отключи обе опции автоматизации перед запуском.
+**Обнаружение торговцев подтверждено только в Nightcap.** Чтобы получать события при закрытом чате, запусти Flatpak-версию через **Открыть Nightcap** или `./mmacro nightcap`. Диагностика `ExpChat` действует на один запуск. Войди в Sol’s RNG и нажми **Запустить** в NLMacro. Прибытия выбранных торговцев видны в журнале сеанса, а при включённом Discord отправляются на вебхук. Чтобы получать уведомления без рыбалки и применения контроллеров, отключи обе опции автоматизации перед запуском.
 
-Для Discord можно включить резервное распознавание открытого английского чата, когда окно игры на переднем плане. Формат объявления сверён с [MultiFMacro](https://github.com/thetruedeveloperr/MultiFMacro/blob/e69f2341d20d3bcc294f40262955af48acd393ac/MultiFMacro.py#L547-L563). Уведомления о контроллерах отправляются после подтверждённой смены биома вслед за нажатием **Use**. Попытки без подтверждения записываются только в локальный журнал.
+В Sober распознавание открытого английского чата через OCR остаётся экспериментальным и не прошло полноценную проверку в игре. Для этого режима окно игры должно быть на переднем плане. Формат объявления сверён с [MultiFMacro](https://github.com/thetruedeveloperr/MultiFMacro/blob/e69f2341d20d3bcc294f40262955af48acd393ac/MultiFMacro.py#L547-L563).
+
+Уведомления о контроллерах отправляются после подтверждённой смены биома вслед за нажатием **Use**. Попытки без подтверждения записываются только в локальный журнал.
 
 Кнопка **Запустить** сохраняет настройки и начинает сеанс. Если выключить рыбалку и контроллеры, приложение будет отслеживать события игры без игровых действий.
 

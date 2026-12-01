@@ -14,7 +14,55 @@ chmod +x NLMacro-x86_64.AppImage
 ./NLMacro-x86_64.AppImage --appimage-extract-and-run
 ```
 
-Add `--install` to install the AppImage and register it in the application menu for your user. Python, Tkinter, OpenCV, OCR models, and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check the available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable.
+Add `--install` to install the AppImage and register it in the application menu for your user. Python, Tkinter, OpenCV, OCR models, and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
+
+## Device permissions
+
+Open a terminal as your regular user. If `--doctor` reports `OK` for the device you need, skip its setup. Use `sudo` for the system setup commands and launch NLMacro from your regular desktop session.
+
+### Keyboard and mouse — `/dev/uinput`
+
+This device lets NLMacro send key presses and pointer movement. The commands below load the module now and at boot, and give users in the `nlmacro` group access. [Linux kernel documentation](https://docs.kernel.org/input/uinput.html) · [udev rules](https://www.freedesktop.org/software/systemd/man/latest/udev.html)
+
+```sh
+sudo modprobe uinput
+printf '%s\n' uinput | sudo tee /etc/modules-load.d/nlmacro-uinput.conf
+getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
+sudo usermod -aG nlmacro "$(id -un)"
+printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="nlmacro", MODE="0660"' \
+  | sudo tee /etc/udev/rules.d/99-nlmacro-uinput.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput
+```
+
+Log out of the desktop and back in to apply the group membership. Check access without `sudo`:
+
+```sh
+test -w /dev/uinput && echo "uinput: OK"
+```
+
+### SOCKS5 tunnel — `/dev/net/tun`
+
+This setup is only needed for **Nightcap via proxy** or **Sober via proxy**. If the device is missing, load the module and enable it at boot. [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html) · [Loading kernel modules at boot](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html)
+
+```sh
+sudo modprobe tun
+printf '%s\n' tun | sudo tee /etc/modules-load.d/nlmacro-tun.conf
+test -r /dev/net/tun && test -w /dev/net/tun && echo "TUN: OK"
+```
+
+If the device exists and you still do not see `TUN: OK`, grant access to the `nlmacro` group:
+
+```sh
+getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
+sudo usermod -aG nlmacro "$(id -un)"
+printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="tun", GROUP="nlmacro", MODE="0660"' \
+  | sudo tee /etc/udev/rules.d/99-nlmacro-tun.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=tun
+```
+
+Log out and back in, then run the check again. The tunnel also needs unprivileged user namespaces. Run `unshare --user --map-root-user --net --mount true` without `sudo` to test them. If it reports `Operation not permitted`, consult your distribution’s documentation.
 
 ## Run from source and switch to English
 
@@ -49,7 +97,7 @@ Enter Sol’s RNG, click **Start**, then switch back to the game window. You can
 
 Enter a Discord webhook URL on the **Notifications** tab, enable **Send notifications**, and select the events you want to receive. **Test webhook** checks access without sending a message. The optional private server link is included in alerts for biome starts and merchant arrivals. Controller alerts require a confirmed biome change after use.
 
-**Fallback: read open chat (OCR)** detects merchant announcements from the visible English game chat when the game is in the foreground.
+**Merchant detection is verified only in Nightcap.** Nightcap with `ExpChat` diagnostics works with the game chat closed. In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
 
 ## Terminal commands
 

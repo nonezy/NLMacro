@@ -116,8 +116,10 @@ ENGLISH = {
         "Test webhook",
     "События":
         "Events",
-    "В Nightcap объявления видны в журнале при закрытом чате.":
-        "Nightcap logs merchant announcements even when chat is closed.",
+    "Обнаружение торговцев проверено только в Nightcap.\n"
+    "В Sober распознавание открытого чата через OCR экспериментальное.":
+        "Merchant detection is verified only in Nightcap.\n"
+        "Sober detection from open chat via OCR is experimental.",
     "Резерв: распознавать открытый чат (OCR)":
         "Fallback: read open chat (OCR)",
     "Запустить":
