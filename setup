@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+cd "$(dirname -- "$0")"
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != "--desktop" ]; }; then
+    echo "Usage / Использование: ./setup [--desktop]" >&2
+    exit 2
+fi
+if command -v uv >/dev/null 2>&1; then
+    uv venv --python 3.12 .venv
+    uv pip install --python .venv/bin/python -r requirements.txt
+else
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install -r requirements.txt
+fi
+
+if ! test -r .tk-runtime/usr/lib/libtk8.6.so && ! python3 -c 'import tkinter' 2>/dev/null; then
+    echo "The GUI requires Tkinter. Install the system Python tk package and try again." >&2
+    echo "Для окна нужен Tkinter. Установи пакет tk для системного Python и повтори запуск." >&2
+fi
+if [ "${1-}" = "--desktop" ]; then
+    .venv/bin/python install_desktop.py
+fi

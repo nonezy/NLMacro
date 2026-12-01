@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+NLMACRO_BUNDLE_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export NLMACRO_BUNDLE_DIR
+exec "$NLMACRO_BUNDLE_DIR/usr/python/bin/python3.12" -EsB "$NLMACRO_BUNDLE_DIR/usr/lib/nlmacro.pyz" "$@"

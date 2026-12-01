@@ -1,0 +1,63 @@
+"""Local settings for the desktop launcher."""
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from desktop_environment import DESKTOP_MODES
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop.json"
+LANGUAGES = {"ru": "Русский", "en": "English"}
+MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
+NOTIFICATION_LABELS = {
+    "notify_biome_start": "Начало биома",
+    "notify_biome_end": "Окончание биома",
+    "notify_mari": "Прибытие Мари (Mari)",
+    "notify_rin": "Прибытие Рин (Rin)",
+    "notify_jester": "Прибытие Джестера (Jester)",
+    "notify_br": "Успешное использование Biome Randomizer",
+    "notify_sc": "Успешное использование Strange Controller",
+    "notify_status": "Запуск и остановка макроса",
+}
+DEFAULTS = {
+    "desktop_mode": "auto",
+    "language": "ru",
+    "fishing": True,
+    "items": True,
+    "vip": False,
+    "sell_every": 25,
+    "discord": False,
+    "webhook_url": "",
+    "private_server": "",
+    "proxy_port": "2080",
+    "merchant_chat_ocr": True,
+    **dict.fromkeys(NOTIFICATION_LABELS, True),
+}
+
+
+def load():
+    try:
+        with CONFIG.open(encoding="utf-8") as file:
+            saved = json.load(file)
+    except (OSError, ValueError):
+        return DEFAULTS.copy()
+    if not isinstance(saved, dict):
+        return DEFAULTS.copy()
+    settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
+                for key, value in DEFAULTS.items()}
+    if settings["desktop_mode"] not in DESKTOP_MODES:
+        settings["desktop_mode"] = DEFAULTS["desktop_mode"]
+    if settings["language"] not in LANGUAGES:
+        settings["language"] = DEFAULTS["language"]
+    return settings
+
+
+def save(settings):
+    CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG.parent, delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(CONFIG)
+    finally:
+        temporary.unlink(missing_ok=True)

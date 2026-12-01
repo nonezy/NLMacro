@@ -1,0 +1,345 @@
+"""Localize user-facing NLMacro messages using the saved language."""
+from functools import cache
+import os
+
+from desktop_config import LANGUAGES, load
+
+
+@cache
+def language():
+    override = os.environ.get("NLMACRO_LANG")
+    return override if override in LANGUAGES else load()["language"]
+
+
+def tr(message, **values):
+    text = ENGLISH.get(message, message) if language() == "en" else message
+    return text.format(**values) if values else text
+
+
+ENGLISH = {
+    "Язык / Language": "Language",
+    "ожидаю запись Sol’s RNG":
+        "Waiting for a Sol’s RNG log entry",
+    "Открой Sol’s RNG в Sober и переключись на окно игры.":
+        "Open Sol’s RNG in Sober or Nightcap, then switch to the game window.",
+    "не виден":
+        "not visible",
+    "нет записи Sol’s RNG":
+        "no Sol’s RNG log entry",
+    "Жду подтверждения Sol’s RNG в логе Sober.":
+        "Waiting for Sol’s RNG to appear in the client log.",
+    "Открой Sol’s RNG и дождись появления биома в игре.":
+        "Open Sol’s RNG and wait for a biome to appear in the game.",
+    "Фокус окна Sober потерян":
+        "The game window lost focus.",
+    "Рыбалка остановлена: не удалось вернуться на спавн.":
+        "Fishing stopped: could not return to spawn.",
+    "Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим.":
+        "Fishing stopped: three attempts failed. Check the route, rod, and VIP setting.",
+    "Макрос уже запущен.":
+        "The macro is already running.",
+    "NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc":
+        "NLMacro for Sober and Nightcap on Hyprland, KDE Plasma, and labwc",
+    "VIP-маршрут рыбалки":
+        "use the VIP fishing route",
+    "продавать после N уловов или при полной сумке; 0 = только при полной сумке":
+        "sell after N catches or when the bag is full (0: sell only when full)",
+    "время на переключение на Sober":
+        "time allowed to switch to the game window",
+    "каталог Roblox Player logs":
+        "Roblox Player log directory",
+    "журнал Sober, Nightcap или Roblox Player":
+        "Sober, Nightcap, or Roblox Player log file",
+    "отключить оба контроллера":
+        "disable both controllers",
+    "отключить рыбалку и продажу":
+        "disable fishing and selling",
+    "--sell-every и --wait должны быть неотрицательными":
+        "--sell-every and --wait must be non-negative",
+    "Макрос не запущен.":
+        "The macro is not running.",
+    "Не найдены команды: ":
+        "Missing commands: ",
+    "Макрос остановлен.":
+        "The macro stopped.",
+    "Начало биома":
+        "Biome started",
+    "Окончание биома":
+        "Biome ended",
+    "Прибытие Мари (Mari)":
+        "Mari arrives",
+    "Прибытие Рин (Rin)":
+        "Rin arrives",
+    "Прибытие Джестера (Jester)":
+        "Jester arrives",
+    "Успешное использование Biome Randomizer":
+        "Biome Randomizer used successfully",
+    "Успешное использование Strange Controller":
+        "Strange Controller used successfully",
+    "Запуск и остановка макроса":
+        "Macro started or stopped",
+    "Авто":
+        "Auto",
+    "Готов к запуску":
+        "Ready",
+    "Текущий биом":
+        "Current biome",
+    "Уловов за сеанс":
+        "Catches this session",
+    "Продано групп":
+        "Batches sold",
+    "Макрос":
+        "Macro",
+    "Уведомления":
+        "Notifications",
+    "Автоматизация":
+        "Automation",
+    "Рыбалка и автопродажа":
+        "Fishing and auto-sell",
+    "Biome Randomizer и Strange Controller":
+        "Biome Randomizer and Strange Controller",
+    "VIP-маршрут":
+        "VIP route",
+    "Уловов до продажи":
+        "Catches before selling",
+    "0 — продавать при полной сумке":
+        "0 = sell only when the bag is full",
+    "Рабочее окружение":
+        "Desktop environment",
+    "Отправлять уведомления":
+        "Send notifications",
+    "URL вебхука":
+        "Webhook URL",
+    "Приватный сервер (по желанию)":
+        "Private server (optional)",
+    "Проверить вебхук":
+        "Test webhook",
+    "События":
+        "Events",
+    "В Nightcap объявления видны в журнале при закрытом чате.":
+        "Nightcap logs merchant announcements even when chat is closed.",
+    "Резерв: распознавать открытый чат (OCR)":
+        "Fallback: read open chat (OCR)",
+    "Запустить":
+        "Start",
+    "Стоп":
+        "Stop",
+    "Сохранить настройки":
+        "Save settings",
+    "Открыть Sober":
+        "Open Sober",
+    "Открыть Nightcap":
+        "Open Nightcap",
+    "Порт SOCKS5":
+        "SOCKS5 port",
+    "Sober через прокси":
+        "Sober via proxy",
+    "Nightcap через прокси":
+        "Nightcap via proxy",
+    "Журнал сеанса":
+        "Session log",
+    "Укажи число уловов от 0 и выше.":
+        "Enter a catch count of 0 or greater.",
+    "Не удалось сохранить настройки.":
+        "Could not save settings.",
+    "Настройки сохранены.":
+        "Settings saved.",
+    "Проверяю доступ к вебхуку…":
+        "Checking webhook access…",
+    "Открываю приватный сервер в Sober…":
+        "Opening the private server in Sober…",
+    "Подтверди вход в браузере и дождись Sol’s RNG.":
+        "Confirm the launch in your browser and wait for Sol’s RNG.",
+    "Не удалось запустить Sober.":
+        "Could not start Sober.",
+    "Не удалось сохранить рабочее окружение.":
+        "Could not save the desktop environment.",
+    "Открываю Nightcap с диагностикой торговцев…":
+        "Opening Nightcap with merchant diagnostics…",
+    "Не удалось запустить Nightcap.":
+        "Could not start Nightcap.",
+    "Не удалось сохранить порт SOCKS5.":
+        "Could not save the SOCKS5 port.",
+    "Проверяю SOCKS5 и поднимаю туннель…":
+        "Checking SOCKS5 and starting the tunnel…",
+    "Не удалось запустить NLMacro.":
+        "Could not start NLMacro.",
+    "Сеанс запущен":
+        "Session running",
+    "Переключись на окно Sol’s RNG в течение 30 секунд.":
+        "Switch to the Sol’s RNG window within 30 seconds.",
+    "Отслеживаю события Sol’s RNG.":
+        "Monitoring Sol’s RNG events.",
+    "Останавливается…":
+        "Stopping…",
+    "Ошибка NLMacro:":
+        "NLMacro error:",
+    "Активное окно":
+        "No active game window",
+    "Не найдены команды:":
+        "Missing commands:",
+    "Открой Sol’s RNG":
+        "Open Sol’s RNG",
+    "Рыбалка остановлена:":
+        "Fishing stopped:",
+    "Вебхук доступен.":
+        "Webhook is reachable.",
+    "Остановлен":
+        "Stopped",
+    "Сеанс завершился с ошибкой":
+        "Session ended with an error",
+    "Последние события доступны в журнале.":
+        "Recent events are available in the session log.",
+    "Не удалось открыть графическое окно. Запусти NLMacro из графического сеанса Linux.":
+        "Could not open the window. Start NLMacro from a Linux desktop session.",
+    "Вставь HTTPS-адрес Discord-вебхука из настроек канала.":
+        "Enter the HTTPS Discord webhook URL from the channel settings.",
+    "нет ответа от Discord":
+        "no response from Discord",
+    "Discord: очередь заполнена, уведомление пропущено.":
+        "Discord: notification skipped because the queue is full.",
+    "Discord: уведомление отправлено.":
+        "Discord: notification sent.",
+    "Discord: очередь не успела завершиться.":
+        "Discord: the notification queue did not finish in time.",
+    "Жду кнопку Fish после закрытия результата или загрузки панели.":
+        "Waiting for the Fish button after closing the result or loading the panel.",
+    "Кнопка Fish не появилась после маршрута. Делаю короткий шаг вперёд.":
+        "The Fish button did not appear at the end of the route. Taking a short step forward.",
+    "Заброс подтверждён. Жду поклёвку.":
+        "Cast confirmed. Waiting for a bite.",
+    "Не удалось подтвердить заброс. Персонаж оставлен у воды.":
+        "Could not confirm the cast. The character is still by the water.",
+    "После продажи сумка всё ещё полная.":
+        "The bag is still full after selling.",
+    "Окно Daily Rewards закрыто.":
+        "Closed the Daily Rewards window.",
+    "Не удалось убрать леску. Персонаж оставлен у воды.":
+        "Could not reel in the line. The character is still by the water.",
+    "Не удалось открыть или закрыть Collection для выравнивания камеры.":
+        "Could not open or close Collection to align the camera.",
+    "Не удалось дойти до Captain Flarg и открыть диалог.":
+        "Could not reach Captain Flarg and open the dialogue.",
+    "Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.":
+        "Could not close the shop. The character is still at Captain Flarg.",
+    "Не удалось закрыть диалог. Персонаж оставлен у Captain Flarg.":
+        "Could not close the dialogue. The character is still at Captain Flarg.",
+    "Маршрут к воде завершён. Проверяю панель рыбалки.":
+        "Reached the water. Checking the fishing panel.",
+    "Леска несколько раз исчезла после заброса. Персонаж оставлен у воды.":
+        "The line disappeared after several casts. The character is still by the water.",
+    "Нет поклёвки после нескольких забросов. Персонаж оставлен у воды.":
+        "No bites after several casts. The character is still by the water.",
+    "Выполнение остановлено":
+        "Execution stopped.",
+    "Нет доступа на запись к /dev/uinput":
+        "Cannot write to /dev/uinput.",
+    "Устройство ввода ещё не запущено":
+        "The input device has not started yet.",
+    "Указатель вышел за границы окна Sober":
+        "The pointer moved outside the game window.",
+    "Окно Sober должно быть на переднем плане":
+        "The game window must be in the foreground.",
+    "Размер снимка не совпал с геометрией Hyprland":
+        "The screenshot size did not match Hyprland’s window geometry.",
+    "Запуск Nightcap с диагностикой торговцев":
+        "Start Nightcap with merchant diagnostics",
+    "порт локального прокси SOCKS5 с UDP":
+        "local SOCKS5 proxy port with UDP support",
+    "Закрой уже запущенный Nightcap перед запуском через SOCKS5.":
+        "Close Nightcap before starting it through SOCKS5.",
+    "Nightcap уже открыт. Чтобы начать новый сеанс с диагностикой, закрой его и нажми кнопку снова.":
+        "Nightcap is already open. Close it and click the button again to start a new session with diagnostics.",
+    "Не найдена Flatpak-версия Nightcap.":
+        "The Nightcap Flatpak is not installed.",
+    "Nightcap завершился сразу после запуска.":
+        "Nightcap exited immediately after launch.",
+    "Для запуска Nightcap нужен Flatpak.":
+        "Flatpak is required to start Nightcap.",
+    "Nightcap запущен с диагностикой торговцев. Войди в Sol’s RNG и запусти NLMacro.":
+        "Nightcap started with merchant diagnostics. Join Sol’s RNG and then start NLMacro.",
+    "Вставь HTTPS-ссылку Roblox на приватный сервер во вкладке «Уведомления».":
+        "Enter the HTTPS Roblox private server link on the Notifications tab.",
+    "Нужна ссылка «Share Server» или ссылка Sol’s RNG с privateServerLinkCode.":
+        "Use a Share Server link or a Sol’s RNG link with privateServerLinkCode.",
+    "Найден пользовательский ярлык Sober. Сохрани его под другим именем перед настройкой.":
+        "A custom Sober launcher was found. Save it under a different name before continuing.",
+    "В браузере настроен другой обработчик Roblox. Выбери NLMacro Sober Link Handler.":
+        "Your browser uses a different Roblox link handler. Select NLMacro Sober Link Handler.",
+    "Закрой уже запущенный Sober перед входом через прокси.":
+        "Close Sober before starting it through SOCKS5.",
+    "Ссылка берётся из поля «Приватный сервер» в настройках NLMacro.":
+        "NLMacro uses the link in the Private server field.",
+    "Sober уже запущен. Закрой его, затем снова нажми «Открыть Sober».":
+        "Sober is already running. Close it and click Open Sober again.",
+    "Не удалось запустить Sober через SOCKS5.":
+        "Could not start Sober through SOCKS5.",
+    "Не удалось открыть приватный сервер через браузер и Sober.":
+        "Could not open the private server in Sober through your browser.",
+    "Укажи порт SOCKS5 от 1 до 65535.":
+        "Enter a SOCKS5 port from 1 to 65535.",
+    "Нужен локальный SOCKS5 без авторизации.":
+        "A local SOCKS5 proxy without authentication is required.",
+    "Локальный SOCKS5 не принимает игровой UDP (UDP ASSOCIATE).":
+        "The local SOCKS5 proxy does not support UDP ASSOCIATE.",
+    "Для режима SOCKS5 нужен tun2proxy-bin. См. инструкцию в README.":
+        "SOCKS5 mode requires tun2proxy-bin. See the README.",
+    "Нет доступа к XWayland. Запусти NLMacro из графического сеанса.":
+        "Cannot access XWayland. Start NLMacro from a desktop session.",
+    "Окно Sober исчезло или изменило размер во время захвата":
+        "The game window closed or resized during capture.",
+    "XWayland вернул неожиданный формат изображения Sober":
+        "XWayland returned an unexpected screenshot format.",
+    "Биом: ":
+        "Biome: ",
+    "Захват окна: {width}×{height}, диапазон яркости {low}–{high}.":
+        "Window capture: {width}×{height}, brightness range {low}–{high}.",
+    "Интерфейс рыбалки: {state}.":
+        "Fishing interface: {state}.",
+    "Устройство ввода и OCR доступны. Биом: {biome}.":
+        "Input device and OCR are available. Biome: {biome}.",
+    "Переключись на окно Sol’s RNG в течение {seconds} с. Для остановки Ctrl+C или ./mmacro stop.":
+        "Switch to the Sol’s RNG window within {seconds}s. Press Ctrl+C or run ./mmacro stop to stop.",
+    "Активное окно игры не найдено. Нужно окно {window}.":
+        "No active game window found. Switch to {window}.",
+    "Рыбалка остановлена: {reason}":
+        "Fishing stopped: {reason}",
+    "Торговец прибыл: {name}":
+        "Merchant arrived: {name}",
+    "Ошибка NLMacro: {error}":
+        "NLMacro error: {error}",
+    "Не удалось запустить {client} через SOCKS5.":
+        "Could not start {client} through SOCKS5.",
+    "Прокси-сеанс {client} завершён.":
+        "The {client} proxy session ended.",
+    "Вебхук недоступен ({error}).":
+        "Webhook is unreachable ({error}).",
+    "Discord: уведомление не отправлено ({error}).":
+        "Discord: notification could not be sent ({error}).",
+    "NLMacro добавлен в меню приложений: {entry}":
+        "NLMacro was added to the application menu: {entry}",
+    "{command} завершился с кодом {code}: {message}":
+        "{command} exited with code {code}: {message}",
+    "Торговцы: чтение чата недоступно ({error}).":
+        "Merchants: chat recognition is unavailable ({error}).",
+    "Локальный SOCKS5 на 127.0.0.1:{port} не ответил.":
+        "The local SOCKS5 proxy did not respond at 127.0.0.1:{port}.",
+    "Не удалось создать виртуальную сеть для {client}.":
+        "Could not create an isolated network for {client}.",
+    "Не удалось направить DNS внутри {client} через SOCKS5.":
+        "Could not route DNS for {client} through SOCKS5.",
+    "Туннель SOCKS5 завершился до запуска {client}.":
+        "The SOCKS5 tunnel stopped before {client} started.",
+    "{client} запущен через SOCKS5 на порту {port}.":
+        "{client} started through SOCKS5 on port {port}.",
+    "Туннель SOCKS5 закрыт. Прокси-сеанс {client} завершён.":
+        "The SOCKS5 tunnel closed. The {client} proxy session ended.",
+    "{client} завершился с ошибкой. Проверь прокси и журнал {client}.":
+        "{client} exited with an error. Check the proxy and the {client} log.",
+    "Не удалось сохранить язык.":
+        "Could not save the language setting.",
+    "Sober или Nightcap":
+        "Sober or Nightcap",
+    "Sober или Nightcap в XWayland. Используй кнопки запуска NLMacro.":
+        "Sober or Nightcap under XWayland. Use a launch button in NLMacro.",
+}

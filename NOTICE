@@ -1,0 +1,21 @@
+NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
+
+- MMacro 1.2.4 by ManasAarohi1 and contributors is the upstream source for
+  game automation, screen recognition, and calibration data:
+  https://github.com/ManasAarohi1/MMacro/tree/df6393c6a8e591130d927d3c64eca3a8b3d7fd6c
+- Parham's Linux Biome Macro is a reference for Linux log discovery, biome
+  parsing, and Discord embed presentation. NLMacro adapts these to its own
+  session, notification settings, and Sober/Nightcap support. See the retained
+  Parham notice in LICENSES/Parham-NOTICE.
+  https://github.com/Parham125/Parhams-Linux-Biome-Macro/tree/bc8d1dde64eec75add2dc26f1f29d2fd6a2bfeeb
+- FishSol informed observations of the 1080p fishing HUD. NLMacro's HUD
+  recognizer is Python/OpenCV code and ships with no FishSol script or artwork.
+  https://github.com/ivelchampion249/FishSol-Macro
+- Biome thumbnails linked by Discord embeds are credited to Maxstellar and
+  their respective creators. These remotely hosted images are not bundled.
+- The AppImage bundles tun2proxy under its MIT license. Its notice is in
+  .bin/tun2proxy-LICENSE and is included in the AppImage.
+
+The Linux port adds Wayland and XWayland capture, Linux input through uinput,
+a bilingual desktop application, client log and merchant tracking, scoped
+notification settings, and local SOCKS5 launch support. See LICENSE for GPL-3.0.

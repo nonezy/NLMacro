@@ -1,0 +1,15 @@
+.venv/
+.tk-runtime/
+__pycache__/
+*.py[cod]
+.desktop-backend
+.env
+.env.*
+desktop.json
+config.json
+*.log
+.controller-review-*.png
+.bin/tun2proxy-bin
+*.AppImage
+*.AppImage.zsync
+squashfs-root/

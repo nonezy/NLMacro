@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+python="$root/.venv/bin/python"
+if [ ! -x "$python" ]; then
+    echo "Run $root/setup first. / Сначала запусти $root/setup." >&2
+    exit 1
+fi
+case "${1-}" in
+    sober|nightcap)
+        client=$1
+        shift
+        exec "$python" "$root/${client}_launch.py" "$@"
+        ;;
+esac
+tk="$root/.tk-runtime/usr"
+if [ -r "$tk/lib/libtk8.6.so" ]; then
+    export LD_LIBRARY_PATH="$tk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export TK_LIBRARY="$tk/lib/tk8.6"
+fi
+if [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = "gui" ]; }; then
+    system_python=/usr/bin/python3
+    if [ ! -x "$system_python" ]; then
+        system_python="$(command -v python3)"
+    fi
+    if ! "$system_python" -c 'import tkinter' 2>/dev/null; then
+        echo "The GUI requires system Tkinter (the tk package on CachyOS/Arch)." >&2
+        echo "Графическому окну нужен системный Tkinter (пакет tk на CachyOS/Arch)." >&2
+        exit 1
+    fi
+    exec "$system_python" "$root/desktop_ui.py"
+fi
+exec "$python" "$root/app.py" "$@"
