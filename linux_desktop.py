@@ -127,6 +127,18 @@ class Desktop:
         time.sleep(0.07)
         self.relative(dx, 0)
 
+    def click_at(self, x, y):
+        """Click only if the pointer actually reached the requested point."""
+        px, py = self.cursor()
+        if max(abs(x - px), abs(y - py)) > 2:
+            return False
+        self.button("left", True)
+        try:
+            time.sleep(0.14)
+        finally:
+            self.button("left", False)
+        return True
+
     def _press(self, code, pressed):
         if self.device is None:
             raise RuntimeError(tr("Устройство ввода ещё не запущено"))

@@ -17,7 +17,12 @@ def tr(message, **values):
 
 
 ENGLISH = {
-    "Не удалось закрыть хранилище аур.": "Could not close Aura Storage.",
+    "Не удалось безопасно завершить работу с хранилищем аур.": "Could not safely finish the Aura Storage operation.",
+    "Не удалось безопасно закрыть Aura Storage после перезапуска.": "Could not safely close Aura Storage after restarting.",
+    "Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса.":
+        "Aura Storage was closed. Fishing will continue with the current aura for the rest of the session.",
+    "Сбой Aura Storage: {reason} Перезапускаю NLMacro ({attempt}/{limit}).":
+        "Aura Storage error: {reason} Restarting NLMacro ({attempt}/{limit}).",
     "Язык / Language": "Language",
     "ожидаю запись Sol’s RNG":
         "Waiting for a Sol’s RNG log entry",
@@ -27,10 +32,12 @@ ENGLISH = {
         "not visible",
     "нет записи Sol’s RNG":
         "no Sol’s RNG log entry",
-    "Жду подтверждения Sol’s RNG в логе Sober.":
-        "Waiting for Sol’s RNG to appear in the client log.",
-    "Открой Sol’s RNG и дождись появления биома в игре.":
-        "Open Sol’s RNG and wait for a biome to appear in the game.",
+    "Окно игры найдено. Жду первую запись о биоме в журнале клиента.":
+        "Game window found. Waiting for the first biome entry in the client log.",
+    "Открой Sol’s RNG. В журнале клиента не появилось записи о биоме за {seconds} с.":
+        "Open Sol’s RNG. No biome appeared in the client log within {seconds}s.",
+    "Биом подтверждён. Переключись обратно на окно Sol’s RNG в течение {seconds} с.":
+        "Biome confirmed. Switch back to the Sol’s RNG window within {seconds}s.",
     "Фокус окна Sober потерян":
         "The game window lost focus.",
     "Рыбалка остановлена: не удалось вернуться на спавн.":
@@ -53,6 +60,10 @@ ENGLISH = {
         "Sober, Nightcap, or Roblox Player log file",
     "отключить оба контроллера":
         "disable both controllers",
+    "отключить Biome Randomizer":
+        "disable Biome Randomizer",
+    "отключить Strange Controller":
+        "disable Strange Controller",
     "отключить рыбалку и продажу":
         "disable fishing and selling",
     "--sell-every и --wait должны быть неотрицательными":
@@ -97,8 +108,6 @@ ENGLISH = {
         "Automation",
     "Рыбалка и автопродажа":
         "Fishing and auto-sell",
-    "Biome Randomizer и Strange Controller":
-        "Biome Randomizer and Strange Controller",
     "VIP-маршрут":
         "VIP route",
     "Уловов до продажи":
@@ -141,6 +150,10 @@ ENGLISH = {
         "Nightcap via proxy",
     "Журнал сеанса":
         "Session log",
+    "Показать настройки":
+        "Show settings",
+    "Скрыть настройки":
+        "Hide settings",
     "Укажи число уловов от 0 и выше.":
         "Enter a catch count of 0 or greater.",
     "Не удалось сохранить настройки.":

@@ -23,7 +23,8 @@ DEFAULTS = {
     "desktop_mode": "auto",
     "language": "ru",
     "fishing": True,
-    "items": True,
+    "biome_randomizer": True,
+    "strange_controller": True,
     "vip": False,
     "sell_every": 25,
     "discord": False,
@@ -43,6 +44,9 @@ def load():
         return DEFAULTS.copy()
     if not isinstance(saved, dict):
         return DEFAULTS.copy()
+    if type(saved.get("items")) is bool:
+        for key in ("biome_randomizer", "strange_controller"):
+            saved.setdefault(key, saved["items"])
     settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
                 for key, value in DEFAULTS.items()}
     if settings["desktop_mode"] not in DESKTOP_MODES:

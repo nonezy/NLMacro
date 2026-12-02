@@ -14,7 +14,7 @@ from desktop_environment import DESKTOP_MODES
 import discord_notify
 from sober_proxy import parse_port
 from localization import language, tr
-from runtime_paths import launcher_command, resource
+from runtime_paths import VERSION, launcher_command, resource
 
 BG, PANEL, LINE = "#111521", "#191f2d", "#2b354b"
 TEXT, MUTED, ACCENT = "#f1f4ff", "#aebad2", "#a9aaff"
@@ -42,7 +42,7 @@ class Window:
         self.caught = tk.StringVar(value="0")
         self.sold = tk.StringVar(value="0")
         root.title("NLMacro")
-        root.geometry("800x790")
+        root.geometry("800x830")
         root.minsize(640, 710)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -57,6 +57,7 @@ class Window:
         style.configure("Metric.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 17, "bold"))
         style.configure("Title.TLabel", font=(FONT, 24, "bold"))
         style.configure("Status.TLabel", foreground=ACCENT, font=(FONT, 10, "bold"))
+        style.configure("Version.TLabel", foreground=MUTED, font=(FONT, 10))
         style.configure("Section.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 13, "bold"))
         style.configure("TCheckbutton", background=PANEL, foreground=TEXT, font=(FONT, 10), padding=(0, 3))
         style.map("TCheckbutton", background=[("active", PANEL)], indicatorcolor=[("selected", "#858af6")])
@@ -106,23 +107,24 @@ class Window:
         tabs.add(notifications, text=tr("Уведомления"))
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
-        self.check(play, tr("Biome Randomizer и Strange Controller"), "items", 1, 2)
+        self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
         self.check(play, tr("VIP-маршрут"), "vip", 2, 0)
-        ttk.Label(play, text=tr("Уловов до продажи"), style="Card.TLabel").grid(row=2, column=2, sticky="w")
-        ttk.Entry(play, textvariable=self.fields["sell_every"], width=6).grid(row=2, column=3, sticky="w", padx=(8, 0))
+        self.check(play, "Strange Controller", "strange_controller", 2, 2, span=2)
+        ttk.Label(play, text=tr("Уловов до продажи"), style="Card.TLabel").grid(row=3, column=2, sticky="w")
+        ttk.Entry(play, textvariable=self.fields["sell_every"], width=6).grid(row=3, column=3, sticky="w", padx=(8, 0))
         ttk.Label(play, text=tr("0 — продавать при полной сумке"), style="CardMuted.TLabel").grid(
-            row=3, column=2, columnspan=2, sticky="w")
+            row=4, column=2, columnspan=2, sticky="w")
         ttk.Label(play, text=tr("Рабочее окружение"), style="Card.TLabel").grid(
-            row=4, column=0, sticky="w", pady=(5, 0))
+            row=5, column=0, sticky="w", pady=(5, 0))
         self.desktop_mode = ttk.Combobox(play, values=tuple(map(tr, DESKTOP_MODES.values())), state="readonly", width=16)
         self.desktop_mode.current(DESKTOP_MODE_IDS.index(self.config["desktop_mode"]))
-        self.desktop_mode.grid(row=4, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.desktop_mode.grid(row=5, column=1, columnspan=2, sticky="w", pady=(5, 0))
         ttk.Label(play, text=tr("Язык / Language"), style="Card.TLabel").grid(
-            row=5, column=0, sticky="w", pady=(5, 0))
+            row=6, column=0, sticky="w", pady=(5, 0))
         self.language_choice = ttk.Combobox(play, values=tuple(desktop_config.LANGUAGES.values()),
                                             state="readonly", width=16)
         self.language_choice.current(LANGUAGE_IDS.index(self.config["language"]))
-        self.language_choice.grid(row=5, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.language_choice.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
 
         discord = self.section(notifications, "Discord")
@@ -155,12 +157,23 @@ class Window:
         self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 7, 0, span=4)
 
         actions = ttk.Frame(shell)
-        actions.pack(fill="x", pady=(2, 5))
+        actions.pack(fill="x", pady=(2, 5), before=tabs)
         self.start_button = ttk.Button(actions, text=tr("Запустить"), style="Primary.TButton", command=self.start)
         self.start_button.pack(side="left")
         self.stop_button = ttk.Button(actions, text=tr("Стоп"), command=self.stop, state="disabled")
         self.stop_button.pack(side="left", padx=7)
         ttk.Button(actions, text=tr("Сохранить настройки"), command=self.save).pack(side="right")
+
+        def toggle_settings():
+            if tabs.winfo_manager():
+                tabs.pack_forget()
+                settings_toggle.configure(text=tr("Показать настройки"))
+            else:
+                tabs.pack(fill="x", before=clients)
+                settings_toggle.configure(text=tr("Скрыть настройки"))
+
+        settings_toggle = ttk.Button(actions, text=tr("Скрыть настройки"), command=toggle_settings)
+        settings_toggle.pack(side="right", padx=(0, 7))
         clients = ttk.Frame(shell)
         clients.pack(fill="x", pady=(1, 5))
         self.sober_button = ttk.Button(clients, text=tr("Открыть Sober"), command=self.open_sober)
@@ -179,10 +192,21 @@ class Window:
         for button in self.proxy_buttons.values():
             button.pack(side="left", padx=(0, 7))
         ttk.Label(shell, textvariable=self.feedback, style="Status.TLabel", wraplength=740).pack(fill="x", pady=(0, 7))
-        ttk.Label(shell, text=tr("Журнал сеанса")).pack(anchor="w")
+        log_header = ttk.Frame(shell)
+        log_header.pack(fill="x")
+        ttk.Label(log_header, text=tr("Журнал сеанса")).pack(side="left")
+        ttk.Label(log_header, text=f"v{VERSION}", style="Version.TLabel").pack(side="right")
         self.log = ScrolledText(shell, height=7, bg=PANEL, fg=TEXT, insertbackground=TEXT,
                                 bd=0, padx=10, pady=7, font=("monospace", 9), state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, pady=(4, 0))
+
+        def resize_tabs():
+            page = tabs.nametowidget(tabs.select())
+            tabs.configure(height=page.winfo_reqheight())
+
+        tabs.bind("<<NotebookTabChanged>>", lambda _event: tabs.after_idle(resize_tabs))
+        root.update_idletasks()
+        resize_tabs()
         root.after(90, self.poll)
 
     def section(self, parent, title):
@@ -352,7 +376,7 @@ class Window:
         self.biome.set("—")
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
-        if self.fields["fishing"].get() or self.fields["items"].get():
+        if any(self.fields[key].get() for key in ("fishing", "biome_randomizer", "strange_controller")):
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))
@@ -394,6 +418,12 @@ class Window:
         self.log.see("end")
         self.log.configure(state="disabled")
         message = re.sub(r"^\d{2}:\d{2}:\d{2} ", "", line)
+        aura_restart_prefix = tr("Сбой Aura Storage: {reason} Перезапускаю NLMacro ({attempt}/{limit}).").split("{reason}")[0]
+        if message.startswith(aura_restart_prefix) or message == tr(
+                "Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса."):
+            self.feedback.set(message)
+        elif message == "aura_unequipped" and self.feedback.get().startswith(aura_restart_prefix):
+            self.feedback.set("")
         if message.startswith((tr("Ошибка NLMacro:"), tr("Активное окно"), tr("Не найдены команды:"),
                                tr("Открой Sol’s RNG"), tr("Рыбалка остановлена:"), tr("Макрос уже запущен."))):
             self.last_error = message

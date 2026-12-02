@@ -121,10 +121,15 @@ In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fu
 
 ## Terminal commands
 
+On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, and **Strange Controller** each have their own switch. Turn all three off for an account used only to monitor biomes. Biome tracking and configured alerts continue without game input.
+
 | Command | Action |
 |---|---|
 | `./mmacro check` | Check window capture, input setup, and OCR |
 | `./mmacro run` | Start the macro |
+| `./mmacro run --no-fishing --no-items` | Monitor without game input |
+| `./mmacro run --no-biome-randomizer` | Disable Biome Randomizer |
+| `./mmacro run --no-strange-controller` | Disable Strange Controller |
 | `./mmacro stop` | Stop the macro |
 | `./mmacro monitor` | Watch biomes and merchants in client logs |
 | `./mmacro nightcap --proxy 2080` | Start Nightcap through local SOCKS5 on port 2080 |

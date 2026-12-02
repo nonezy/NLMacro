@@ -4,6 +4,7 @@ import time
 import numpy as np
 from PIL import Image
 from Xlib import X, Xatom, display, error
+from Xlib.ext import xtest
 
 from linux_desktop import Desktop, NotFocused, SOFTWARE_IDS, Window
 from localization import tr
@@ -67,6 +68,24 @@ class XWaylandDesktop(Desktop):
 
     def move_for_click(self, x, y):
         self.move(x, y)
+
+    def click_at(self, x, y):
+        """Send the click through the same XWayland pointer used for positioning."""
+        window = self.require_foreground()
+        pointer = self._root.query_pointer()
+        if (not self._display.has_extension("XTEST")
+                or getattr(pointer.child, "id", None) != int(window.address, 16)
+                or (pointer.root_x, pointer.root_y) != (x, y)):
+            return False
+        xtest.fake_input(self._display, X.MotionNotify, root=self._root, x=x, y=y)
+        xtest.fake_input(self._display, X.ButtonPress, detail=1)
+        try:
+            self._display.sync()
+            time.sleep(0.14)
+        finally:
+            xtest.fake_input(self._display, X.ButtonRelease, detail=1)
+            self._display.sync()
+        return True
 
     def button(self, name, pressed):
         if pressed:

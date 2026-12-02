@@ -43,6 +43,7 @@ CAST_READY_S = 12.0
 SPOT_STEP_S = 0.35
 RESULT_RECLICK_S = 0.9
 SEE_CATCH_S = 5.0
+RESULT_STATES = ('catch', 'failed', 'unread_result')
 TRIES = 3
 TALK_WAIT_S = 2.0
 SHOP_TRIPS = 3           # then fish without selling
@@ -222,7 +223,7 @@ def wait_cast_ready(halt, say, timeout=CAST_READY_S):
         if not waiting_logged:
             say(tr('Жду кнопку Fish после закрытия результата или загрузки панели.'))
             waiting_logged = True
-        if state in ('catch', 'failed') and attempts < TRIES and time.monotonic() >= next_close:
+        if state in RESULT_STATES and attempts < TRIES and time.monotonic() >= next_close:
             at = points.centre('fishingMinigameResultCloseButton')
             if at is not None and not click_with_hover(at, halt, device_motion=True):
                 return None
@@ -417,14 +418,14 @@ def cast_click(halt):
     return click_with_hover(at, halt)
 
 
-def result_visible(close):
-    """Use the verified FishSol result-frame geometry on its 1080p profile."""
+def result_frame_verified(close):
+    """Check the result frame at 1080p. Other sizes use the title for identification."""
     w = game.roblox_window()
     if not w:
         return False
     x, y, width, height = game.client_rect(w)
     if (width, height) != (1920, 1080):
-        return True
+        return None
     l, t, r, b = 780, 312, 1140, 768
     return fishing_hud.result_frame(game.grab((x + l, y + t, x + r, y + b)),
                                    (close[0] - x - l, close[1] - y - t))
@@ -435,14 +436,27 @@ def result_state():
     head, x = points.box('fishingMinigameResultHeaderLabel'), points.box('fishingMinigameResultCloseIcon')
     shot = game.grab(x) if head and x else None             # X on the dark body,
     if shot is not None and _share(shot, 'white') >= 0.03 and _share(shot, 'dark') >= 0.5:   # not a white sky
-        if result_visible(((x[0] + x[2]) // 2, (x[1] + x[3]) // 2)):
-            # Junk such as Rusty Can uses the same heading in muted grey.
-            title = ' '.join(ocr.read_lines(game.grab(head)))
-            if game.fuzzy_has(title, 'fish caught', cutoff=0.9):
-                return 'catch'
-            if any(game.fuzzy_has(title, label, cutoff=0.9) for label in
-                   ('cannot fish', 'failed', 'got away', 'fish escaped', 'fish lost')):
-                return 'failed'
+        frame = result_frame_verified(((x[0] + x[2]) // 2, (x[1] + x[3]) // 2))
+        if frame is False:
+            return None
+        # The result has a single-line title. Crop out the X before OCR.
+        l, t, r, b = head
+        margin = (b - t) // 8
+        line = game.grab((l, t + margin, min(r, x[0]), b - margin))
+        title = ocr.read_word(cv2.resize(line, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+        state = result_title_state(title)
+        if state is None:
+            state = result_title_state(' '.join(ocr.read_lines(game.grab(head))))
+        return state or ('unread_result' if frame else None)
+    return None
+
+
+def result_title_state(title):
+    if game.fuzzy_has(title, 'fish caught', cutoff=0.9):
+        return 'catch'
+    if any(game.fuzzy_has(title, label, cutoff=0.9) for label in
+           ('cannot fish', 'failed', 'got away', 'fish escaped', 'fish lost')):
+        return 'failed'
     return None
 
 
@@ -604,14 +618,14 @@ def close_catch(halt):
     """Wait for the result and confirm its dismissal before reporting the outcome."""
     if not nap(CLOSE_WAIT_S, halt):
         return False
-    st = wait_state(lambda state: state in ('catch', 'failed'), SEE_CATCH_S, halt)
+    st = wait_state(lambda state: state in RESULT_STATES, SEE_CATCH_S, halt)
     if halt():
         return False
-    if st not in ('catch', 'failed'):
+    if st not in RESULT_STATES:
         return 'lost' if st == 'fish' else 'pending'
     if not dismiss_catch_result(halt):
         return False if halt() else 'blocked'
-    return 'caught' if st == 'catch' else 'failed'
+    return 'caught' if st == 'catch' else st
 
 
 def talked(halt):
@@ -925,6 +939,40 @@ AURA_EQUIP = 'auraStorageAuraEquipButton'
 AURA_CLOSE = 'auraStorageAuraCloseButton'
 
 
+class AuraStorageError(RuntimeError):
+    """The aura controls could not be used or closed safely."""
+
+
+def aura_equip_target(box):
+    """Return a target only when the button's colour template and exact label agree."""
+    image = game.grab(box)
+    state = labels.equip_button(image)
+    left, top, right, bottom = box
+    cx, cy = (left + right) // 2, (top + bottom) // 2
+    w, h = right - left, bottom - top
+    for word, x, y in located_text(image, box, scale=2):
+        if state and game.fold(word) == game.fold(state) and abs(x - cx) <= w / 4 and abs(y - cy) <= h / 4:
+            return state, (x, y)
+    # Particles behind the translucent panel can split or obscure the label in the full button crop.
+    # Read its central strip as a single word, keeping only the bright ink of the requested colour.
+    ink = image[h // 7:h - h // 7, w // 4:w - w // 4]
+    for candidate, plane in (('equip', labels.green), ('unequip', labels.red)):
+        if state is not None and candidate != state:
+            continue
+        mask = plane(ink) > 55
+        if not mask.any():
+            continue
+        glyphs = np.repeat((mask.astype(np.uint8) * 255)[..., None], 3, axis=2)
+        word = ocr.read_word(cv2.resize(glyphs, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+        if game.fold(word) == game.fold(candidate):
+            ys, xs = np.nonzero(mask)
+            x = left + w // 4 + round((int(xs.min()) + int(xs.max())) / 2)
+            y = top + h // 7 + round((int(ys.min()) + int(ys.max())) / 2)
+            if abs(x - cx) <= w / 8 and abs(y - cy) <= h / 4:
+                return candidate, (x, y)
+    return None
+
+
 def aura_storage_layout():
     """Use the visible storage header or both tab labels to locate its controls."""
     regular = points.rule_box(AURA_REGULAR)
@@ -951,15 +999,40 @@ def aura_storage_layout():
         for word, sx, sy in special_labels:
             if (game.fuzzy_same(word, 'special', cutoff=0.9) and abs(y - sy) <= height
                     and 0.75 * width <= sx - x <= 1.4 * width):
-                # The two equal tabs are separated by a gap two percent of a tab wide.
-                scale = (sx - x) / (1.02 * width)
-                cx, cy = (left + right) / 2, (top + bottom) / 2
+                # Regular may OCR without its count, shifting the centre of its text.
+                # Special is a single centred label, so anchor the profile to that tab.
+                dx = round(sx - (right + gap + width / 2))
+                dy = round(sy - (top + bottom) / 2)
                 return {
-                    name: tuple(round(anchor + (v - origin) * scale)
-                                for v, anchor, origin in zip(box, (x, y, x, y), (cx, cy, cx, cy)))
-                    for name, box in boxes.items()
+                    name: (l + dx, t + dy, r + dx, b + dy)
+                    for name, (l, t, r, b) in boxes.items()
                 }
     return None
+
+
+def click_aura_control(box, halt):
+    x0, y0, x1, y1 = box
+    at = (x0 + x1) // 2, (y0 + y1) // 2
+    if halt():
+        return False
+    game.move_to(*at, settle=0.24, device_motion=True)
+    return not halt() and game.desktop.click_at(*at)
+
+
+def close_aura_storage(halt, layout=None):
+    """Close a recognized storage window and confirm it is gone."""
+    layout = layout or aura_storage_layout()
+    if layout is None:
+        if not nap(0.35, halt):
+            return False
+        layout = aura_storage_layout()
+        if layout is None:
+            return not halt()
+    close = layout[AURA_CLOSE]
+    cross = ocr.read_word(game.grab(close)).strip().casefold()
+    return (cross in {'x', '×', '✕'} and click_aura_control(close, halt)
+            and _until(lambda: aura_storage_layout() is None, 2.0, halt)
+            and nap(0.35, halt) and aura_storage_layout() is None)
 
 
 def unequip_first_aura(halt, say):
@@ -979,46 +1052,65 @@ def unequip_first_aura(halt, say):
             if not halt():
                 size = game.window_size()
                 say('WARN aura_storage_unrecognized window=%s' % ('%dx%d' % size if size else 'unknown'))
-            return not halt()
+            return False
     say('aura_storage_open')
 
     def click(name):
-        x0, y0, x1, y1 = layout[name]
-        return click_with_hover(((x0 + x1) // 2, (y0 + y1) // 2), halt, device_motion=True)
+        return click_aura_control(layout[name], halt)
 
     def selected():
-        info = ' '.join(ocr.read_lines(game.grab(layout[AURA_INFO])))
+        box = layout[AURA_INFO]
+        info = ' '.join(word for word, _, _ in located_text(game.grab(box), box, scale=2))
         return game.fuzzy_has(info, 'rolled at', cutoff=0.9) or game.fuzzy_has(info, 'time discovered', cutoff=0.9)
 
-    def button():
-        return labels.equip_button(game.grab(layout[AURA_EQUIP]))
+    target = None
 
-    phase = 'select_first'
-    if (click(AURA_REGULAR) and nap(0.35, halt) and click(AURA_FIRST)
-            and _until(selected, 3.0, halt)):
-        say('aura_first_selected')
-        phase = 'equip_state'
-        state = button()
-        if state == 'equip' and click(AURA_EQUIP):
-            phase = 'wait_unequip'
-            state = 'unequip' if _until(lambda: button() == 'unequip', 8.0, halt) else None
-        if state == 'unequip' and click(AURA_EQUIP):
-            phase = 'wait_equip'
-            if _until(lambda: button() == 'equip', 8.0, halt):
-                phase = None
-    if halt():
+    def button(expected=None):
+        nonlocal target
+        target = aura_equip_target(layout[AURA_EQUIP])
+        return target is not None and (expected is None or target[0] == expected)
+
+    def toggle(expected):
+        target = aura_equip_target(layout[AURA_EQUIP])
+        if halt() or target is None or target[0] != expected:
+            return False
+        at = target[1]
+        game.move_to(*at, settle=0.24, device_motion=True)
+        fresh = aura_equip_target(layout[AURA_EQUIP])
+        if fresh is None or fresh[0] != expected or max(abs(a - b) for a, b in zip(at, fresh[1])) > 3:
+            return False
+        return not halt() and game.desktop.click_at(*at)
+
+    for _ in range(2):
+        if click(AURA_REGULAR) and nap(0.4, halt) and click(AURA_FIRST) and _until(selected, 3.0, halt):
+            break
+        if halt():
+            return False
+    else:
+        say('WARN aura_unequip_unconfirmed phase=select_first')
         return False
-    say('WARN aura_unequip_unconfirmed phase=%s' % phase if phase else 'aura_unequipped')
-    return click(AURA_CLOSE) and _until(lambda: aura_storage_layout() is None, 2.0, halt)
+    say('aura_first_selected')
+    if not _until(button, 4.0, halt):
+        say('WARN aura_unequip_unconfirmed phase=equip_state')
+        return False
+    if target[0] == 'equip' and (not toggle('equip') or not _until(lambda: button('unequip'), 8.0, halt)):
+        say('WARN aura_unequip_unconfirmed phase=wait_unequip')
+        return False
+    if not toggle('unequip') or not _until(lambda: button('equip'), 8.0, halt):
+        say('WARN aura_unequip_unconfirmed phase=wait_equip')
+        return False
+    say('aura_unequipped')
+    return close_aura_storage(halt, layout)
 
 
 class Fisher:
-    def __init__(self, vip=False, sell_every=25, say=print):
+    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
         self.sell_every = max(0, int(sell_every or 0))
         global slow, bugged
         slow, bugged = 0.0, False
         self.say = say
+        self.unequip_on_spawn = unequip_on_spawn
         self.at_spot = False
         self.spawn_ready = False
         self.cast_at = None
@@ -1086,10 +1178,10 @@ class Fisher:
                 return False
             self.say('respawn_for_fishing')
             self.spawn_ready = respawn(halt)
-            if self.spawn_ready and not unequip_first_aura(halt, self.say):
+            if self.spawn_ready and self.unequip_on_spawn and not unequip_first_aura(halt, self.say):
                 self.spawn_ready = False
                 if not halt():
-                    self.failure = tr('Не удалось закрыть хранилище аур.')
+                    raise AuraStorageError(tr('Не удалось безопасно завершить работу с хранилищем аур.'))
                 return False
         return self.spawn_ready and not halt()
 
@@ -1165,6 +1257,8 @@ class Fisher:
                 self.sell_pending = True
                 self.at_spot = False
                 return True
+        elif landed == 'unread_result':
+            self.say('WARN catch_window_closed result=unreadable reel_clicks=%d' % clicks)
         else:
             self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
         if self.pause:
@@ -1197,7 +1291,7 @@ class Fisher:
             return self.finish_catch(halt, landed, clicks)
         if bitten(wait, halt, self.idle):
             clicks = reel(halt)
-            if clicks is None and window_state() not in ('catch', 'failed'):
+            if clicks is None and window_state() not in RESULT_STATES:
                 if time.monotonic() - self.cast_at < NO_BITE_S:
                     if self.cast_at != self.unbarred:       # once per cast, not every look
                         self.unbarred = self.cast_at
@@ -1216,7 +1310,7 @@ class Fisher:
         if halt():
             return False
         st = window_state()
-        if st in ('catch', 'failed'):
+        if st in RESULT_STATES:
             landed = close_catch(halt)
             if halt() or not landed:
                 return False
