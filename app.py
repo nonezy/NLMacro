@@ -111,7 +111,8 @@ def run_macro(args, stop, log, report=say, notifier=None):
             if fisher is not None and not fisher.at_spot and not fisher.prepare_spawn(halt):
                 if halt():
                     break
-                report(tr("Рыбалка остановлена: не удалось вернуться на спавн."))
+                report(tr("Рыбалка остановлена: {reason}", reason=fisher.failure) if fisher.failure
+                       else tr("Рыбалка остановлена: не удалось вернуться на спавн."))
                 return 1
             now = time.monotonic()
             term = next((term for term, when in due.items() if now >= when), None)

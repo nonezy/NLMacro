@@ -119,6 +119,14 @@ class Desktop:
         y = max(window.y + 2, min(int(y), window.y + window.height - 3))
         command("hyprctl", "dispatch", f"hl.dsp.cursor.move({{x={x}, y={y}}})")
 
+    def move_for_click(self, x, y):
+        """Deliver a pointer motion event after the Hyprland warp."""
+        window = self.require_foreground()
+        dx = 9 if x >= window.x + 11 else -9
+        self.move(x - dx, y)
+        time.sleep(0.07)
+        self.relative(dx, 0)
+
     def _press(self, code, pressed):
         if self.device is None:
             raise RuntimeError(tr("Устройство ввода ещё не запущено"))

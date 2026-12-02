@@ -152,10 +152,13 @@ def tap(key, hold=0.035, gap=0.035):
     paced(gap)
 
 
-def move_to(x, y, settle=MOVE_DELAY_S):
+def move_to(x, y, settle=MOVE_DELAY_S, *, device_motion=False):
     if stopped():
         raise NotFocused(tr("Выполнение остановлено"))
-    desktop.move(x, y)
+    if device_motion:
+        desktop.move_for_click(x, y)
+    else:
+        desktop.move(x, y)
     if settle:
         paced(settle)
     return True
@@ -642,6 +645,8 @@ def align_camera(stop=lambda: False):
     if stop() or take_foreground() is None:
         return False
     for go in range(1, 4):
+        if collection_open() is True:
+            break
         # slow: a fast glide may only hover
         if press_point('collection', settle=1.0, travel=0.6) and collection_open() is not False:
             break

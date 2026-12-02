@@ -65,6 +65,9 @@ class XWaylandDesktop(Desktop):
         self._root.warp_pointer(x, y)
         self._display.sync()
 
+    def move_for_click(self, x, y):
+        self.move(x, y)
+
     def button(self, name, pressed):
         if pressed:
             window = self.require_foreground()

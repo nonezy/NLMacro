@@ -17,6 +17,7 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Не удалось закрыть хранилище аур.": "Could not close Aura Storage.",
     "Язык / Language": "Language",
     "ожидаю запись Sol’s RNG":
         "Waiting for a Sol’s RNG log entry",
@@ -206,6 +207,8 @@ ENGLISH = {
         "Discord: the notification queue did not finish in time.",
     "Жду кнопку Fish после закрытия результата или загрузки панели.":
         "Waiting for the Fish button after closing the result or loading the panel.",
+    "Не удалось закрыть окно результата рыбалки.":
+        "Could not close the fishing result window.",
     "Кнопка Fish не появилась после маршрута. Делаю короткий шаг вперёд.":
         "The Fish button did not appear at the end of the route. Taking a short step forward.",
     "Заброс подтверждён. Жду поклёвку.":

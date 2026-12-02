@@ -37,15 +37,12 @@ REEL_MIN_S = 1.0
 BAR_SHOWS_S = 1.5
 GONE_LOOKS = 3          # misses in a row = reel over
 CLOSE_WAIT_S = 0.2
-X_SHOWS_S = 2.5          # X shows ~1.9 s after the reel
 SEE_CAST_S = 3.0
 SEE_PROMPT_S = 4.0
 CAST_READY_S = 12.0
 SPOT_STEP_S = 0.35
 RESULT_RECLICK_S = 0.9
-LOST_RUN = 5            # "got away" streak = catch window unseen
 SEE_CATCH_S = 5.0
-SEE_SHUT_S = 1.5
 TRIES = 3
 TALK_WAIT_S = 2.0
 SHOP_TRIPS = 3           # then fish without selling
@@ -227,7 +224,7 @@ def wait_cast_ready(halt, say, timeout=CAST_READY_S):
             waiting_logged = True
         if state in ('catch', 'failed') and attempts < TRIES and time.monotonic() >= next_close:
             at = points.centre('fishingMinigameResultCloseButton')
-            if at is not None and not click_with_hover(at, halt):
+            if at is not None and not click_with_hover(at, halt, device_motion=True):
                 return None
             attempts += 1
             next_close = time.monotonic() + RESULT_RECLICK_S
@@ -381,24 +378,6 @@ def fcentre(name):
     return None if c is None else (c[0], c[1] + dy)
 
 
-def fclick(name, settle=0.3):
-    """Click where the button is now. The catch X also clicks the bugged window's X."""
-    if name != 'fishingMinigameResultCloseButton':
-        c = fcentre(name)
-        if c is None or not game.click(*c, park=False):
-            return False
-        game.paced(settle)
-        return True
-    if not points.click(name, 0):
-        return False
-    root, w = fbox('fishingMinigamePromptWindowRoot', True), game.roblox_window()
-    if root is not None and w is not None:
-        k = game.client_rect(w)[3] / 1080
-        game.click(round(root[2] - 8 * k), round(root[1] + 9 * k), park=False, settle=0)
-    game.paced(settle)
-    return True
-
-
 def _button_state(on):
     btn = fbox('fishingMinigameFishButton', on)
     if btn is None:
@@ -451,18 +430,28 @@ def result_visible(close):
                                    (close[0] - x - l, close[1] - y - t))
 
 
-def window_state():
-    """'catch', 'failed', 'fish', 'line' or None if unsure; the button seen in the centred spot sets `bugged`."""
-    global bugged
+def result_state():
+    """Recognize the result independently of the fishing controls behind it."""
     head, x = points.box('fishingMinigameResultHeaderLabel'), points.box('fishingMinigameResultCloseIcon')
     shot = game.grab(x) if head and x else None             # X on the dark body,
     if shot is not None and _share(shot, 'white') >= 0.03 and _share(shot, 'dark') >= 0.5:   # not a white sky
-        top = game.grab(head)
-        visible = result_visible(((x[0] + x[2]) // 2, (x[1] + x[3]) // 2))
-        if visible and _share(top, 'red') >= 0.05:
-            return 'failed'
-        if visible and _share(top, 'text') >= 0.03:         # title colour varies by fish
-            return 'catch'
+        if result_visible(((x[0] + x[2]) // 2, (x[1] + x[3]) // 2)):
+            # Junk such as Rusty Can uses the same heading in muted grey.
+            title = ' '.join(ocr.read_lines(game.grab(head)))
+            if game.fuzzy_has(title, 'fish caught', cutoff=0.9):
+                return 'catch'
+            if any(game.fuzzy_has(title, label, cutoff=0.9) for label in
+                   ('cannot fish', 'failed', 'got away', 'fish escaped', 'fish lost')):
+                return 'failed'
+    return None
+
+
+def window_state():
+    """Recognize the result or the fishing controls and update their position."""
+    global bugged
+    result = result_state()
+    if result:
+        return result
     for on in (False, True):                      # normal spot first, odd reads don't stick
         st = _button_state(on)
         if st is not None:
@@ -595,46 +584,44 @@ def reel(halt):
     return clicks
 
 
+def dismiss_catch_result(halt):
+    """Close a visible result and confirm it stays gone."""
+    for _ in range(TRIES):
+        if halt():
+            return False
+        if result_state() is None:
+            if not nap(0.25, halt):
+                return False
+            if result_state() is None:
+                return True
+        at = points.centre('fishingMinigameResultCloseButton')
+        if at is None or not click_with_hover(at, halt, device_motion=True) or not nap(0.4, halt):
+            return False
+    return result_state() is None and nap(0.25, halt) and result_state() is None
+
+
 def close_catch(halt):
-    """Shut the catch window once its X shows: 'caught', 'lost', 'failed', or False if stopped."""
+    """Wait for the result and confirm its dismissal before reporting the outcome."""
     if not nap(CLOSE_WAIT_S, halt):
         return False
-    x = points.centre('fishingMinigameResultCloseButton')
-    if x is not None:
-        game.glide(*x)                            # hover the X, click as it shows
-    start, st = time.perf_counter(), None
-    while not halt():
-        st = window_state()                       # only 'catch' once the X is drawn
-        waited = time.perf_counter() - start
-        if st in ('catch', 'failed') or waited > SEE_CATCH_S * game.LIMIT:
-            break                                 # slow PCs draw it late
-        if st is None and waited > X_SHOWS_S * game.LIMIT:
-            break                                 # unreadable: assume the X is up
-        time.sleep(0.05)
+    st = wait_state(lambda state: state in ('catch', 'failed'), SEE_CATCH_S, halt)
     if halt():
         return False
-    if st in ('fish', 'line'):
-        return 'lost'
-    seen = x is not None and st in ('catch', 'failed')
-    if seen and not game.click(*x, park=False, settle=0.05, travel=0):
-        return False
-    if st == 'failed':
-        return (seen or fclick('fishingMinigameResultCloseButton', 0.1)) and not halt() and 'failed'
-    if seen:
-        return not halt() and 'caught'          # the next cast waits for the result to clear
-    for go in range(1, TRIES + 1):
-        if not fclick('fishingMinigameResultCloseButton', 0.1):
-            return False
-        if wait_state(lambda st: st != 'catch', SEE_SHUT_S, halt) != 'catch':
-            return not halt() and 'caught'
-        print('WARN catch_window_still_up attempt=%d/%d' % (go, TRIES))
-    return not halt() and 'caught'
+    if st not in ('catch', 'failed'):
+        return 'lost' if st == 'fish' else 'pending'
+    if not dismiss_catch_result(halt):
+        return False if halt() else 'blocked'
+    return 'caught' if st == 'catch' else 'failed'
 
 
 def talked(halt):
     """Wait for Flarg's choices, skipping his introduction only before choices appear."""
     for attempt in range(2):
+        if halt():
+            return False
         if attempt:
+            if fishing_shop_open():
+                return True
             press('e')
         end = time.perf_counter() + TALK_WAIT_S * game.LIMIT
         skipped = False
@@ -672,11 +659,11 @@ def dialogue_option(labels, *, red=False):
     if label_crop.size:
         label = fishing_hud.ui_word(ocr.read_word(cv2.resize(label_crop, None, fx=2, fy=2)))
         if label in labels:
-            return crop[0] + x, top + round(height * 0.20)
+            return crop[0] + x, crop[1] + y
     for image in (rgb, filtered):
         for label, found_x, found_y in located_text(image, crop, scale=2):
             if label in labels:
-                return found_x, found_y - round(height * 0.30)
+                return found_x, found_y
     return None
 
 
@@ -718,12 +705,15 @@ def fishing_shop_open():
     if re.sub(r'[^a-z]', '', title.lower()) == 'fishingshop':
         return True
     labels = [label for label, _, _ in located_text(rgb, box, scale=2) if label]
-    return ''.join(labels) == 'fishingshop'
+    return (any(game.fuzzy_has(label, 'fishingshop', cutoff=0.9) for label in labels)
+            or (_text(BUY_TAB) == 'buy' and _text('fishingShopSellTab') == 'sell'))
 
 
-def click_with_hover(at, halt):
+def click_with_hover(at, halt, *, device_motion=False):
     """Click the verified target after its hover registers."""
-    game.move_to(*at, settle=0.24)
+    if halt():
+        return False
+    game.move_to(*at, settle=0.24, device_motion=device_motion)
     if halt() or not game.button('left', True):
         return False
     try:
@@ -747,7 +737,7 @@ def open_sell_dialogue(halt, say):
         if not click_with_hover(at, halt):
             return False
         say('sell_choice_clicked attempt=%d x=%d y=%d' % (attempt, *at))
-        if _until(fishing_shop_open, 4.0, halt):
+        if _until(fishing_shop_open, 5.0, halt):
             return True
     if not halt():
         state = 'dialogue_still_visible' if sell_fish_option() else 'dialogue_gone_shop_unrecognized'
@@ -790,21 +780,27 @@ def slower(say):
 
 
 def answer(halt, say):
-    """Press Sell again while the Sell Confirm window is still up. False only on Stop or a failed click."""
-    for _ in range(3):
-        if 'sell' not in _text(SELL_YES):
+    """Retry only the visible confirmation and report whether it cleared."""
+    for attempt in range(4):
+        if not nap(SELL_CLOSE_S + slow, halt):
+            return False
+        if _text(SELL_YES) != 'sell' and nap(0.25, halt) and _text(SELL_YES) != 'sell':
+            return True
+        if halt() or attempt == 3:
             break
+        if _text(SELL_YES) != 'sell':
+            continue
         say('WARN sell_confirm_again')
         slower(say)
-        if not points.click('fishingShopSellConfirmSellButton', 0.1 + slow) or not nap(SELL_CLOSE_S + slow, halt):
+        if not points.click(SELL_YES, 0.1 + slow):
             return False
-    return True
+    return False
 
 
 def confirm_up(halt):
     """Sell Confirm's Sell button on screen, given a moment to draw."""
     for _ in range(10):
-        if 'sell' in _text(SELL_YES):
+        if _text(SELL_YES) == 'sell':
             return True
         if not nap(0.2 + slow, halt):
             return False
@@ -813,11 +809,9 @@ def confirm_up(halt):
 
 def sell_all(halt, say=print):
     """True once sold, None when Sell Confirm never shows (stop selling), False on Stop or a failed click."""
-    for _ in range(2):                                      # no Sell Confirm: Sell All once more
-        for name, settle in (('fishingShopSellTab', 0.1), ('fishingShopSellItem[1,1]', 0.1),
-                             ('fishingShopSellAllButton', 0.3 + slow)):
-            if halt() or not points.click(name, settle):
-                return False
+    for _ in range(2):
+        if halt() or not points.click('fishingShopSellAllButton', 0.3 + slow):
+            return False
         if confirm_up(halt):
             break
         if halt():
@@ -827,12 +821,14 @@ def sell_all(halt, say=print):
         return None
     if halt() or not points.click(SELL_YES, 0.1 + slow):
         return False
-    return nap(SELL_CLOSE_S + slow, halt) and answer(halt, say)
+    return answer(halt, say)
 
 
 def sell(halt, times=1, say=print, every=True):
     """Sells the fish at Captain Flarg, a Sell All per kind till the bag is empty (Sell all off: `times` at most).
     Returns the Sell Alls done, or False."""
+    if result_state() and not dismiss_catch_result(halt):
+        return False
     if not open_sell_dialogue(halt, say):
         return False
     if halt() or not points.click('fishingShopSellTab', 0.1):
@@ -853,6 +849,8 @@ def sell(halt, times=1, say=print, every=True):
 
 def close_fishing_shop(halt, say):
     """Close the main shop even after an interrupted or empty sale."""
+    if result_state() and not dismiss_catch_result(halt):
+        return False
     for _ in range(3):
         if halt():
             return False
@@ -920,6 +918,100 @@ def _until(seen, seconds, halt):
 
 
 
+AURA_REGULAR = 'auraStorageAuraRegularTab'
+AURA_FIRST = 'auraStorageAuraCell[1,1]'
+AURA_INFO = 'auraStorageAuraInfoPanel'
+AURA_EQUIP = 'auraStorageAuraEquipButton'
+AURA_CLOSE = 'auraStorageAuraCloseButton'
+
+
+def aura_storage_layout():
+    """Use the visible storage header or both tab labels to locate its controls."""
+    regular = points.rule_box(AURA_REGULAR)
+    if regular is None:
+        return None
+    left, top, right, bottom = regular
+    width, height = right - left, bottom - top
+    boxes = {name: points.rule_box(name) for name in (AURA_REGULAR, AURA_FIRST, AURA_INFO, AURA_EQUIP, AURA_CLOSE)}
+    # The title is centred in the panel. Its larger lettering is easier to read over animated backgrounds.
+    cx = (left + right) // 2 + round(0.07 * width)
+    title_box = (cx - width // 2, top - 2 * height, cx + width // 2, top - height // 4)
+    title = ' '.join(ocr.read_lines(game.grab(title_box)))
+    if game.fuzzy_has(title, 'aura storage', cutoff=0.9):
+        return boxes
+
+    gap = round(0.02 * width)
+    regular_area = (left, top - height // 2, right, bottom + height // 2)
+    special_area = (right + gap, top - height // 2, right + gap + width, bottom + height // 2)
+    regular_labels = located_text(game.grab(regular_area), regular_area)
+    special_labels = located_text(game.grab(special_area), special_area)
+    for label, x, y in regular_labels:
+        if not game.fuzzy_has(label, 'regular', cutoff=0.9):
+            continue
+        for word, sx, sy in special_labels:
+            if (game.fuzzy_same(word, 'special', cutoff=0.9) and abs(y - sy) <= height
+                    and 0.75 * width <= sx - x <= 1.4 * width):
+                # The two equal tabs are separated by a gap two percent of a tab wide.
+                scale = (sx - x) / (1.02 * width)
+                cx, cy = (left + right) / 2, (top + bottom) / 2
+                return {
+                    name: tuple(round(anchor + (v - origin) * scale)
+                                for v, anchor, origin in zip(box, (x, y, x, y), (cx, cy, cx, cy)))
+                    for name, box in boxes.items()
+                }
+    return None
+
+
+def unequip_first_aura(halt, say):
+    """Select the first Regular aura and wait for each button state before toggling it."""
+    if halt():
+        return False
+    layout = None
+
+    def find_layout():
+        nonlocal layout
+        layout = aura_storage_layout()
+        return layout is not None
+
+    if not find_layout():
+        gear = game.point_at('aura_storage')
+        if gear is None or not click_with_hover(gear, halt, device_motion=True) or not _until(find_layout, 6.0, halt):
+            if not halt():
+                size = game.window_size()
+                say('WARN aura_storage_unrecognized window=%s' % ('%dx%d' % size if size else 'unknown'))
+            return not halt()
+    say('aura_storage_open')
+
+    def click(name):
+        x0, y0, x1, y1 = layout[name]
+        return click_with_hover(((x0 + x1) // 2, (y0 + y1) // 2), halt, device_motion=True)
+
+    def selected():
+        info = ' '.join(ocr.read_lines(game.grab(layout[AURA_INFO])))
+        return game.fuzzy_has(info, 'rolled at', cutoff=0.9) or game.fuzzy_has(info, 'time discovered', cutoff=0.9)
+
+    def button():
+        return labels.equip_button(game.grab(layout[AURA_EQUIP]))
+
+    phase = 'select_first'
+    if (click(AURA_REGULAR) and nap(0.35, halt) and click(AURA_FIRST)
+            and _until(selected, 3.0, halt)):
+        say('aura_first_selected')
+        phase = 'equip_state'
+        state = button()
+        if state == 'equip' and click(AURA_EQUIP):
+            phase = 'wait_unequip'
+            state = 'unequip' if _until(lambda: button() == 'unequip', 8.0, halt) else None
+        if state == 'unequip' and click(AURA_EQUIP):
+            phase = 'wait_equip'
+            if _until(lambda: button() == 'equip', 8.0, halt):
+                phase = None
+    if halt():
+        return False
+    say('WARN aura_unequip_unconfirmed phase=%s' % phase if phase else 'aura_unequipped')
+    return click(AURA_CLOSE) and _until(lambda: aura_storage_layout() is None, 2.0, halt)
+
+
 class Fisher:
     def __init__(self, vip=False, sell_every=25, say=print):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
@@ -933,7 +1025,7 @@ class Fisher:
         self.idle = 0
         self.stage = 0
         self.caught = self.since_sell = 0
-        self.lost_run = 0
+        self.pending_result = None
         self.pause = False          # SC/BR: land the fish, then wait uncast
         self.line_out = False
         self.dry = 0
@@ -953,6 +1045,7 @@ class Fisher:
                 self.failure = tr('Не удалось подтвердить заброс. Персонаж оставлен у воды.')
             return False
         self.after_sell = False
+        self.pending_result = None
         self.cast_at, self.idle, peak, dipped = time.monotonic(), icon_level(), 0, False
         return True
 
@@ -987,8 +1080,17 @@ class Fisher:
     def prepare_spawn(self, halt):
         """Reset once and leave the character at spawn for the due controllers."""
         if not self.spawn_ready and not halt():
+            if result_state() and not dismiss_catch_result(halt):
+                if not halt():
+                    self.failure = tr('Не удалось закрыть окно результата рыбалки.')
+                return False
             self.say('respawn_for_fishing')
             self.spawn_ready = respawn(halt)
+            if self.spawn_ready and not unequip_first_aura(halt, self.say):
+                self.spawn_ready = False
+                if not halt():
+                    self.failure = tr('Не удалось закрыть хранилище аур.')
+                return False
         return self.spawn_ready and not halt()
 
     def to_spot(self, halt, selling=True):
@@ -1045,6 +1147,31 @@ class Fisher:
         self.line_out = False
         return True if self.pause else self.cast(halt)
 
+    def finish_catch(self, halt, landed, clicks):
+        self.pending_result = None
+        self.stage = self.dry = 0
+        if landed == 'blocked':
+            self.failure = tr('Не удалось закрыть окно результата рыбалки.')
+            return False
+        if landed == 'failed':
+            return self.foiled(halt, 'reel_clicks=%d' % clicks)
+        self.line_out = False
+        if landed == 'caught':
+            self.caught += 1
+            self.since_sell += 1
+            self.say('catch n=%d reel_clicks=%d%s' % (
+                self.caught, clicks, ' bag=%d/%d' % (self.since_sell, self.sell_every) if self.sell_every else ''))
+            if self.sell_every and self.since_sell >= self.sell_every:
+                self.sell_pending = True
+                self.at_spot = False
+                return True
+        else:
+            self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
+        if self.pause:
+            self.say('cast_paused until=sc_br')
+            return True
+        return self.cast(halt)
+
     def step(self, halt, wait=8.0):
         """Wait up to `wait` s for a bite and land it. False if stopped."""
         if self.failure:
@@ -1055,9 +1182,22 @@ class Fisher:
             if self.pause:
                 return not halt()
             return self.cast(halt)
+        if self.pending_result is not None:
+            deadline, clicks = self.pending_result
+            landed = close_catch(halt)
+            if halt() or not landed:
+                return False
+            if landed == 'pending':
+                if time.monotonic() < deadline:
+                    return True
+                if window_state() == 'line':
+                    self.pending_result = None
+                    self.cast_at = time.monotonic()
+                    return True
+            return self.finish_catch(halt, landed, clicks)
         if bitten(wait, halt, self.idle):
             clicks = reel(halt)
-            if clicks is None:
+            if clicks is None and window_state() not in ('catch', 'failed'):
                 if time.monotonic() - self.cast_at < NO_BITE_S:
                     if self.cast_at != self.unbarred:       # once per cast, not every look
                         self.unbarred = self.cast_at
@@ -1065,55 +1205,25 @@ class Fisher:
                     return not halt()
                 self.say('WARN bite_no_bar_timeout wait_s=%d' % NO_BITE_S)
                 return self.no_bite(halt)
+            clicks = clicks or 0
             landed = close_catch(halt)
             if halt() or not landed:
                 return False
-            self.stage = self.dry = 0
-            if landed == 'failed':
-                return self.foiled(halt, 'reel_clicks=%d' % clicks)
-            self.lost_run = self.lost_run + 1 if landed == 'lost' else 0
-            if landed == 'lost' and self.lost_run >= LOST_RUN:
-                if self.lost_run == LOST_RUN:
-                    self.say('WARN catch_window_unseen lost_run=%d reels_count_as_catch=true' % LOST_RUN)
-                landed = 'caught'
-            if landed == 'lost' and window_state() == 'line':
-                self.say('WARN catch_window_missing reel_clicks=%d line_out=true' % clicks)
-                return True                         # casting now would press Exit
-            if landed == 'lost':
-                self.say('WARN catch_lost reel_clicks=%d' % clicks)
-                self.line_out = False
-                return True if self.pause else self.cast(halt)
-            self.caught += 1
-            self.since_sell += 1
-            self.say('catch n=%d reel_clicks=%d%s' % (
-                self.caught, clicks, ' bag=%d/%d' % (self.since_sell, self.sell_every) if self.sell_every else ''))
-            if self.sell_every and self.since_sell >= self.sell_every:
-                self.sell_pending = True
-                self.at_spot = self.line_out = False
+            if landed == 'pending':
+                self.pending_result = time.monotonic() + SEE_CATCH_S * game.LIMIT, clicks
                 return True
-            if self.pause:
-                self.line_out = False
-                self.say('cast_paused until=sc_br')
-                return True
-            return self.cast(halt)
+            return self.finish_catch(halt, landed, clicks)
         if halt():
             return False
         st = window_state()
-        if st == 'failed':
-            close_catch(halt)
-            return self.foiled(halt, 'when=before_reel')
-        if st == 'catch':                       # catch window came late
-            if not close_catch(halt):
+        if st in ('catch', 'failed'):
+            landed = close_catch(halt)
+            if halt() or not landed:
                 return False
-            self.caught += 1
-            self.since_sell += 1
-            self.say('catch n=%d late=true' % self.caught)
-            self.line_out = False
-            if self.sell_every and self.since_sell >= self.sell_every:
-                self.sell_pending = True
-                self.at_spot = False
+            if landed == 'pending':
+                self.pending_result = time.monotonic() + SEE_CATCH_S * game.LIMIT, 0
                 return True
-            return True if self.pause else self.cast(halt)
+            return self.finish_catch(halt, landed, 0)
         if st == 'fish' and nap(0.3, halt) and window_state() == 'fish':
             if self.pause:
                 self.line_out = False
