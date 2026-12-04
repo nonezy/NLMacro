@@ -85,6 +85,8 @@ Detection works with the Roblox **window size**. NLMacro ships 53 reference size
 
 NLMacro recognizes parts of the game UI from window screenshots and sends mouse and keyboard input through Linux `uinput`. Gameplay input stops when the game loses focus. Biome detection reads `BloxstrapRPC` log entries. In Nightcap, merchant detection reads `ExpChat` entries. Both sources also work in monitor-only sessions.
 
+In the current source build, an automation session claims an available **Daily Rewards** reward and closes the window before resuming. When selling fish, the macro checks the **Sell Confirm** title and recognizes the **Sell** button before clicking.
+
 ## Launch the game and run the macro
 
 - **Open Nightcap** starts the Nightcap Flatpak with [ExpChat diagnostics](#nightcap-with-expchat-diagnostics).

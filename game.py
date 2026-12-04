@@ -444,49 +444,82 @@ MERCHANT_POINTS = (
 )
 BUILT_IN.update({name: name for name, _ in FISH_POINTS})
 BUILT_IN.update({'daily_claim': 'dailyRewardsClaimButton', 'daily_close': 'dailyRewardsCloseButton'})
-DAILY_WAIT_S = 2.0
+def daily_state():
+    """Find the Daily Rewards window and read its Claim button state."""
+    import points
+    import ocr
 
-
-DAILY_SHOW_S = 10.0
-
-
-def daily_state(rgb=None):
-    """'claim' (green Claim up), 'claimed' (Claim dimmed) or None (no window)."""
-    if rgb is None:
-        import points
-        rgb = points.grab('dailyRewardsClaimButton')
-    if rgb is None or rgb.size == 0:
+    claim = points.rule_box('dailyRewardsClaimButton')
+    close = points.rule_box('dailyRewardsCloseButton')
+    if claim is None or close is None:
         return None
+    left, top, right, bottom = claim
+    side = max(1, close[3] - close[1])
+    margin = max(2, round(side * 0.25))
+    header = grab((left, close[1] - margin, right, close[3] + margin))
+    if not header.size:
+        return None
+    # Look for a title bar edge before spending time on OCR. On small
+    # windows one of the thin lines can vanish when rasterized.
+    edge = (header.min(axis=2) > 145).mean(axis=1) > 0.65
+    if not (edge[:margin + 1].any() or edge[-margin - 1:].any()):
+        return None
+    title = header[margin + max(1, round(side * 0.06)):-margin - 1]
+    if not fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=0.9):
+        return None
+
+    rgb = grab((left, top, right, bottom))
+    if not rgb.size:
+        return 'unreadable'
+    label = cv2.resize(rgb, None, fx=2, fy=2) if bottom - top < 35 else rgb
     r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    if (rgb.max(axis=2) < 45).mean() < 0.5:     # Claim's dark cover leaves ~7% visible
-        return None
-    greenish = (g - r > 40) & (g - b > 30) & (b >= r - 5)      # grass has less blue than red
-    if (greenish & (g > 200)).mean() > 0.03:
-        return 'claim'
-    if (greenish & (g > 90) & (g < 160)).mean() > 0.03:
+    greenish = (g - r > 40) & (g - b > 30) & (b >= r - 5)
+    word = fold(ocr.read_word(label))
+    if word in (fold('claimed'), fold('already claimed')):
         return 'claimed'
-    return None
+    enabled = (greenish & (g > 200)).mean() > 0.03
+    if word == fold('claim'):
+        return 'claim' if enabled else 'claimed'
+    return 'unreadable' if enabled else 'inactive'
 
 
-def daily_by_clicks(halt=stopped):
-    """Dismiss the window when it is visible. False if no window came up."""
-    end = time.monotonic() + DAILY_SHOW_S
-    state = daily_state()
-    while state is None and time.monotonic() < end and not halt():
-        paced(0.5)
+def handle_daily_rewards(halt, say):
+    """Claim and dismiss a visible reward before sending other game input."""
+    attempted_claim = False
+    claim_reported = False
+    attempted_close = False
+    for attempt in range(6):
+        if halt():
+            return False
         state = daily_state()
-    if state is None:
-        return False
-    for _ in range(3):
-        press_point('daily_close', settle=0.6)
-        if daily_state() is None:
+        if state is None:
+            if attempted_claim or attempted_close:
+                paced(0.25)
+                if halt():
+                    return False
+                if daily_state() is not None:
+                    continue
+            if attempted_claim and not claim_reported:
+                say(tr('Ежедневная награда получена.'))
+            if attempted_close or attempted_claim:
+                say(tr('Окно Daily Rewards закрыто.'))
+            return True
+        if attempt == 5:
             break
-    return state
-
-
-def shut_daily():
-    """Daily Rewards left up: close it when visible. True if it was up."""
-    return daily_state() is not None and bool(daily_by_clicks())
+        if state == 'claim':
+            if not press_point('daily_claim', settle=1.2):
+                return False
+            attempted_claim = True
+        elif state == 'claimed' or (attempted_claim and state == 'inactive'):
+            if attempted_claim and not claim_reported:
+                say(tr('Ежедневная награда получена.'))
+                claim_reported = True
+            if not press_point('daily_close', settle=0.6):
+                return False
+            attempted_close = True
+        else:
+            paced(0.4)
+    return False
 
 
 def items_shown():

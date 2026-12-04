@@ -153,6 +153,11 @@ def run_macro(args, stop, log, report=say, notifier=None):
         while not halt():
             if game.desktop.foreground() is None:
                 raise NotFocused(tr("Фокус окна Sober потерян"))
+            if not game.handle_daily_rewards(halt, report):
+                if halt():
+                    break
+                report(tr("Не удалось обработать окно ежедневной награды."))
+                return 1
             if fisher is not None and not fisher.at_spot:
                 if not fisher.prepare_spawn(halt):
                     if halt():

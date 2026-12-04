@@ -232,6 +232,10 @@ ENGLISH = {
         "The bag is still full after selling.",
     "Окно Daily Rewards закрыто.":
         "Closed the Daily Rewards window.",
+    "Ежедневная награда получена.":
+        "Daily reward claimed.",
+    "Не удалось обработать окно ежедневной награды.":
+        "Could not handle the Daily Rewards window.",
     "Не удалось убрать леску. Персонаж оставлен у воды.":
         "Could not reel in the line. The character is still by the water.",
     "Не удалось открыть или закрыть Collection для выравнивания камеры.":

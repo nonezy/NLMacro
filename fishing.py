@@ -217,6 +217,8 @@ def wait_cast_ready(halt, say, timeout=CAST_READY_S):
     attempts = 0
     waiting_logged = False
     while not halt() and time.monotonic() < deadline:
+        if not game.handle_daily_rewards(halt, say):
+            return None
         state = window_state()
         if state in ('fish', 'line'):
             return state
@@ -614,13 +616,15 @@ def dismiss_catch_result(halt):
     return result_state() is None and nap(0.25, halt) and result_state() is None
 
 
-def close_catch(halt):
+def close_catch(halt, say):
     """Wait for the result and confirm its dismissal before reporting the outcome."""
     if not nap(CLOSE_WAIT_S, halt):
         return False
     st = wait_state(lambda state: state in RESULT_STATES, SEE_CATCH_S, halt)
-    if halt():
+    if not game.handle_daily_rewards(halt, say):
         return False
+    if st not in RESULT_STATES:
+        st = window_state()
     if st not in RESULT_STATES:
         return 'lost' if st == 'fish' else 'pending'
     if not dismiss_catch_result(halt):
@@ -740,7 +744,7 @@ def open_sell_dialogue(halt, say):
     if fishing_shop_open():
         return True
     for attempt in range(1, 4):
-        if halt():
+        if not game.handle_daily_rewards(halt, say):
             return False
         at = sell_fish_option()
         if at is None:
@@ -793,47 +797,81 @@ def slower(say):
         say('WARN sell_slowed extra_s=%.2f' % slow)
 
 
+def sell_confirmation():
+    """Return the visible confirmation's Sell and Cancel targets, if readable."""
+    box = points.box(SELL_YES)
+    window = game.roblox_window()
+    if box is None or window is None:
+        return None
+    left, top, right, bottom = box
+    x, _, width, _ = game.client_rect(window)
+    middle = x + width // 2
+    h = bottom - top
+    title = (middle - (right - left), top - 3 * h,
+             middle + (right - left), top - h)
+    words = ''.join(word for word, _, _ in located_text(game.grab(title), title, scale=1.5))
+    if not game.fuzzy_has(words, 'sell confirm', cutoff=0.9):
+        return None
+
+    def target(label, area):
+        for word, px, py in located_text(game.grab(area), area, scale=2):
+            if game.fold(word) == game.fold(label):
+                return px, py
+        return None
+
+    return target('sell', box), target('cancel', (2 * middle - right, top, 2 * middle - left, bottom))
+
+
 def answer(halt, say):
     """Retry only the visible confirmation and report whether it cleared."""
     for attempt in range(4):
-        if not nap(SELL_CLOSE_S + slow, halt):
+        if not nap(SELL_CLOSE_S + slow, halt) or not game.handle_daily_rewards(halt, say):
             return False
-        if _text(SELL_YES) != 'sell' and nap(0.25, halt) and _text(SELL_YES) != 'sell':
-            return True
+        confirm = sell_confirmation()
+        if confirm is None:
+            if not nap(0.25, halt):
+                return False
+            confirm = sell_confirmation()
+            if confirm is None:
+                return True
         if halt() or attempt == 3:
             break
-        if _text(SELL_YES) != 'sell':
+        if confirm[0] is None:
             continue
         say('WARN sell_confirm_again')
         slower(say)
-        if not points.click(SELL_YES, 0.1 + slow):
+        if not click_with_hover(confirm[0], halt, device_motion=True):
             return False
     return False
 
 
-def confirm_up(halt):
-    """Sell Confirm's Sell button on screen, given a moment to draw."""
+def confirm_up(halt, say):
+    """Wait for the Sell Confirm dialog, including a temporarily unreadable button."""
     for _ in range(10):
-        if _text(SELL_YES) == 'sell':
-            return True
+        if not game.handle_daily_rewards(halt, say):
+            return None
+        confirm = sell_confirmation()
+        if confirm is not None:
+            return confirm
         if not nap(0.2 + slow, halt):
-            return False
-    return False
+            break
+    return None
 
 
 def sell_all(halt, say=print):
     """True once sold, None when Sell Confirm never shows (stop selling), False on Stop or a failed click."""
     for _ in range(2):
-        if halt() or not points.click('fishingShopSellAllButton', 0.3 + slow):
+        if not game.handle_daily_rewards(halt, say) or not points.click('fishingShopSellAllButton', 0.3 + slow):
             return False
-        if confirm_up(halt):
+        confirm = confirm_up(halt, say)
+        if confirm is not None:
             break
         if halt():
             return False
     else:
         say('WARN sell_confirm_missing tries=2 next=stop_selling')
         return None
-    if halt() or not points.click(SELL_YES, 0.1 + slow):
+    if confirm[0] is None or not click_with_hover(confirm[0], halt, device_motion=True):
         return False
     return answer(halt, say)
 
@@ -849,6 +887,8 @@ def sell(halt, times=1, say=print, every=True):
         return False
     done = 0
     while done < (SELL_MAX if every else max(1, times)):
+        if not game.handle_daily_rewards(halt, say):
+            return done or False
         left = to_sell(halt, done > 0)
         if left is None:
             return done or False
@@ -863,14 +903,23 @@ def sell(halt, times=1, say=print, every=True):
 
 def close_fishing_shop(halt, say):
     """Close the main shop even after an interrupted or empty sale."""
+    if not game.handle_daily_rewards(halt, say):
+        return False
     if result_state() and not dismiss_catch_result(halt):
         return False
     for _ in range(3):
-        if halt():
+        if not game.handle_daily_rewards(halt, say):
             return False
+        confirm = sell_confirmation()
+        if confirm is not None:
+            if confirm[1] is None or not click_with_hover(confirm[1], halt, device_motion=True):
+                return False
+            if not _until(lambda: sell_confirmation() is None, 1.2, halt):
+                continue
         if not fishing_shop_open():
             return True
-        if not points.click('fishingShopCloseButton', 0.2):
+        at = points.centre('fishingShopCloseButton')
+        if at is None or not click_with_hover(at, halt, device_motion=True):
             return False
         if _until(lambda: not fishing_shop_open(), 1.2, halt):
             return True
@@ -1155,8 +1204,6 @@ class Fisher:
         self.say('WARN failsafe msg="%s"' % what)
         if _points() is not None:
             points.click('fishingShopCloseButton', 0.2)
-        if game.shut_daily():
-            self.say(tr('Окно Daily Rewards закрыто.'))
 
 
     def reel_in(self, halt):
@@ -1178,6 +1225,9 @@ class Fisher:
                 return False
             self.say('respawn_for_fishing')
             self.spawn_ready = respawn(halt)
+            if self.spawn_ready and not game.handle_daily_rewards(halt, self.say):
+                self.spawn_ready = False
+                return False
             if self.spawn_ready and self.unequip_on_spawn and not unequip_first_aura(halt, self.say):
                 self.spawn_ready = False
                 if not halt():
@@ -1278,7 +1328,7 @@ class Fisher:
             return self.cast(halt)
         if self.pending_result is not None:
             deadline, clicks = self.pending_result
-            landed = close_catch(halt)
+            landed = close_catch(halt, self.say)
             if halt() or not landed:
                 return False
             if landed == 'pending':
@@ -1300,7 +1350,7 @@ class Fisher:
                 self.say('WARN bite_no_bar_timeout wait_s=%d' % NO_BITE_S)
                 return self.no_bite(halt)
             clicks = clicks or 0
-            landed = close_catch(halt)
+            landed = close_catch(halt, self.say)
             if halt() or not landed:
                 return False
             if landed == 'pending':
@@ -1311,7 +1361,7 @@ class Fisher:
             return False
         st = window_state()
         if st in RESULT_STATES:
-            landed = close_catch(halt)
+            landed = close_catch(halt, self.say)
             if halt() or not landed:
                 return False
             if landed == 'pending':
