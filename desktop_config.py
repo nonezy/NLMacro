@@ -25,6 +25,8 @@ DEFAULTS = {
     "fishing": True,
     "biome_randomizer": True,
     "strange_controller": True,
+    "anti_afk": False,
+    "anti_afk_interval": 60,
     "vip": False,
     "sell_every": 25,
     "discord": False,
@@ -53,10 +55,15 @@ def load():
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
     if settings["language"] not in LANGUAGES:
         settings["language"] = DEFAULTS["language"]
+    if settings["anti_afk_interval"] < 1:
+        settings["anti_afk_interval"] = DEFAULTS["anti_afk_interval"]
     return settings
 
 
 def save(settings):
+    interval = settings.get("anti_afk_interval", DEFAULTS["anti_afk_interval"])
+    if type(interval) is not int or interval < 1:
+        raise ValueError("anti_afk_interval must be a positive integer")
     CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG.parent, delete=False) as file:
         temporary = Path(file.name)

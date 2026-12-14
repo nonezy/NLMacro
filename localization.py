@@ -26,7 +26,7 @@ ENGLISH = {
     "Язык / Language": "Language",
     "ожидаю запись Sol’s RNG":
         "Waiting for a Sol’s RNG log entry",
-    "Открой Sol’s RNG в Sober и переключись на окно игры.":
+    "Открой Sol’s RNG в Sober или Nightcap и переключись на окно игры.":
         "Open Sol’s RNG in Sober or Nightcap, then switch to the game window.",
     "не виден":
         "not visible",
@@ -38,10 +38,38 @@ ENGLISH = {
         "Open Sol’s RNG. No biome appeared in the client log within {seconds}s.",
     "Биом подтверждён. Переключись обратно на окно Sol’s RNG в течение {seconds} с.":
         "Biome confirmed. Switch back to the Sol’s RNG window within {seconds}s.",
-    "Фокус окна Sober потерян":
+    "Игровое окно потеряло фокус":
         "The game window lost focus.",
     "Рыбалка остановлена: не удалось вернуться на спавн.":
         "Fishing stopped: could not return to spawn.",
+    "Не удалось подтвердить загрузку Sol’s RNG. Проверь журнал клиента.":
+        "Could not verify that Sol’s RNG loaded. Check the client log.",
+    "Журнал клиента сменился. Запусти макрос заново после входа в игру.":
+        "The client log changed. Restart the macro after joining the game.",
+    "Roblox переподключается. Жду загрузки игры и проверяю сервер.":
+        "Roblox is reconnecting. Waiting for the game to load and checking the server.",
+    "Roblox переподключается. Жду загрузки игры.":
+        "Roblox is reconnecting. Waiting for the game to load.",
+    "Roblox снова в игре. Возобновляю Anti-AFK.":
+        "Roblox is back in-game. Resuming Anti-AFK.",
+    "Roblox не закончил загрузку. Anti-AFK остановлен.":
+        "Roblox did not finish loading. Anti-AFK stopped.",
+    "Anti-AFK включён. Интервал прыжков {seconds} с.":
+        "Anti-AFK enabled. Jump interval {seconds} s.",
+    "Интервал прыжков, с":
+        "Jump interval, s",
+    "Укажи интервал Anti-AFK целым числом секунд от 1.":
+        "Enter an Anti-AFK interval of at least one whole second.",
+    "Прежний экземпляр сервера подтверждён. Возобновляю работу.":
+        "The previous server instance is verified. Resuming automation.",
+    "В новом экземпляре есть другие игроки. Жду подходящего переподключения.":
+        "The new instance has other players. Waiting for a suitable reconnect.",
+    "В списке игроков виден только текущий игрок. Возобновляю работу.":
+        "Only the current player is visible in the player list. Resuming automation.",
+    "Не удалось подтвердить прежний сервер или игру в одиночку. Макрос остановлен.":
+        "Could not verify the previous server or solo play. Automation stopped.",
+    "Пропускаю контроллер: окно результата рыбалки ещё открыто.":
+        "Skipping the controller because the fishing result window is still open.",
     "Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим.":
         "Fishing stopped: three attempts failed. Check the route, rod, and VIP setting.",
     "Макрос уже запущен.":
@@ -52,7 +80,7 @@ ENGLISH = {
         "use the VIP fishing route",
     "продавать после N уловов или при полной сумке; 0 = только при полной сумке":
         "sell after N catches or when the bag is full (0: sell only when full)",
-    "время на переключение на Sober":
+    "время на переключение на окно игры":
         "time allowed to switch to the game window",
     "каталог Roblox Player logs":
         "Roblox Player log directory",
@@ -258,9 +286,9 @@ ENGLISH = {
         "Cannot write to /dev/uinput.",
     "Устройство ввода ещё не запущено":
         "The input device has not started yet.",
-    "Указатель вышел за границы окна Sober":
+    "Указатель вышел за границы игрового окна":
         "The pointer moved outside the game window.",
-    "Окно Sober должно быть на переднем плане":
+    "Игровое окно должно быть на переднем плане":
         "The game window must be in the foreground.",
     "Размер снимка не совпал с геометрией Hyprland":
         "The screenshot size did not match Hyprland’s window geometry.",
@@ -308,9 +336,9 @@ ENGLISH = {
         "SOCKS5 mode requires tun2proxy-bin. See the README.",
     "Нет доступа к XWayland. Запусти NLMacro из графического сеанса.":
         "Cannot access XWayland. Start NLMacro from a desktop session.",
-    "Окно Sober исчезло или изменило размер во время захвата":
+    "Игровое окно исчезло или изменило размер во время захвата":
         "The game window closed or resized during capture.",
-    "XWayland вернул неожиданный формат изображения Sober":
+    "XWayland вернул неожиданный формат снимка игры":
         "XWayland returned an unexpected screenshot format.",
     "Биом: ":
         "Biome: ",

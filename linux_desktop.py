@@ -26,12 +26,20 @@ class Window:
     y: int
     width: int
     height: int
+    client: str | None = None
 
     def contains(self, x, y):
         return self.x <= x < self.x + self.width and self.y <= y < self.y + self.height
 
 
-SOFTWARE_IDS = {"org.vinegarhq.sober", "io.github.coderdayton.nightcap", "sober"}
+def client_name(names):
+    if "io.github.coderdayton.nightcap" in names:
+        return "nightcap"
+    if {"org.vinegarhq.sober", "sober"} & names:
+        return "sober"
+    return None
+
+
 BUTTONS = {name: getattr(ecodes, "BTN_" + name.upper()) for name in ("left", "right", "middle")}
 KEYS = {
     " ": ecodes.KEY_SPACE, "shift": ecodes.KEY_LEFTSHIFT, "ctrl": ecodes.KEY_LEFTCTRL,
@@ -52,9 +60,8 @@ def command(*args):
 
 
 def window_from(info):
-    if (not info.get("mapped", True) or info.get("hidden") or
-            not SOFTWARE_IDS.intersection({str(info.get(key, "")).casefold()
-                                           for key in ("class", "initialClass")})):
+    client = client_name({str(info.get(key, "")).casefold() for key in ("class", "initialClass")})
+    if not info.get("mapped", True) or info.get("hidden") or not client:
         return None
     address = info.get("address", "")
     if not re.fullmatch(r"0x[0-9a-fA-F]+", address):
@@ -63,7 +70,7 @@ def window_from(info):
     width, height = info["size"]
     if min(width, height) <= 3:
         return None
-    return Window(address, x, y, width, height)
+    return Window(address, x, y, width, height, client)
 
 
 class Desktop:
@@ -94,11 +101,13 @@ class Desktop:
     def require_foreground(self):
         window = self.foreground()
         if window is None:
-            raise NotFocused(tr("Фокус окна Sober потерян"))
+            raise NotFocused(tr("Игровое окно потеряло фокус"))
         return window
 
-    def arm(self):
+    def arm(self, expected=None):
         window = self.require_foreground()
+        if expected and (window.address, window.client) != (expected.address, expected.client):
+            raise NotFocused(tr("Игровое окно потеряло фокус"))
         if not os.access("/dev/uinput", os.W_OK):
             raise RuntimeError(tr("Нет доступа на запись к /dev/uinput"))
         if self.device is None:
@@ -160,7 +169,7 @@ class Desktop:
         if pressed:
             window = self.require_foreground()
             if not window.contains(*self.cursor()):
-                raise NotFocused(tr("Указатель вышел за границы окна Sober"))
+                raise NotFocused(tr("Указатель вышел за границы игрового окна"))
         self._press(BUTTONS[name], pressed)
 
     def relative(self, dx, dy):
@@ -179,7 +188,7 @@ class Desktop:
         width, height = max(1, right - left), max(1, bottom - top)
         window = self.window()
         if window is None:
-            raise NotFocused(tr("Окно Sober должно быть на переднем плане"))
+            raise NotFocused(tr("Игровое окно должно быть на переднем плане"))
         x, y = max(left, window.x), max(top, window.y)
         r, b = min(right, window.x + window.width), min(bottom, window.y + window.height)
         if r <= x or b <= y:

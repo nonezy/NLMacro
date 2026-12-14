@@ -19,11 +19,18 @@ import game
 from linux_desktop import NotFocused
 from merchant_watch import MerchantWatch
 import ocr
+import player_list
+import private_server
 from localization import tr
+from runtime_paths import VERSION
 
 COOLDOWN = {game.BR: 35 * 60 + 15, game.SC: 20 * 60 + 15}
 RETRY = 5 * 60
 BIOME_STARTUP_WAIT = 90
+RECONNECT_GRACE = 12
+RECONNECT_TIMEOUT = 120
+RECONNECT_SETTLE = 3
+RECONNECT_PROBE_INTERVAL = 0.75
 AURA_RESTART_ENV = "NLMACRO_AURA_RESTARTS"
 MAX_AURA_RESTARTS = 3
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "mmacro-linux"
@@ -79,7 +86,7 @@ def wait_for_initial_biome(stop, log, report):
 
 def diagnose(args, stop, log):
     if not wait_for_game(stop, args.wait):
-        say(tr("Открой Sol’s RNG в Sober и переключись на окно игры."))
+        say(tr("Открой Sol’s RNG в Sober или Nightcap и переключись на окно игры."))
         return 1
     rgb = game.grab(game.client_box((0, 0, 1, 1)))
     height, width = rgb.shape[:2]
@@ -103,9 +110,28 @@ def enabled_controllers(args):
                  if enabled)
 
 
+class AntiAfk:
+    def __init__(self, seconds):
+        self.interval = seconds * 1_000_000_000
+        self.reset()
+
+    def reset(self):
+        self.deadline = time.monotonic_ns() + self.interval
+
+    def jump_if_due(self, halt):
+        now = time.monotonic_ns()
+        if now >= self.deadline and not halt():
+            game.tap(" ", hold=0.1)
+            self.deadline = now + self.interval
+
+    def wait(self, stop):
+        remaining = max(0, self.deadline - time.monotonic_ns())
+        stop.wait(min(remaining, 500_000_000) / 1_000_000_000)
+
+
 def run_macro(args, stop, log, report=say, notifier=None):
     controllers = enabled_controllers(args)
-    if not (args.fishing or controllers):
+    if not (args.fishing or controllers or args.anti_afk):
         stop.wait()
         return 0
     if args.wait:
@@ -132,92 +158,268 @@ def run_macro(args, stop, log, report=say, notifier=None):
                       window=tr(game.desktop.game_window_label)))
             return 1
 
-    game.desktop.arm()
     if args.fishing:
         ocr.reader()
     restarts = aura_restart_count()
     unequip_on_spawn = restarts < MAX_AURA_RESTARTS
-    fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report, unequip_on_spawn=unequip_on_spawn)
+    anti_afk = AntiAfk(args.anti_afk_interval) if args.anti_afk else None
+    before_cast = anti_afk.jump_if_due if anti_afk else None
+    fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
+                             unequip_on_spawn=unequip_on_spawn, before_cast=before_cast)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
-    failed_spot = 0
-    halt = stop.is_set
-    game.INTERRUPT = halt
+    return run_game_session(args, stop, log, report, notifier, fisher, due, restarts, anti_afk=anti_afk)
+
+
+def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *, anti_afk=None):
+    verify_server = fisher is not None or bool(due)
+    target_window = game.desktop.foreground()
+    if target_window is None:
+        raise NotFocused(tr("Игровое окно потеряло фокус"))
+    source = None
+    expected_job = None
+    if args.log_file is None and args.log_dir is None:
+        source = biome.PLAYER_LOG_SOURCES[target_window.client]
+        log.paths = (source,)
+
+    def loaded(session):
+        if source is not None and (not log.path or log.path.parent != source):
+            return False
+        # A wrapper log may have rich presence but no native join records.
+        # Once a join is known, the menu's NORMAL biome is not proof of play.
+        return session.ready or (not session.job and not session.generation and bool(log.current))
+
+    if not wait_for_session(stop, log, loaded, BIOME_STARTUP_WAIT):
+        if stop.is_set():
+            return 0
+        report(tr("Не удалось подтвердить загрузку Sol’s RNG. Проверь журнал клиента."))
+        return 1
+    session = log.session
+    if stop.is_set() or not loaded(session):
+        return int(not stop.is_set())
+    if verify_server and args.private_server:
+        expected_job = session.job
+    generation = session.generation
+    log_identity = log.identity
+
+    def interrupted():
+        return stop.is_set() or log.session.generation != generation or log.identity != log_identity
+
+    game.INTERRUPT = interrupted
     try:
-        if restarts and not fishing.close_aura_storage(halt):
-            if halt():
+        game.desktop.arm(target_window)
+        if anti_afk:
+            anti_afk.reset()
+            report(tr("Anti-AFK включён. Интервал прыжков {seconds} с.", seconds=args.anti_afk_interval))
+        while not stop.is_set():
+            error = failure = None
+            try:
+                failure = run_game_actions(
+                    stop, log, report, notifier, fisher, due, restarts, interrupted, anti_afk=anti_afk,
+                )
+            except (NotFocused, fishing.AuraStorageError) as exc:
+                error = exc
+            if stop.is_set():
                 return 0
-            raise fishing.AuraStorageError(tr("Не удалось безопасно закрыть Aura Storage после перезапуска."))
-        if fisher is not None and not unequip_on_spawn:
-            report(tr("Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса."))
-        while not halt():
-            if game.desktop.foreground() is None:
-                raise NotFocused(tr("Фокус окна Sober потерян"))
-            if not game.handle_daily_rewards(halt, report):
-                if halt():
-                    break
-                report(tr("Не удалось обработать окно ежедневной награды."))
-                return 1
-            if fisher is not None and not fisher.at_spot:
-                if not fisher.prepare_spawn(halt):
-                    if halt():
-                        break
-                    report(tr("Рыбалка остановлена: {reason}", reason=fisher.failure) if fisher.failure
-                           else tr("Рыбалка остановлена: не удалось вернуться на спавн."))
+            # The game can stop responding a few seconds before it logs error 277.
+            if interrupted() or (not isinstance(error, NotFocused) and wait_for_session(
+                stop, log, lambda _: interrupted(), RECONNECT_GRACE,
+            )):
+                game.desktop.close()
+                if log.identity != log_identity:
+                    report(tr("Журнал клиента сменился. Запусти макрос заново после входа в игру."))
                     return 1
-                os.environ.pop(AURA_RESTART_ENV, None)
-            now = time.monotonic()
-            term = (next((term for term, when in due.items() if now >= when), None)
-                    if due and biome.allows_items(log.current) else None)
-            if term and fisher is not None and fisher.at_spot and not fisher.line_out:
-                # Schedule the next controller turn before walking from spawn.
-                fisher.at_spot = False
+                resumed = wait_for_reconnect(
+                    stop, log, report, generation, expected_job, target_window, log_identity,
+                    verify_server=verify_server,
+                )
+                if resumed is None:
+                    return int(not stop.is_set())
+                generation = resumed.generation
+                if interrupted() or log.session != resumed:
+                    return int(not stop.is_set())
+                game.desktop.arm(target_window)
+                if anti_afk:
+                    anti_afk.reset()
+                if fisher is not None:
+                    fresh = fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
+                                           unequip_on_spawn=fisher.unequip_on_spawn,
+                                           before_cast=fisher.before_cast)
+                    fresh.caught, fresh.since_sell = fisher.caught, fisher.since_sell
+                    fisher = fresh
+                restarts = 0
                 continue
-            if term and (fisher is None or fisher.spawn_ready):
-                if halt():
-                    break
-                # Re-read after the previous item or a sale may have changed the biome.
-                if not biome.allows_items(log.current):
-                    continue
-                game.INTERRUPT = lambda: halt() or not biome.allows_items(log.current)
-                try:
-                    got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
-                    if notifier and term in got:
-                        notifier.emit_controller(term)
-                except NotFocused:
-                    if halt() or game.desktop.foreground() is None:
-                        raise
-                    got = ()
-                finally:
-                    game.INTERRUPT = halt
-                    if not halt() and game.desktop.foreground() is not None:
-                        game.close_inventory()
-                due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
-                # Let the next biome update arrive before attempting the other controller.
-                stop.wait(1.5)
-                if fisher:
-                    fisher.pause = False
-                continue
-            if fisher is None:
-                stop.wait(0.5)
-                continue
-            fisher.pause = bool(term)
-            progressed = fisher.step(halt, wait=2)
-            if fisher.failure:
-                report(tr("Рыбалка остановлена: {reason}", reason=fisher.failure))
+            if stop.is_set():
+                return 0
+            if error:
+                raise error
+            if failure:
+                report(failure)
                 return 1
-            if progressed:
-                failed_spot = 0
-            elif not halt():
-                failed_spot += 1
-                if failed_spot >= 3:
-                    report(tr("Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим."))
-                    return 1
-                stop.wait(0.75)
+            break
     finally:
         game.INTERRUPT = None
         game.desktop.close()
     return 0
+
+
+def wait_for_session(stop, log, check, seconds):
+    end = time.monotonic() + seconds
+    while not stop.is_set():
+        if check(log.session):
+            return True
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            break
+        stop.wait(min(0.25, remaining))
+    return False
+
+
+def wait_for_reconnect(stop, log, report, generation, expected_job, target_window, log_identity, *, verify_server=True):
+    if verify_server:
+        report(tr("Roblox переподключается. Жду загрузки игры и проверяю сервер."))
+    else:
+        report(tr("Roblox переподключается. Жду загрузки игры."))
+    matched = None
+    match_since = 0.0
+    last_probe = float("-inf")
+    expanded = None
+    occupied = set()
+
+    def still_current(session):
+        return not stop.is_set() and log.identity == log_identity and log.session == session
+
+    def ready(session):
+        nonlocal matched, match_since, last_probe, expanded
+        if session.generation <= generation or log.identity != log_identity or not session.ready:
+            matched = None
+            return False
+        window = game.desktop.foreground()
+        if window is None or (window.address, window.client) != (target_window.address, target_window.client):
+            matched = None
+            return False
+        now = time.monotonic()
+        if verify_server and not session.confirms(expected_job):
+            if session.job in occupied or now - last_probe < RECONNECT_PROBE_INTERVAL:
+                return False
+            last_probe = now
+            try:
+                count, toggle = player_list.inspect(window)
+                if toggle and expanded != session and still_current(session):
+                    expanded = session
+                    try:
+                        game.desktop.arm(target_window)
+                        game.desktop.move_for_click(*toggle)
+                        if still_current(session):
+                            game.desktop.click_at(*toggle)
+                    finally:
+                        game.desktop.close()
+            except NotFocused:
+                matched = None
+                return False
+            if count == 2:
+                occupied.add(session.job)
+                report(tr("В новом экземпляре есть другие игроки. Жду подходящего переподключения."))
+            if count != 1 or not still_current(session):
+                matched = None
+                return False
+        if session != matched:
+            matched, match_since = session, now
+        return now - match_since >= RECONNECT_SETTLE
+
+    if wait_for_session(stop, log, ready, RECONNECT_TIMEOUT) and still_current(matched):
+        if not verify_server:
+            report(tr("Roblox снова в игре. Возобновляю Anti-AFK."))
+            return matched
+        report(tr("Прежний экземпляр сервера подтверждён. Возобновляю работу.") if matched.confirms(expected_job)
+               else tr("В списке игроков виден только текущий игрок. Возобновляю работу."))
+        return matched
+    if not stop.is_set():
+        report(tr("Не удалось подтвердить прежний сервер или игру в одиночку. Макрос остановлен.") if verify_server
+               else tr("Roblox не закончил загрузку. Anti-AFK остановлен."))
+    return None
+
+
+def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None):
+    failed_spot = 0
+    if restarts and not fishing.close_aura_storage(halt):
+        if halt():
+            return None
+        raise fishing.AuraStorageError(tr("Не удалось безопасно закрыть Aura Storage после перезапуска."))
+    if fisher is not None and not fisher.unequip_on_spawn:
+        report(tr("Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса."))
+    while not halt():
+        if game.desktop.foreground() is None:
+            raise NotFocused(tr("Игровое окно потеряло фокус"))
+        if (fisher is not None or due) and not game.handle_daily_rewards(halt, report):
+            if halt():
+                break
+            return tr("Не удалось обработать окно ежедневной награды.")
+        if fisher is not None and not fisher.at_spot:
+            if not fisher.prepare_spawn(halt):
+                if halt():
+                    break
+                return (tr("Рыбалка остановлена: {reason}", reason=fisher.failure) if fisher.failure
+                        else tr("Рыбалка остановлена: не удалось вернуться на спавн."))
+            os.environ.pop(AURA_RESTART_ENV, None)
+        if anti_afk and (fisher is None or fisher.spawn_ready):
+            anti_afk.jump_if_due(halt)
+        now = time.monotonic()
+        term = (next((term for term, when in due.items() if now >= when), None)
+                if due and biome.allows_items(log.current) else None)
+        if term and fisher is not None and fisher.at_spot and not fisher.line_out:
+            # Schedule the next controller turn before walking from spawn.
+            fisher.at_spot = False
+            continue
+        if term and (fisher is None or fisher.spawn_ready):
+            if halt():
+                break
+            # Re-read after the previous item or a sale may have changed the biome.
+            if not biome.allows_items(log.current):
+                continue
+            if fisher is not None and not fishing.dismiss_catch_result(halt):
+                if halt():
+                    break
+                due[term] = time.monotonic() + RETRY
+                report(tr("Пропускаю контроллер: окно результата рыбалки ещё открыто."))
+                continue
+            game.INTERRUPT = lambda: halt() or not biome.allows_items(log.current)
+            try:
+                got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
+                if notifier and term in got and not halt():
+                    notifier.emit_controller(term)
+            except NotFocused:
+                if halt() or game.desktop.foreground() is None:
+                    raise
+                got = ()
+            finally:
+                game.INTERRUPT = halt
+                if not halt() and game.desktop.foreground() is not None:
+                    game.close_inventory()
+            due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
+            # Let the next biome update arrive before attempting the other controller.
+            stop.wait(1.5)
+            if fisher:
+                fisher.pause = False
+            continue
+        if fisher is None:
+            if anti_afk:
+                anti_afk.wait(stop)
+            else:
+                stop.wait(0.5)
+            continue
+        fisher.pause = bool(term)
+        progressed = fisher.step(halt, wait=2)
+        if fisher.failure:
+            return tr("Рыбалка остановлена: {reason}", reason=fisher.failure)
+        if progressed:
+            failed_spot = 0
+        elif not halt():
+            failed_spot += 1
+            if failed_spot >= 3:
+                return tr("Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим.")
+            stop.wait(0.75)
+    return None
 
 
 def control(listener, stop):
@@ -291,11 +493,12 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
 
 def main():
     parser = argparse.ArgumentParser(description=tr("NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc"))
+    parser.add_argument("--version", action="version", version=f"NLMacro {VERSION}")
     parser.add_argument("mode", choices=("run", "stop", "monitor", "check"))
     parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут рыбалки"))
     parser.add_argument("--sell-every", type=int, default=25, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
-    parser.add_argument("--wait", type=int, default=30, metavar="SEC", help=tr("время на переключение на Sober"))
+    parser.add_argument("--wait", type=int, default=30, metavar="SEC", help=tr("время на переключение на окно игры"))
     log_source = parser.add_mutually_exclusive_group()
     log_source.add_argument("--log-dir", type=Path, action="append", help=tr("каталог Roblox Player logs"))
     log_source.add_argument("--log-file", type=Path, help=tr("журнал Sober, Nightcap или Roblox Player"))
@@ -307,6 +510,9 @@ def main():
     parser.add_argument("--no-fishing", action="store_false", dest="fishing", help=tr("отключить рыбалку и продажу"))
     parser.add_argument("--desktop-config", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    args.private_server = ""
+    args.anti_afk = False
+    args.anti_afk_interval = desktop_config.DEFAULTS["anti_afk_interval"]
     webhook = None
     events = set(desktop_config.MERCHANT_NOTICES.values())
     watch_chat = False
@@ -316,6 +522,12 @@ def main():
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]
         args.strange_controller = args.strange_controller and config["strange_controller"]
         args.vip, args.sell_every = config["vip"], config["sell_every"]
+        args.anti_afk, args.anti_afk_interval = config["anti_afk"], config["anti_afk_interval"]
+        if args.mode == "run" and config["private_server"].strip():
+            try:
+                args.private_server = private_server.server_link(config["private_server"])
+            except ValueError:
+                args.private_server = ""
         events = {key for key in desktop_config.NOTIFICATION_LABELS if config[key]}
         watch_chat = config["merchant_chat_ocr"]
         if config["discord"]:
@@ -342,7 +554,9 @@ def main():
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
-    log = biome.BiomeLog([args.log_file] if args.log_file else args.log_dir)
+    track_session = args.mode == "run" and bool(args.fishing or args.anti_afk or enabled_controllers(args))
+    log_paths = [args.log_file] if args.log_file else args.log_dir
+    log = biome.BiomeLog(log_paths, track_session=track_session)
     if args.mode == "monitor":
         merchants = MerchantWatch(
             (name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events),
@@ -351,7 +565,7 @@ def main():
         follow(log, stop, merchants=merchants)
         return 0
     missing = ([tool for tool in game.desktop.commands if shutil.which(tool) is None]
-               if args.mode == "check" or args.fishing or enabled_controllers(args) else [])
+               if args.mode == "check" or args.fishing or args.anti_afk or enabled_controllers(args) else [])
     if missing:
         say(tr("Не найдены команды: ") + ", ".join(missing))
         return 1

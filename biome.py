@@ -5,15 +5,20 @@ import re
 
 from game import _presence
 from nightcap_launch import NIGHTCAP_APP_ID
+from roblox_session import RobloxSession
 
 _FLATPAK = Path.home() / ".var/app"
 _SOBER = _FLATPAK / "org.vinegarhq.Sober/data/sober"
 _NIGHTCAP = _FLATPAK / NIGHTCAP_APP_ID
+PLAYER_LOG_SOURCES = {
+    "sober": _SOBER / "appData/logs",
+    "nightcap": _NIGHTCAP / "data/mocktail/android/data/files/appData/logs",
+}
 LOG_SOURCES = (
     _SOBER / "sober_logs/latest.log",
-    _SOBER / "appData/logs",
+    PLAYER_LOG_SOURCES["sober"],
     _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
-    _NIGHTCAP / "data/mocktail/android/data/files/appData/logs",
+    PLAYER_LOG_SOURCES["nightcap"],
 )
 PROTECTED = {
     "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
@@ -66,12 +71,18 @@ def candidate_logs(path):
 
 
 class BiomeLog:
-    def __init__(self, paths=None):
+    def __init__(self, paths=None, *, track_session=False):
+        self.track_session = track_session
         self.paths = tuple(Path(path).expanduser() for path in (paths or LOG_SOURCES))
         self.path = None
         self.identity = None
         self.offset = 0
         self.current = None
+        self.session = RobloxSession()
+
+    def reset_session(self):
+        if self.track_session and self.session.job:
+            self.session = self.session.disconnected()
 
     def poll(self, merchants=None):
         candidates = []
@@ -84,6 +95,8 @@ class BiomeLog:
                 continue
         if not candidates:
             self.current = None
+            self.reset_session()
+            self.path, self.identity, self.offset = None, None, 0
             return self.current
         # The Sober wrapper wins ties when it mirrors the Roblox Player log.
         _, _, path = max(candidates)
@@ -93,6 +106,7 @@ class BiomeLog:
                 identity = st.st_dev, st.st_ino
                 new_source = path != self.path or identity != self.identity or st.st_size < self.offset
                 if new_source:
+                    self.reset_session()
                     self.path, self.identity = path, identity
                     self.current, self.offset = None, 0
                 source.seek(self.offset)
@@ -101,12 +115,24 @@ class BiomeLog:
                         break
                     self.offset += len(line)
                     text = line.decode("utf-8", errors="replace")
+                    name = name_from_line(text) if "[BloxstrapRPC]" in text else None
                     if "! Joining game" in text or "leaveUGCGameInternal" in text:
                         self.current = None
-                    elif name := name_from_line(text):
+                    elif name:
                         self.current = name
+                    if self.track_session:
+                        data = _presence(text) if name else None
+                        state = data.get("state") if data else None
+                        session = self.session.read(
+                            text, in_game=isinstance(state, str) and state.startswith("Equipped "),
+                        )
+                        if session.generation != self.session.generation:
+                            self.current = None
+                        self.session = session
                     if merchants and "[merchant]" in text.casefold():
                         merchants.read_log(text, allow_undated=not new_source)
         except OSError:
             self.current = None
+            self.reset_session()
+            self.path, self.identity, self.offset = None, None, 0
         return self.current

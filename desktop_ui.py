@@ -110,8 +110,12 @@ class Window:
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
         self.check(play, tr("VIP-маршрут"), "vip", 2, 0)
         self.check(play, "Strange Controller", "strange_controller", 2, 2, span=2)
+        self.check(play, "Anti-AFK", "anti_afk", 3, 0)
         ttk.Label(play, text=tr("Уловов до продажи"), style="Card.TLabel").grid(row=3, column=2, sticky="w")
         ttk.Entry(play, textvariable=self.fields["sell_every"], width=6).grid(row=3, column=3, sticky="w", padx=(8, 0))
+        ttk.Label(play, text=tr("Интервал прыжков, с"), style="Card.TLabel").grid(row=4, column=0, sticky="w")
+        ttk.Entry(play, textvariable=self.fields["anti_afk_interval"], width=6).grid(
+            row=4, column=1, sticky="w", padx=8)
         ttk.Label(play, text=tr("0 — продавать при полной сумке"), style="CardMuted.TLabel").grid(
             row=4, column=2, columnspan=2, sticky="w")
         ttk.Label(play, text=tr("Рабочее окружение"), style="Card.TLabel").grid(
@@ -246,6 +250,12 @@ class Window:
                     raise ValueError
             except ValueError:
                 raise ValueError(tr("Укажи число уловов от 0 и выше.")) from None
+            try:
+                settings["anti_afk_interval"] = int(settings["anti_afk_interval"])
+                if settings["anti_afk_interval"] < 1:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(tr("Укажи интервал Anti-AFK целым числом секунд от 1.")) from None
             if settings["discord"]:
                 self.links()
             desktop_config.save(settings)
@@ -376,7 +386,7 @@ class Window:
         self.biome.set("—")
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
-        if any(self.fields[key].get() for key in ("fishing", "biome_randomizer", "strange_controller")):
+        if any(self.fields[key].get() for key in ("fishing", "biome_randomizer", "strange_controller", "anti_afk")):
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))
@@ -433,7 +443,7 @@ class Window:
             self.biome.set(value if len(value) <= 24 else value[:21] + "…")
         if match := re.search(r"\bcatch n=(\d+)", line):
             self.caught.set(match[1])
-        if match := re.search(r"\bsell_done sell_alls=(\d+)", line):
+        if match := re.search(r"\bsell_(?:done|incomplete) sell_alls=(\d+)", line):
             self.sold.set(str(int(self.sold.get()) + int(match[1])))
 
     def poll(self):

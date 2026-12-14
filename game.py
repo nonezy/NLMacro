@@ -763,10 +763,8 @@ def reopened(halt=stopped):
     return inventory_shown() or open_by_click('inventory', halt)
 
 
-def amount_one():
+def amount_one(rgb):
     """Does the Use amount box read 1? A 1 is one narrow upright stroke; a caret is too thin to count."""
-    import points
-    rgb = points.grab('inventoryUseAmount')
     if rgb is None or not rgb.size:
         return False
     h, w = rgb.shape[:2]
@@ -780,20 +778,70 @@ def amount_one():
     return len(strokes) == 1 and strokes[0] < 0.45 * tall
 
 
-def use_one():
+def single_controller_available(slot, term):
+    """Verify the filtered card and its stack count before trusting a dim amount."""
+    import points
+    from ocr import read_word
+
+    if find_item(term)[0] != slot:
+        return False
+    card = points.box(BUILT_IN['slot%d' % (slot + 1)])
+    if card is None:
+        return False
+    left, top, right, bottom = card
+    width, height = right - left, bottom - top
+    count = grab((left + round(width * 0.55), top + round(height * 0.63),
+                  right - round(width * 0.06), bottom - round(height * 0.13)))
+    if not count.size:
+        return False
+    text = read_word(cv2.resize(count, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+    return text.strip().casefold().replace('×', 'x').rstrip('.,') == 'x1'
+
+
+def controller_amount_one(slot, term):
+    """Accept a visible 1, or a dim 1 backed by the matching card's x1 count."""
+    import points
+    from ocr import read_word
+
+    rgb = points.grab('inventoryUseAmount')
+    if rgb is None or not rgb.size:
+        return False
+    if amount_one(rgb):
+        return True
+    height, width = rgb.shape[:2]
+    field = rgb[height // 6:height * 5 // 6, width // 10:width * 9 // 10]
+    if not field.size or (field.min(axis=2) > 150).sum() > 4:
+        return False
+    middle = rgb[height // 6:height * 5 // 6, round(width * 0.35):round(width * 0.65)]
+    if not middle.size:
+        return False
+    lower = middle[round(height * 0.12):]
+    if all(read_word(cv2.resize(crop, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)).strip() != '1'
+           for crop in (middle, lower) if crop.size):
+        return False
+    return single_controller_available(slot, term)
+
+
+def use_one(slot, term, halt):
     """Set the Use amount to 1. False if it doesn't read 1 after, or the Inventory went away."""
     import points
-    if not inventory_shown():
+    if halt() or not inventory_shown():
         return False
-    if amount_one():
+    if controller_amount_one(slot, term):
         return True
-    if not points.click('inventoryUseAmount', 0.1):
+    box = points.box('inventoryUseAmount')
+    if box is None:
+        return False
+    left, top, right, bottom = box
+    if not inventory_click(((left + right) // 2, (top + bottom) // 2), halt):
+        return False
+    if halt() or not inventory_shown():
         return False
     for key in ("backspace", "delete"):
         for _ in range(8):
             tap(key, hold=0.01, gap=0.01)
     tap("1")
-    return until(amount_one, 0.1, 2.0, paced) and inventory_shown()
+    return until(lambda: halt() or controller_amount_one(slot, term), 0.1, 2.0, paced) and not halt() and inventory_shown()
 
 
 SEARCH_TRIES = 2
@@ -841,14 +889,8 @@ def inventory_click(at, halt):
     """Click a verified inventory target without moving away or obscuring its label."""
     if halt():
         return False
-    move_to(*at, settle=0.24)
-    if halt() or not button('left', True):
-        return False
-    try:
-        paced(0.14)
-    finally:
-        button('left', False)
-    return True
+    move_to(*at, settle=0.24, device_motion=True)
+    return not halt() and desktop.click_at(*at)
 
 
 def select_controller(slot, term, say, halt=stopped):
@@ -882,7 +924,7 @@ def select_controller(slot, term, say, halt=stopped):
 
 
 def await_biome_change(before, biome_now, halt, timeout=2.5):
-    """Wait for the Sober watcher to observe a different biome after Use."""
+    """Wait for a new biome from the game log after Use."""
     deadline = time.monotonic() + timeout
     while True:
         current = biome_now()
@@ -893,11 +935,23 @@ def await_biome_change(before, biome_now, halt, timeout=2.5):
         _sleep(0.12)
 
 
+def controller_on_cooldown(term):
+    """Read the game's item-specific cooldown toast while it is still visible."""
+    from ocr import read_lines
+
+    crop = grab(client_box((0.79, 0.62, 1.0, 0.86)))
+    if not crop.size:
+        return False
+    if crop.shape[1] < 360:
+        crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return any(fuzzy_has(line, term + ' cooldown', cutoff=0.93) for line in read_lines(crop))
+
+
 def press_use(slot, term, say, biome_now, halt=stopped):
     import points
     if not select_controller(slot, term, say, halt):
         return False
-    if halt() or not use_one():
+    if halt() or not use_one(slot, term, halt):
         if not halt():
             say('WARN use_skipped term="%s" reason="quantity not confirmed"' % term)
         return False
@@ -907,35 +961,25 @@ def press_use(slot, term, say, biome_now, halt=stopped):
     l, t, r, b = box
     at = (l + round((r - l) * 0.25), t + round((b - t) * 0.29))
     before = biome_now()
-    if not before:
+    if halt() or not before or not inventory_shown() or not use_lit() or not controller_amount_one(slot, term):
         return False
-    for attempt in (1, 2):
-        current = biome_now()
-        if current != before:
-            if attempt == 1 or not current:
-                return False
-            say('item_use_confirmed term="%s" biome="%s"' % (term, current))
-            return True
-        if halt() or not inventory_shown() or not use_lit() or not amount_one():
+    if not controller_description_matches(selected_description(), term):
+        say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
+        return False
+    if biome_now() != before or not inventory_click(at, halt):
+        return False
+    say('item_use_clicked term="%s" slot=%d attempt=1' % (term, slot + 1))
+    current = await_biome_change(before, biome_now, halt)
+    if not current and not halt():
+        if controller_on_cooldown(term):
+            say('WARN item_use_cooldown term="%s"' % term)
             return False
-        if not controller_description_matches(selected_description(), term):
-            say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
-            return False
-        if biome_now() != before:
-            if attempt == 1:
-                return False
-            if current := await_biome_change(before, biome_now, halt, timeout=0):
-                say('item_use_confirmed term="%s" biome="%s"' % (term, current))
-                return True
-            return False
-        if not inventory_click(at, halt):
-            return False
-        say('item_use_clicked term="%s" slot=%d attempt=%d' % (term, slot + 1, attempt))
-        if current := await_biome_change(before, biome_now, halt):
-            say('item_use_confirmed term="%s" biome="%s"' % (term, current))
-            return True
+        current = await_biome_change(before, biome_now, halt)
+    if current:
+        say('item_use_confirmed term="%s" biome="%s"' % (term, current))
+        return True
     if not halt():
-        say('WARN item_use_unconfirmed term="%s" attempts=2' % term)
+        say('WARN item_use_unconfirmed term="%s" attempts=1' % term)
     return False
 
 

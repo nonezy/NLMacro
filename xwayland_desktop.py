@@ -6,7 +6,7 @@ from PIL import Image
 from Xlib import X, Xatom, display, error
 from Xlib.ext import xtest
 
-from linux_desktop import Desktop, NotFocused, SOFTWARE_IDS, Window
+from linux_desktop import Desktop, NotFocused, Window, client_name
 from localization import tr
 
 
@@ -43,8 +43,8 @@ class XWaylandDesktop(Desktop):
             return None
         window = self._xwindow(address)
         try:
-            names = {name.casefold() for name in window.get_wm_class() or ()}
-            if not SOFTWARE_IDS.intersection(names) or window.get_attributes().map_state != X.IsViewable:
+            client = client_name({name.casefold() for name in window.get_wm_class() or ()})
+            if not client or window.get_attributes().map_state != X.IsViewable:
                 return None
             geometry = window.get_geometry()
             position = self._root.translate_coords(window, 0, 0)
@@ -52,7 +52,7 @@ class XWaylandDesktop(Desktop):
             return None
         if min(geometry.width, geometry.height) <= 3:
             return None
-        return Window(address, position.x, position.y, geometry.width, geometry.height)
+        return Window(address, position.x, position.y, geometry.width, geometry.height, client)
 
     def cursor(self):
         self._connect()
@@ -95,7 +95,7 @@ class XWaylandDesktop(Desktop):
                 # A decoration frame can wrap the actual client in XWayland.
                 hover = self._xwindow(window.address).query_pointer()
                 if not (0 <= hover.win_x < window.width and 0 <= hover.win_y < window.height):
-                    raise NotFocused(tr("Указатель вышел за границы окна Sober"))
+                    raise NotFocused(tr("Указатель вышел за границы игрового окна"))
         return super().button(name, pressed)
 
     def grab(self, box):
@@ -103,7 +103,7 @@ class XWaylandDesktop(Desktop):
         width, height = max(1, right - left), max(1, bottom - top)
         window = self.window()
         if window is None:
-            raise NotFocused(tr("Окно Sober должно быть на переднем плане"))
+            raise NotFocused(tr("Игровое окно должно быть на переднем плане"))
         x, y = max(left, window.x), max(top, window.y)
         r, b = min(right, window.x + window.width), min(bottom, window.y + window.height)
         if r <= x or b <= y:
@@ -113,9 +113,9 @@ class XWaylandDesktop(Desktop):
                 x - window.x, y - window.y, r - x, b - y, X.ZPixmap, 0xFFFFFF)
         except (error.BadDrawable, error.BadMatch, error.BadWindow) as exc:
             self._cached_until = time.monotonic()
-            raise NotFocused(tr("Окно Sober исчезло или изменило размер во время захвата")) from exc
+            raise NotFocused(tr("Игровое окно исчезло или изменило размер во время захвата")) from exc
         if image is None or len(image.data) != (r - x) * (b - y) * 4:
-            raise RuntimeError(tr("XWayland вернул неожиданный формат изображения Sober"))
+            raise RuntimeError(tr("XWayland вернул неожиданный формат снимка игры"))
         rgb = np.asarray(Image.frombytes("RGB", (r - x, b - y), image.data, "raw", "BGRX"))
         if (x, y, r, b) == (left, top, right, bottom):
             return rgb
