@@ -17,6 +17,24 @@ COOLDOWN = 12 * 60 * 60 + 60
 RETRY = 15 * 60
 
 
+def close_target(dialog):
+    """Refine the predicted center using the two strokes of the X on a fresh frame."""
+    x, y, right, bottom = dialog
+    h = bottom - y
+    cx, cy = round(right - .08 * h), round(y + .06 * h)
+    radius = max(2, round(.02 * h))
+    margin = 3 * radius
+    crop = game.grab((cx - margin, cy - margin, cx + margin + 1, cy + margin + 1))
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    size = 2 * radius + 1
+    mask = np.eye(size, dtype=np.uint8) * 255
+    mask = np.maximum(mask, mask[:, ::-1])
+    _, score, _, (dx, dy) = cv2.minMaxLoc(cv2.matchTemplate(gray, mask, cv2.TM_CCOEFF_NORMED))
+    if score >= .6:
+        return cx - margin + dx + radius, cy - margin + dy + radius
+    return cx, cy
+
+
 def route(vip):
     east = 12.0 if vip else 12.64
     return [(0., "down", "w"), (.8 if vip else 1.4, "down", "a"),
@@ -408,7 +426,7 @@ class MemoryMatch:
             if fishing._until(lambda: board.state() is not None, 5, halt):
                 return True
             if not halt():
-                raise RuntimeError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
+                raise game.DialogError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
         return False
 
     def visit(self, halt, say):
@@ -421,15 +439,32 @@ class MemoryMatch:
         if not fishing.nap(1.6, halt):
             return
         state = board.state()
+        for _ in range(3):
+            if state is not None:
+                break
+            if not fishing.nap(.25, halt):
+                return
+            state = board.state()
         x, y, right, bottom = board.dialog
         if state is None:
-            raise RuntimeError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
+            raise game.DialogError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
         if state > 0:
             at = round(right - .08 * (bottom - y)), round(y + .06 * (bottom - y))
-            if not (board.click(at, lambda: bool(board.state())) and board.wait_closed(lambda: board.state() is not None)):
-                if not halt():
-                    raise RuntimeError(tr("Не удалось закрыть окно Memory Match."))
-                return
+            for attempt in range(3):
+                if halt():
+                    return
+                if attempt:
+                    if not fishing.nap(.3, halt):
+                        return
+                    if not board.state():
+                        continue
+                    at = close_target(board.dialog)
+                if board.click(at, lambda: bool(board.state())) and board.wait_closed(lambda: board.state() is not None):
+                    break
+            else:
+                if halt():
+                    return
+                raise game.DialogError(tr("Не удалось закрыть окно Memory Match."))
             self.next_visit = time.monotonic() + min(COOLDOWN, state + 60)
             say(tr("Memory Match пока недоступна. Проверю через {minutes} мин.", minutes=state // 60 + 1))
             return

@@ -23,6 +23,10 @@ atexit.register(desktop.close)
 APP_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux"
 CONFIG_FILE = APP_DIR / "config.json"
 DEFAULTS = {"clicks": {}}
+class DialogError(RuntimeError):
+    """The game may still have a modal open. Stop before sending other input."""
+
+
 def _kind(value):
     return "bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else type(value).__name__
 

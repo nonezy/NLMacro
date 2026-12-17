@@ -358,7 +358,10 @@ def close_board(window, halt):
     for attempt in range(2):
         if attempt and (halt() or game.desktop.foreground() != window or read_paper(window) is None or not board_exit()):
             return False
-        if not fishing.click_with_hover(at, halt, device_motion=True) or not fishing.wait_seconds(game.LIMIT, halt):
+        if not fishing.click_with_hover(at, halt, device_motion=True):
+            # A rejected cursor position sent no click. Revalidate before retrying.
+            continue
+        if not fishing.wait_seconds(game.LIMIT, halt):
             return False
         if fishing._until(lambda: not board_exit() and read_paper(window) is None, 2, halt):
             return True
@@ -397,7 +400,7 @@ class QuestBoard:
             complete = review(window, halt, say, self.picked, self.claim, self.record, skip=self.skip,
                               on_slots=self.on_slots)
             if not halt() and not close_board(window, halt):
-                raise RuntimeError(tr("Не удалось подтвердить закрытие доски квестов."))
+                raise game.DialogError(tr("Не удалось подтвердить закрытие доски квестов."))
             if self.claim and complete and not halt():
                 clear_badge(window, halt)
         if not halt():

@@ -215,6 +215,13 @@ class BoardTests(unittest.TestCase):
             self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
             press.assert_not_called()
 
+    def test_rejected_exit_click_retries_on_verified_board(self):
+        self.click.side_effect = [False, True]
+        with (patch.object(qb, "board_exit", side_effect=[True, True, False]),
+              patch.object(qb, "read_paper", side_effect=[OFFER, None])):
+            self.assertTrue(qb.close_board(WINDOW, running))
+        self.assertEqual(self.click.call_count, 2)
+
     def test_exit_waits_for_animation_and_only_retries_on_a_verified_paper(self):
         with patch.object(qb, "board_exit", side_effect=[True, True, False]), \
                 patch.object(qb, "read_paper", return_value=None):

@@ -436,7 +436,10 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         if destination and (fisher is None or not fisher.line_out):
             if _DESKTOP_PROGRESS:
                 show("stage", destination.activity)
-            destination.visit(halt, report)
+            try:
+                destination.visit(halt, report)
+            except game.DialogError as exc:
+                return str(exc)
             if fisher is not None:
                 # The visit moves the character. Keep the existing catch and sale counters.
                 fisher.at_spot = fisher.spawn_ready = fisher.pause = False

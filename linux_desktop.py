@@ -135,7 +135,17 @@ class Desktop:
         dx = 9 if x >= window.x + 11 else -9
         self.move(x - dx, y)
         time.sleep(0.07)
+        if self.require_foreground() != window:
+            raise NotFocused(tr("Игровое окно потеряло фокус"))
         self.relative(dx, 0)
+        # Relative evdev units can be scaled by the compositor. Correct small
+        # misses in logical coordinates before the caller rechecks the UI.
+        time.sleep(.04)
+        px, py = self.cursor()
+        if 0 < max(abs(px - x), abs(py - y)) <= 18 and window.contains(px, py):
+            if self.require_foreground() != window:
+                raise NotFocused(tr("Игровое окно потеряло фокус"))
+            self.move(x, y)
 
     def click_at(self, x, y):
         """Click only if the pointer actually reached the requested point."""

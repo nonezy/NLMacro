@@ -296,3 +296,45 @@ class SolverTests(TestCase):
             task.visit(running, Mock())
             record.assert_called_once_with("memory", 0)
             self.assertEqual(task.next_visit, mm.COOLDOWN + 20)
+
+
+class PointerRecoveryTests(TestCase):
+    def test_correct_scaled_motion_and_reject_remaining_miss(self):
+        from linux_desktop import Desktop
+        desktop = Desktop()
+        with (patch.object(desktop, 'require_foreground', return_value=W),
+              patch.object(desktop, 'move') as move, patch.object(desktop, 'relative'),
+              patch.object(desktop, 'cursor', return_value=(1226, 455)),
+              patch.object(desktop, 'button') as button, patch('linux_desktop.time.sleep')):
+            desktop.move_for_click(1232, 455)
+            self.assertEqual(move.call_args.args, (1232, 455))
+            self.assertFalse(desktop.click_at(1232, 455))
+            button.assert_not_called()
+
+    def test_cross_and_flat_background(self):
+        box = (672, 444, 1248, 636)
+        frame = np.zeros((25, 25, 3), np.uint8)
+        with patch.object(game, 'grab', return_value=frame):
+            self.assertEqual(mm.close_target(box), (1233, 456))
+            cv2.line(frame, (5, 6), (13, 14), (255,)*3)
+            cv2.line(frame, (5, 14), (13, 6), (255,)*3)
+            self.assertEqual(mm.close_target(box), (1230, 454))
+
+    def test_transient_ocr_miss_and_rejected_click(self):
+        with (patch.object(game.desktop, 'require_foreground', return_value=W),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(mm.Board, 'state', side_effect=[180, None, 180, 180]),
+              patch.object(mm.Board, 'click', side_effect=[False, True]) as click,
+              patch.object(mm, 'close_target', return_value=(1232, 454)),
+              patch.object(mm.Board, 'wait_closed', return_value=True)):
+            mm.MemoryMatch(True).visit(running, Mock())
+            self.assertEqual(click.call_args.args[0], (1232, 454))
+
+    def test_no_retry_click_when_dialog_changes_to_ready(self):
+        with (patch.object(game.desktop, 'require_foreground', return_value=W),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(mm.Board, 'state', side_effect=[180, 180, 0, 0]),
+              patch.object(mm.Board, 'click', return_value=False) as click,
+              self.assertRaises(game.DialogError)):
+            mm.MemoryMatch(True).visit(running, Mock())
+        click.assert_called_once()
