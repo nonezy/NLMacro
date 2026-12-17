@@ -41,7 +41,7 @@ class Window:
         self.biome = tk.StringVar(value="—")
         self.caught = tk.StringVar(value="0")
         self.sold = tk.StringVar(value="0")
-        root.title("NLMacro")
+        root.title("NLMacro Beta")
         root.geometry("800x830")
         root.minsize(640, 710)
         root.configure(bg=BG)
@@ -85,7 +85,7 @@ class Window:
             root.iconphoto(True, icon)
             self.header_icon = icon.subsample(max(1, icon.width() // 32))
             ttk.Label(header, image=self.header_icon).pack(side="left", padx=(0, 8))
-        ttk.Label(header, text="NLMacro", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="NLMacro Beta", style="Title.TLabel").pack(side="left")
         ttk.Label(header, textvariable=self.status, style="Status.TLabel").pack(side="right")
 
         overview = ttk.Frame(shell)
@@ -131,17 +131,29 @@ class Window:
         self.language_choice.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
 
-        discord = self.section(notifications, "Discord")
-        self.check(discord, tr("Отправлять уведомления"), "discord", 1, 0)
+        discord = ttk.Frame(notifications, style="Card.TFrame", padding=(12, 8))
+        discord.pack(fill="x", pady=(0, 9))
         discord.columnconfigure(1, weight=1)
-        for row, (key, label) in enumerate((
-            ("webhook_url", tr("URL вебхука")), ("private_server", tr("Приватный сервер (по желанию)")),
-        ), 2):
-            ttk.Label(discord, text=label, style="Card.TLabel").grid(row=row, column=0, sticky="w", padx=(0, 12), pady=3)
-            ttk.Entry(discord, textvariable=self.fields[key], show="•" if key == "webhook_url" else "").grid(
-                row=row, column=1, columnspan=3, sticky="ew", pady=3)
-        self.test_button = ttk.Button(discord, text=tr("Проверить вебхук"), command=self.test_webhook)
-        self.test_button.grid(row=4, column=1, sticky="w", pady=(4, 0))
+        self.check(discord, tr("Отправлять в Discord"), "discord", 0, 0, span=1)
+        ttk.Label(discord, text=tr("Ссылка на приватный сервер уходит только в вебхук 1."),
+                  style="CardMuted.TLabel", wraplength=355).grid(row=0, column=1, columnspan=2, sticky="w")
+        self.test_buttons = {}
+        self.test_ids = {}
+        for number, key in enumerate(discord_notify.WEBHOOK_FIELDS, 1):
+            label = tr("Вебхук 1") if number == 1 else tr("Вебхук 2 (необязательно)")
+            ttk.Label(discord, text=label, style="Card.TLabel").grid(
+                row=number, column=0, sticky="w", padx=(0, 12), pady=3)
+            ttk.Entry(discord, textvariable=self.fields[key], show="•", exportselection=False).grid(
+                row=number, column=1, sticky="ew", pady=3)
+            button = ttk.Button(discord, width=11, command=lambda n=number: self.test_webhook(n))
+            button.grid(row=number, column=2, padx=(8, 0), sticky="ew")
+            self.test_buttons[number] = button
+            self.fields[key].trace_add("write", lambda *_, n=number: self.reset_test(n))
+            self.reset_test(number, initial=True)
+        ttk.Label(discord, text=tr("Приватный сервер (по желанию)"), style="Card.TLabel").grid(
+            row=3, column=0, sticky="w", padx=(0, 12), pady=3)
+        ttk.Entry(discord, textvariable=self.fields["private_server"]).grid(
+            row=3, column=1, columnspan=2, sticky="ew", pady=3)
         events = self.section(notifications, tr("События"))
         event_rows = (
             ("notify_biome_start", "notify_biome_end"),
@@ -223,9 +235,6 @@ class Window:
         ttk.Checkbutton(parent, text=text, variable=self.fields[key]).grid(
             row=row, column=column, columnspan=span, sticky="w", padx=(0, 12))
 
-    def links(self):
-        return discord_notify.webhook_settings(self.fields["webhook_url"].get(), self.fields["private_server"].get())
-
     def save_language(self, _event):
         settings = desktop_config.load()
         selected = LANGUAGE_IDS[self.language_choice.current()]
@@ -257,7 +266,7 @@ class Window:
             except ValueError:
                 raise ValueError(tr("Укажи интервал Anti-AFK целым числом секунд от 1.")) from None
             if settings["discord"]:
-                self.links()
+                discord_notify.webhook_settings(settings)
             desktop_config.save(settings)
         except (OSError, ValueError) as error:
             self.feedback.set(str(error) if isinstance(error, ValueError) else tr("Не удалось сохранить настройки."))
@@ -265,17 +274,31 @@ class Window:
         self.feedback.set(tr("Настройки сохранены."))
         return True
 
-    def test_webhook(self):
+    def reset_test(self, number, *, initial=False):
+        key = discord_notify.WEBHOOK_FIELDS[number - 1]
+        enabled = bool(self.fields[key].get().strip())
+        self.test_ids[number] = None
+        self.test_buttons[number].configure(text=tr("Проверить"), state="normal" if enabled else "disabled")
+        if not initial:
+            self.feedback.set("")
+
+    def test_webhook(self, number):
+        key = discord_notify.WEBHOOK_FIELDS[number - 1]
         try:
-            endpoint = discord_notify.webhook_endpoint(self.fields["webhook_url"].get())
+            endpoint = discord_notify.checked_endpoint(number, self.fields[key].get())
         except ValueError as error:
             self.feedback.set(str(error))
             return
-        self.test_button.configure(state="disabled")
-        self.feedback.set(tr("Проверяю доступ к вебхуку…"))
+        ticket = self.test_ids[number] = object()
+        self.test_buttons[number].configure(text=tr("Проверяю…"), state="disabled")
+        self.feedback.set(tr("Проверяю вебхук {number} без публикации…", number=number))
 
         def verify():
-            self.messages.put(("test", discord_notify.check_webhook(endpoint)))
+            try:
+                error = discord_notify.check_webhook(endpoint)
+            except Exception:
+                error = tr("нет ответа от Discord")
+            self.messages.put(("test", (number, ticket, error)))
 
         Thread(target=verify, daemon=True).start()
 
@@ -455,8 +478,13 @@ class Window:
             if kind == "log":
                 self.log_line(value)
             elif kind == "test":
-                self.feedback.set(tr("Вебхук недоступен ({error}).", error=value) if value else tr("Вебхук доступен."))
-                self.test_button.configure(state="normal")
+                number, ticket, error = value
+                if self.test_ids[number] is not ticket:
+                    continue
+                self.test_ids[number] = None
+                self.feedback.set(tr("Вебхук {number} недоступен ({error}).", number=number, error=error)
+                                  if error else tr("Вебхук {number} доступен.", number=number))
+                self.test_buttons[number].configure(text=tr("Повторить") if error else tr("Доступен"), state="normal")
             elif kind == "sober":
                 self.sober_button.configure(state="normal")
                 self.feedback.set(value)

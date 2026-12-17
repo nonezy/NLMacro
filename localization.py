@@ -144,14 +144,24 @@ ENGLISH = {
         "0 = sell only when the bag is full",
     "Рабочее окружение":
         "Desktop environment",
-    "Отправлять уведомления":
-        "Send notifications",
-    "URL вебхука":
-        "Webhook URL",
+    "Отправлять в Discord":
+        "Send to Discord",
+    "Вебхук 1":
+        "Webhook 1",
+    "Вебхук 2 (необязательно)":
+        "Webhook 2 (optional)",
+    "Ссылка на приватный сервер уходит только в вебхук 1.":
+        "Only webhook 1 receives the private server link.",
     "Приватный сервер (по желанию)":
         "Private server (optional)",
-    "Проверить вебхук":
-        "Test webhook",
+    "Проверить":
+        "Check",
+    "Проверяю…":
+        "Checking…",
+    "Доступен":
+        "Reachable",
+    "Повторить":
+        "Retry",
     "События":
         "Events",
     "Обнаружение торговцев проверено только в Nightcap.\n"
@@ -188,8 +198,8 @@ ENGLISH = {
         "Could not save settings.",
     "Настройки сохранены.":
         "Settings saved.",
-    "Проверяю доступ к вебхуку…":
-        "Checking webhook access…",
+    "Проверяю вебхук {number} без публикации…":
+        "Checking webhook {number} without posting…",
     "Открываю приватный сервер в Sober…":
         "Opening the private server in Sober…",
     "Подтверди вход в браузере и дождись Sol’s RNG.":
@@ -226,8 +236,8 @@ ENGLISH = {
         "Open Sol’s RNG",
     "Рыбалка остановлена:":
         "Fishing stopped:",
-    "Вебхук доступен.":
-        "Webhook is reachable.",
+    "Вебхук {number} доступен.":
+        "Webhook {number} is reachable.",
     "Остановлен":
         "Stopped",
     "Сеанс завершился с ошибкой":
@@ -240,12 +250,20 @@ ENGLISH = {
         "Enter the HTTPS Discord webhook URL from the channel settings.",
     "нет ответа от Discord":
         "no response from Discord",
-    "Discord: очередь заполнена, уведомление пропущено.":
-        "Discord: notification skipped because the queue is full.",
-    "Discord: уведомление отправлено.":
-        "Discord: notification sent.",
-    "Discord: очередь не успела завершиться.":
-        "Discord: the notification queue did not finish in time.",
+    "Укажи хотя бы один вебхук Discord.":
+        "Enter at least one Discord webhook.",
+    "Вебхук {number} · {error}":
+        "Webhook {number} · {error}",
+    "Вебхук указан дважды. Укажи разные адреса или оставь один.":
+        "Duplicate webhook. Enter different URLs or leave just one.",
+    "Очередь заполнена, уведомление пропущено.":
+        "Notification skipped because the queue is full.",
+    "Уведомление отправлено.":
+        "Notification sent.",
+    "Очередь не успела завершиться.":
+        "The notification queue did not finish in time.",
+    "ошибка отправки":
+        "delivery error",
     "Жду кнопку Fish после закрытия результата или загрузки панели.":
         "Waiting for the Fish button after closing the result or loading the panel.",
     "Не удалось закрыть окно результата рыбалки.":
@@ -364,12 +382,12 @@ ENGLISH = {
         "Could not start {client} through SOCKS5.",
     "Прокси-сеанс {client} завершён.":
         "The {client} proxy session ended.",
-    "Вебхук недоступен ({error}).":
-        "Webhook is unreachable ({error}).",
-    "Discord: уведомление не отправлено ({error}).":
-        "Discord: notification could not be sent ({error}).",
-    "NLMacro добавлен в меню приложений: {entry}":
-        "NLMacro was added to the application menu: {entry}",
+    "Вебхук {number} недоступен ({error}).":
+        "Webhook {number} is unreachable ({error}).",
+    "Уведомление не отправлено ({error}).":
+        "Notification could not be sent ({error}).",
+    "NLMacro Beta добавлен в меню приложений. Файл ярлыка — {entry}":
+        "NLMacro Beta was added to the application menu. Launcher saved to {entry}",
     "{command} завершился с кодом {code}: {message}":
         "{command} exited with code {code}: {message}",
     "Торговцы: чтение чата недоступно ({error}).":

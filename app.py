@@ -456,7 +456,7 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
                     notifier.emit_merchant(name)
 
             if webhook:
-                notifier = discord_notify.Notifier(*webhook, say, events=events)
+                notifier = discord_notify.Notifier(webhook, say, events=events)
                 notifier.emit_status(starting=True)
             merchant_names = {name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events}
             if merchant_names:
@@ -532,7 +532,7 @@ def main():
         watch_chat = config["merchant_chat_ocr"]
         if config["discord"]:
             try:
-                webhook = discord_notify.webhook_settings(config["webhook_url"], config["private_server"])
+                webhook = discord_notify.webhook_settings(config)
             except ValueError as error:
                 parser.error(str(error))
     if args.no_items:

@@ -1,0 +1,57 @@
+# NLMacro Beta · 0.1.5-beta.1
+
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.1)
+
+Открой терминал и выполни одну команду без `sudo`.
+
+Run this command in a terminal as your regular user.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.1/install.sh | sh
+```
+
+[Посмотреть установщик / Inspect the installer](install.sh)
+
+## Установка
+
+Понадобятся `curl` и `sha256sum`. Установщик скачает AppImage этой версии, проверит SHA-256 и добавит **NLMacro Beta** в меню приложений текущего пользователя. Повторный запуск команды переустановит эту же версию. Стабильная версия сохранится.
+
+1. Открой **NLMacro Beta**. Для игры установи Nightcap или Sober через Flatpak. Для управления клавиатурой и мышью нужен доступ к `/dev/uinput`. [Как настроить права](README.md#доступ-к-устройствам).
+2. На вкладке **Уведомления** включи **Отправлять в Discord**. В поле **Вебхук 1** вставь адрес личного канала. Если укажешь ссылку на приватный сервер Roblox, она появится в этом канале при начале биома и прибытии торговца.
+3. В поле **Вебхук 2** вставь адрес второго канала. Он получит те же выбранные события **без ссылки на сервер**, даже если первое поле пустое. Для одного канала оставь другое поле пустым.
+4. Нажми **Проверить** рядом с каждым адресом. Проверка не публикует сообщения. Выбери события, нажми **Сохранить настройки** и запусти новый сеанс. Не запускай оба макроса одновременно.
+
+При первом запуске бета подхватит настройки стабильной версии. После сохранения она будет использовать отдельный файл `desktop-beta.json`. Храни адреса вебхуков, ссылку на сервер и файлы настроек в секрете.
+
+Если команда установки не сработала, попробуй [ручную установку](README.md#appimage-для-linux-x86-64). Для проверки клиента, прав и системных утилит выполни [команду диагностики](#doctor). Для игры через SOCKS5 дополнительно понадобится доступ к `/dev/net/tun`.
+
+## English
+
+You need `curl` and `sha256sum`. The command at the top downloads this version of the AppImage, checks its SHA-256 and adds **NLMacro Beta** to your application menu. Run it again to reinstall the same version. Your stable installation stays in place.
+
+1. Open **NLMacro Beta**. To switch to English, select **Макрос → Язык / Language → English** and reopen the app. Gameplay requires Nightcap or Sober via Flatpak and write access to `/dev/uinput`. See [device permissions](README.en.md#device-permissions).
+2. Under **Notifications**, enable **Send to Discord**. Enter your personal channel URL in **Webhook 1**. If you enter a private Roblox server link, this channel receives it when a biome starts or a merchant arrives.
+3. Enter a different URL in **Webhook 2** for the second channel. It gets the same selected events **without the server link**, even if the first field is empty. Leave either field blank to use just one channel.
+4. Click **Check** next to each address to verify it without posting. Choose events, click **Save settings** and start a new session. Run only one macro at a time.
+
+The beta reads your stable settings until the first save, then uses its own `desktop-beta.json`. Keep your webhook URLs, server link and settings files private.
+
+If the command fails, try the [manual installation](README.en.md#appimage-for-linux-x86-64). Use [the diagnostic command](#doctor) to check your client, permissions and system tools. SOCKS5 also requires access to `/dev/net/tun`.
+
+## Doctor
+
+```sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" --appimage-extract-and-run --doctor
+```
+
+## Удаление / Uninstall
+
+Закрой бета-версию. Эти команды удалят только её файлы и ярлык, сохранив настройки.
+
+Close the beta first. These commands remove its files and menu entry and keep your settings.
+
+```sh
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png"
+rmdir -- "$data/nlmacro-beta"
+```

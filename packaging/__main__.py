@@ -77,9 +77,9 @@ def install():
                       "Для установки запусти исходный файл AppImage."), file=sys.stderr)
         return 1
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    destination = data / "nlmacro"
+    destination = data / "nlmacro-beta"
     destination.mkdir(parents=True, exist_ok=True)
-    launcher = destination / "NLMacro-x86_64.AppImage"
+    launcher = destination / "NLMacro-Beta-x86_64.AppImage"
     icon = destination / "nlmacro.png"
     copy_atomic(resource("mmacro.png"), icon, 0o644)
     copy_atomic(Path(image), launcher, 0o755)

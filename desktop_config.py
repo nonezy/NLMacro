@@ -6,7 +6,7 @@ import tempfile
 
 from desktop_environment import DESKTOP_MODES
 
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop.json"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop-beta.json"
 LANGUAGES = {"ru": "Русский", "en": "English"}
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
 NOTIFICATION_LABELS = {
@@ -31,6 +31,7 @@ DEFAULTS = {
     "sell_every": 25,
     "discord": False,
     "webhook_url": "",
+    "webhook_url_2": "",
     "private_server": "",
     "proxy_port": "2080",
     "merchant_chat_ocr": True,
@@ -39,8 +40,10 @@ DEFAULTS = {
 
 
 def load():
+    # Read the stable profile until the first beta save. Never write back to it.
+    source = CONFIG if CONFIG.exists() else CONFIG.with_name("desktop.json")
     try:
-        with CONFIG.open(encoding="utf-8") as file:
+        with source.open(encoding="utf-8") as file:
             saved = json.load(file)
     except (OSError, ValueError):
         return DEFAULTS.copy()

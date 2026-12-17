@@ -6,6 +6,7 @@ __pycache__/
 .env
 .env.*
 desktop.json
+desktop-beta.json
 config.json
 *.log
 .controller-review-*.png

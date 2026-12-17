@@ -1,4 +1,4 @@
-# NLMacro — Nonezyy Linux Macro
+# NLMacro Beta — Nonezyy Linux Macro
 
 [Инструкция на русском](README.md)
 
@@ -6,15 +6,23 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 
 ## AppImage for Linux x86-64
 
-Download `NLMacro-x86_64.AppImage` from [GitHub Releases](https://github.com/nonezy/NLMacro/releases):
+Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-chmod +x NLMacro-x86_64.AppImage
-./NLMacro-x86_64.AppImage --appimage-extract-and-run --doctor
-./NLMacro-x86_64.AppImage --appimage-extract-and-run
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.1/install.sh | sh
 ```
 
-Add `--install` to install the AppImage and register it in the application menu for your user. Python, Tkinter, OpenCV, OCR models, and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.1)
+
+For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
+
+```sh
+sha256sum -c NLMacro-Beta-x86_64.AppImage.sha256 &&
+chmod +x NLMacro-Beta-x86_64.AppImage &&
+./NLMacro-Beta-x86_64.AppImage --appimage-extract-and-run --install
+```
+
+Python, Tkinter, OpenCV, OCR models and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
 
 ## Device permissions
 
@@ -112,7 +120,11 @@ If the log file changes or the wait expires, the session stops. After verificati
 
 ## Discord notifications
 
-Enter a Discord webhook URL on the **Notifications** tab, enable **Send notifications**, and select the events you want to receive. **Test webhook** checks access without sending a message. The optional private server link is included in alerts for biome starts and merchant arrivals. Controller alerts require a confirmed biome change after use.
+On the **Notifications** tab, enable **Send to Discord** and enter one or two distinct webhook URLs. Click **Check** next to each URL to verify access without posting a message. Choose your events, save the settings and restart the macro session. Clear a field to remove that destination.
+
+Both webhooks receive the selected events independently. **Webhook 1** includes the optional private server link when a biome starts or a merchant arrives. **Webhook 2** receives the same events without the link, even when the first field is empty. Controller alerts require a confirmed biome change after use.
+
+The beta reads your stable settings until the first save. It then uses `desktop-beta.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/mmacro-linux`. Keep this file private because it contains your webhook URLs and server link.
 
 ### Nightcap with ExpChat diagnostics
 

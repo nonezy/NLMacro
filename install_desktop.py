@@ -13,12 +13,12 @@ def exec_path(path):
 
 def register(launcher, icon, *, options=()):
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    entry = data / "applications/mmacro-linux.desktop"
+    entry = data / "applications/nlmacro-beta.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=NLMacro\n"
+        "Name=NLMacro Beta\n"
         "GenericName=Nonezyy Linux Macro\n"
         "Comment=Fishing, biomes, and Discord alerts for Sol’s RNG\n"
         "Comment[ru]=Рыбалка, биомы и уведомления Discord для Sol’s RNG\n"
@@ -29,7 +29,7 @@ def register(launcher, icon, *, options=()):
         "Categories=Game;\n",
         encoding="utf-8",
     )
-    print(tr("NLMacro добавлен в меню приложений: {entry}", entry=entry))
+    print(tr("NLMacro Beta добавлен в меню приложений. Файл ярлыка — {entry}", entry=entry))
 
 
 def main():

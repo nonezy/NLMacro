@@ -32,13 +32,31 @@ find "$appdir/usr/python" -type f -name '*.a' -delete
 uv pip install --no-deps --link-mode=copy --python "$python" --target "$packages" \
     -r "$project/packaging/runtime-requirements.txt"
 
+# Drop unused CLI wrappers and compiler paths from the build host.
+rm -rf -- "$packages/bin"
+strip --strip-debug "$packages"/evdev/*.so
+# uv writes its local Python prefix into sysconfig. Resolve it at launch instead.
+"$python" - "$appdir/usr/python" <<'PY'
+from pathlib import Path
+import sys
+
+for config in Path(sys.argv[1], "lib/python3.12").glob("_sysconfigdata_*.py"):
+    source = config.read_text(encoding="utf-8").replace(sys.base_prefix, "@BUNDLE_PREFIX@")
+    config.write_text(source + """
+import sys
+for key, value in build_time_vars.items():
+    if isinstance(value, str):
+        build_time_vars[key] = value.replace("@BUNDLE_PREFIX@", sys.base_prefix)
+""", encoding="utf-8")
+PY
+
 cp -- "$project"/*.py "$project/packaging/__main__.py" "$work/modules/"
 "$python" -m zipapp "$work/modules" -o "$appdir/usr/lib/nlmacro.pyz"
 install -m 755 "$project/packaging/AppRun" "$appdir/AppRun"
 install -m 644 "$project/packaging/nlmacro.desktop" "$appdir/nlmacro.desktop"
 install -m 644 "$project/mmacro.png" "$appdir/nlmacro.png"
 ln -s nlmacro.png "$appdir/.DirIcon"
-cp -- "$project"/{gui_points.json,mmacro.png,LICENSE,NOTICE,README.md,README.en.md} "$resources/"
+cp -- "$project"/{gui_points.json,mmacro.png,LICENSE,NOTICE,README.md,README.en.md,BETA.md} "$resources/"
 cp -r -- "$project/LICENSES" "$resources/"
 install -m 755 "$tun2proxy" "$resources/.bin/tun2proxy-bin"
 install -m 644 "$project/.bin/tun2proxy-LICENSE" "$resources/.bin/tun2proxy-LICENSE"

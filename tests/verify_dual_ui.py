@@ -1,0 +1,131 @@
+"""Tk checks with an isolated profile, no network requests and no game session."""
+
+import os
+import time
+import tkinter as tk
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from tkinter import ttk
+from unittest.mock import patch
+
+import desktop_config as config
+import discord_notify as dn
+from desktop_ui import Window
+from localization import language, tr
+
+ONE = "https://discord.com/api/webhooks/1000001/fixture_one"
+TWO = "https://discord.com/api/webhooks/2000002/fixture_two"
+INVITE = "https://www.roblox.com/share?code=LOCAL_TEST_FIXTURE&type=Server"
+
+
+def widgets(w):
+    yield w
+    for ch in w.winfo_children():
+        yield from widgets(ch)
+
+
+def tick_until(w, condition):
+    limit = time.monotonic() + 2.5
+    while not condition():
+        w.update()
+        if time.monotonic() > limit:
+            raise TimeoutError("test GUI did not respond")
+        time.sleep(0.005)
+    w.update()
+
+
+def validate(w):
+    app = Window(w)
+    w.geometry("800x830+10+10")
+    tabs = next(a for a in widgets(w) if isinstance(a, ttk.Notebook))
+    tabs.select(1)
+    w.update()
+    w.update_idletasks()
+    fields = app.fields
+    entries = {str(c.cget("textvariable")): c for c in widgets(w) if isinstance(c, ttk.Entry)}
+    for key in dn.WEBHOOK_FIELDS:
+        entry = entries[str(fields[key])]
+        assert str(entry.cget("show")) == "•" and not bool(int(entry.cget("exportselection")))
+        assert entry.winfo_width() > 160 and entry.winfo_ismapped()
+        assert entry.winfo_rootx() >= w.winfo_rootx()
+    for c in app.test_buttons.values():
+        assert c.winfo_ismapped()
+        assert c.winfo_rootx() + c.winfo_width() <= w.winfo_rootx() + w.winfo_width()
+    assert app.test_buttons[1].instate(["!disabled"])
+    assert app.test_buttons[2].instate(["disabled"])
+    assert "webhook_2_share_server" not in fields
+    assert app.save()
+    assert config.load()["webhook_url"] == ONE
+    fields["webhook_url_2"].set(ONE)
+    assert not app.save()
+    assert config.load()["webhook_url_2"] == ""
+    fields["webhook_url_2"].set("https://example.invalid/fixture_two")
+    assert not app.save() and "2" in app.feedback.get()
+    assert "fixture_two" not in app.feedback.get()
+    fields["webhook_url_2"].set(TWO)
+    assert app.test_buttons[2].instate(["!disabled"])
+    assert app.save()
+    assert config.load()["webhook_url_2"] == TWO
+    assert [h.private_server for h in dn.webhook_settings(config.load())] == [INVITE, ""]
+    assert config.load()["webhook_url"] == ONE and config.load()["private_server"] == INVITE
+    called = []
+
+    def verify(url):
+        called.append(url)
+        return "HTTP 404" if "fixture_two" in url else None
+
+    with patch.object(dn, "check_webhook", verify):
+        for button in app.test_buttons.values():
+            button.invoke()
+        tick_until(w, lambda: all(x.instate(["!disabled"]) for x in app.test_buttons.values()))
+    assert set(called) == {dn.webhook_endpoint(ONE), dn.webhook_endpoint(TWO)}
+    assert str(app.test_buttons[1].cget("text")) == tr("Доступен")
+    assert str(app.test_buttons[2].cget("text")) == tr("Повторить")
+    ready, finish = Event(), Event()
+
+    def delayed(url):
+        ready.set()
+        finish.wait(2)
+
+    with patch.object(dn, "check_webhook", delayed):
+        app.test_buttons[2].invoke()
+        assert ready.wait(1)
+        fields["webhook_url_2"].set(TWO + "changed")
+        finish.set()
+        tick_until(w, lambda: not app.messages.empty() or not app.test_buttons[2].instate(["disabled"]))
+        time.sleep(0.05)
+        app.poll()
+        assert str(app.test_buttons[2].cget("text")) == tr("Проверить")
+    fields["webhook_url_2"].set("")
+    assert app.test_buttons[2].instate(["disabled"])
+    assert app.save() and len(dn.webhook_settings(config.load())) == 1
+    print(
+        "Verified UI",
+        language(),
+        "Tk",
+        tk.TkVersion,
+        "both buttons, reset, no secrets, form save, window width",
+        w.winfo_width(),
+        "log height",
+        app.log.winfo_height(),
+    )
+
+
+with TemporaryDirectory() as temp, patch.object(config, "CONFIG", Path(temp) / "desktop.json"):
+    cfg = dict(config.DEFAULTS, webhook_url=ONE, private_server=INVITE, discord=True)
+    del cfg["webhook_url_2"]
+    config.save(cfg)
+    root = tk.Tk(className="NlmUiTest")
+    root.withdraw()
+    root.tk.call("tk", "scaling", 4 / 3)
+    if os.environ.get("NLM_HEADLESS_CHECK") == "1":
+        # Keep the test window outside of the visible desktop.
+        root.overrideredirect(True)
+        root.tk.call("wm", "attributes", ".", "-alpha", 0)
+    root.deiconify()
+    try:
+        with patch.object(dn, "build_opener", side_effect=AssertionError("unexpected network")):
+            validate(root)
+    finally:
+        root.destroy()
