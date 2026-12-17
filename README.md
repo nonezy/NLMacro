@@ -9,10 +9,10 @@
 Открой терминал и выполни команду без `sudo`. В меню приложений появится **NLMacro Beta**.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.17/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.18/install.sh | sh
 ```
 
-[Инструкция по установке и настройке](BETA.md) · [Файлы бета-версии](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.17)
+[Инструкция по установке и настройке](BETA.md) · [Файлы бета-версии](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.18)
 
 Если хочешь установить вручную, скачай AppImage и файл `.sha256` из бета-релиза. В папке с ними выполни команды ниже.
 

@@ -218,14 +218,14 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
     target_window = game.desktop.foreground()
     if target_window is None:
         raise NotFocused(tr("Игровое окно потеряло фокус"))
-    source = None
+    sources = None
     expected_job = None
     if args.log_file is None and args.log_dir is None:
-        source = biome.PLAYER_LOG_SOURCES[target_window.client]
-        log.paths = (source,)
+        sources = biome.player_sources(target_window.client)
+        log.paths = sources
 
     def loaded(session):
-        if source is not None and (not log.path or log.path.parent != source):
+        if sources is not None and (not log.path or log.path.parent not in sources):
             return False
         # A wrapper log may have rich presence but no native join records.
         # Once a join is known, the menu's NORMAL biome is not proof of play.

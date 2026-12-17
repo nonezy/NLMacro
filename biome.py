@@ -19,10 +19,19 @@ WRAPPER_LOG_SOURCES = {
     "sober": _SOBER / "sober_logs/latest.log",
     "nightcap": _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
 }
+_NATIVE_PLAYER = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "mocktail/android/data/files/appData/logs"
+NATIVE_WRAPPER = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "mocktail/logs/latest.log"
+
+
+def player_sources(client):
+    primary = PLAYER_LOG_SOURCES[client]
+    return (primary, _NATIVE_PLAYER) if client == "nightcap" else (primary,)
+
+
 LOG_SOURCES = tuple(
     source for client in ("sober", "nightcap")
     for source in (WRAPPER_LOG_SOURCES[client], PLAYER_LOG_SOURCES[client])
-)
+) + (NATIVE_WRAPPER, _NATIVE_PLAYER)
 
 
 def name_from_line(line):

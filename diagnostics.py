@@ -49,9 +49,9 @@ def log_summary(sources):
             merchants += int(bool(arrival_from_log(raw.decode("utf-8", "replace"), epoch, allow_undated=True)))
     label = tr("другой источник")
     for client, name in CLIENTS.items():
-        if source == biome.PLAYER_LOG_SOURCES[client]:
+        if source in biome.player_sources(client):
             label = name + " Player"
-        elif source == biome.WRAPPER_LOG_SOURCES[client]:
+        elif source == biome.WRAPPER_LOG_SOURCES[client] or (client == "nightcap" and source == biome.NATIVE_WRAPPER):
             label = name + " wrapper"
     return tr("{source} · {age} с назад\nBiome RPC {rpc} · Join {joins} · Merchant {merchants}",
               source=label, age=age, rpc=rpc, joins=joins, merchants=merchants)
@@ -94,7 +94,7 @@ def report(wait=0, *, paths=None):
             lines.append(tr("Активное окно · {client} · {width}×{height}", client=CLIENTS[window.client],
                             width=window.width, height=window.height))
             lines.append("")
-            lines.append(tr("В игре · ") + log_summary(custom or (biome.PLAYER_LOG_SOURCES[window.client],)))
+            lines.append(tr("В игре · ") + log_summary(custom or biome.player_sources(window.client)))
         else:
             lines.append(tr("Переключись в Sober или Nightcap и повтори проверку."))
     lines.append("")
