@@ -254,8 +254,10 @@ ENGLISH = {
         "The Fish button did not appear at the end of the route. Taking a short step forward.",
     "Заброс подтверждён. Жду поклёвку.":
         "Cast confirmed. Waiting for a bite.",
-    "Не удалось подтвердить заброс. Персонаж оставлен у воды.":
-        "Could not confirm the cast. The character is still by the water.",
+    "Не удалось подтвердить заброс.":
+        "Could not confirm the cast.",
+    "Не удалось вернуться к рыбалке после повторных проходов маршрута.":
+        "Could not resume fishing after retrying the route.",
     "После продажи сумка всё ещё полная.":
         "The bag is still full after selling.",
     "Окно Daily Rewards закрыто.":

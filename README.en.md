@@ -85,9 +85,11 @@ Detection works with the Roblox **window size**. NLMacro ships 53 reference size
 
 NLMacro recognizes parts of the game UI from window screenshots and sends mouse and keyboard input through Linux `uinput`. Gameplay input stops when the game loses focus. Biome detection reads `BloxstrapRPC` log entries. In Nightcap, merchant detection reads `ExpChat` entries. Both sources also work in monitor-only sessions.
 
-When fishing or using controllers, NLMacro claims an available **Daily Rewards** reward and closes the window. An Anti-AFK-only session skips rewards.
+When fishing or using controllers, NLMacro claims any available reward and closes **Daily Rewards**. If the window covered Flarg’s prompt, NLMacro checks for **Captain Flarg / Talk** again at the pier and presses **E** only after recognizing it. An Anti-AFK-only session skips rewards.
 
 Fishing waits for the panel to return after a cutscene, rechecks **Fish** before clicking and tracks the moving close button on a catch result. Only a message about inventory space triggers a full-bag sale. At Captain Flarg, NLMacro checks the **Sell Confirm** title and the **Sell** button. A partial sale counts the groups sold and preserves the catch counter.
+
+If the **Captain Flarg / Talk** prompt reappears after a failed cast or the fishing panel stays missing past the timeout, NLMacro repeats the route from spawn. The retry preserves the catch count and does not trigger a sale on its own. NLMacro allows up to two route retries before the next confirmed catch.
 
 Each controller attempt clicks **Use** once and waits for a biome change. If the item is on cooldown, the session log shows `item_use_cooldown`. An unconfirmed attempt is retried after five minutes.
 

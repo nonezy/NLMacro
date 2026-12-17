@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 
@@ -25,6 +25,148 @@ def keep_running():
 
 
 class FishingRouteTests(unittest.TestCase):
+    def test_flarg_prompt_can_appear_on_either_side_of_the_character(self):
+        window = SimpleNamespace(x=90, y=30, width=1920, height=1080)
+        for x in (530, 960, 1390):
+            def grab(box):
+                left, top, right, bottom = box
+                return left <= window.x + x < right and top <= window.y + 620 < bottom
+
+            with (self.subTest(x=x),
+                  patch.object(fishing.game, 'roblox_window', return_value=window),
+                  patch.object(fishing.game, 'grab', side_effect=grab),
+                  patch.object(fishing.ocr, 'read_lines', side_effect=lambda visible:
+                               ['CaptainFlarg', 'E', 'Talk'] if visible else [])):
+                self.assertTrue(fishing.flarg_prompt_visible())
+
+    def test_talk_or_name_alone_is_not_flarg(self):
+        for words in (['Talk'], ['CaptainFlarg'], ['Another merchant', 'Talk']):
+            with (self.subTest(words=words),
+                  patch.object(fishing.game, 'client_box', return_value=(0, 0, 100, 100)),
+                  patch.object(fishing.game, 'grab'),
+                  patch.object(fishing.ocr, 'read_lines', return_value=words)):
+                self.assertFalse(fishing.flarg_prompt_visible())
+
+    def test_lost_panel_restarts_from_spawn_without_another_sale(self):
+        fisher = fishing.Fisher(vip=True, unequip_on_spawn=False, say=Mock())
+        fisher.at_spot = True
+        fisher.sell_pending = False
+        fisher.since_sell = 7
+        fisher.dry = fisher.stage = 2
+        fisher.pending_result = (0, 0)
+        with (patch.object(fishing.game, 'take_foreground', return_value=object()),
+              patch.object(fishing, 'wait_cast_ready', side_effect=[None, 'line']),
+              patch.object(fishing, 'bag_full', return_value=False),
+              patch.object(fishing, 'flarg_prompt_visible', return_value=False),
+              patch.object(fishing, 'result_state', return_value=None),
+              patch.object(fishing, 'respawn', return_value=True) as respawn,
+              patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing.game, 'align_camera', return_value=True),
+              patch.object(fishing, 'walk', return_value=True) as walk,
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(fishing, 'talked', return_value=True),
+              patch.object(fishing, 'sell') as sell,
+              patch.object(fishing, 'close_flarg_dialogue', return_value=True),
+              patch.object(fishing, 'icon_level', return_value=0)):
+            self.assertTrue(fisher.cast(keep_running))
+            self.assertFalse(fisher.at_spot or fisher.line_out or fisher.spawn_ready)
+            self.assertIsNone(fisher.pending_result)
+            self.assertEqual((fisher.dry, fisher.stage), (0, 0))
+            self.assertTrue(fisher.step(keep_running))
+            respawn.assert_called_once_with(keep_running)
+            self.assertEqual(walk.call_args_list, [call(fishing.TO_SHOP, keep_running),
+                                                   call(fishing.TO_SPOT, keep_running)])
+            sell.assert_not_called()
+            self.assertEqual(fisher.since_sell, 7)
+            self.assertTrue(fisher.at_spot and fisher.line_out)
+            self.assertEqual(fisher.route_retries, 1)
+            fisher.pause = True
+            fisher.finish_catch(keep_running, 'caught', 3)
+            self.assertEqual(fisher.route_retries, 0)
+
+    def test_brief_line_before_each_displacement_does_not_reset_retry_limit(self):
+        fisher = fishing.Fisher(say=Mock())
+        attempts = fishing.CAST_ROUTE_RETRIES + 1
+        with (patch.object(fishing.game, 'take_foreground', return_value=object()),
+              patch.object(fishing, 'wait_cast_ready', side_effect=['line', None] * attempts),
+              patch.object(fishing, 'flarg_prompt_visible', return_value=False),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(fishing, 'icon_level', return_value=0),
+              patch.object(fishing, 'bag_full', return_value=False)):
+            for i in range(attempts):
+                fisher.at_spot = True
+                self.assertTrue(fisher.cast(keep_running, approach=True))
+                self.assertEqual(fisher.finish_catch(keep_running, 'pending', 0), i < attempts - 1)
+            self.assertEqual(fisher.route_retries, fishing.CAST_ROUTE_RETRIES)
+            self.assertIsNotNone(fisher.failure)
+
+    def test_lost_button_during_hover_waits_before_retrying_route(self):
+        fisher = fishing.Fisher(say=Mock())
+        fisher.at_spot = True
+        with (patch.object(fishing.game, 'take_foreground', return_value=object()),
+              patch.object(fishing, 'wait_cast_ready', side_effect=['fish', None]) as ready,
+              patch.object(fishing, 'window_state', return_value=None),
+              patch.object(fishing, 'fbox', return_value=(767, 821, 935, 848)),
+              patch.object(fishing.game, 'move_to'),
+              patch.object(fishing, '_button_state', return_value=None),
+              patch.object(fishing.game.desktop, 'click_at') as click,
+              patch.object(fishing, 'flarg_prompt_visible', return_value=False),
+              patch.object(fishing, 'bag_full', return_value=False)):
+            self.assertTrue(fisher.cast(keep_running, approach=True))
+            self.assertFalse(fisher.at_spot)
+            self.assertEqual(ready.call_count, 2)
+            click.assert_not_called()
+
+    def test_last_hover_loss_checks_for_a_late_line_without_clicking(self):
+        for final_state, expected in ((None, 'missing_panel'), ('line', True), ('fish', False)):
+            with (self.subTest(final_state=final_state),
+                  patch.object(fishing.game, 'take_foreground', return_value=object()),
+                  patch.object(fishing, 'wait_cast_ready', side_effect=['fish'] * fishing.TRIES + [final_state]),
+                  patch.object(fishing, 'cast_click', return_value=None) as click,
+                  patch.object(fishing, 'bag_full', return_value=False)):
+                self.assertEqual(fishing.cast(keep_running, say=Mock()), expected)
+                self.assertEqual(click.call_count, fishing.TRIES)
+
+    def test_displacement_during_exit_uses_the_normal_panel_timeout(self):
+        fisher = fishing.Fisher(say=Mock())
+        fisher.at_spot = fisher.line_out = True
+        with (patch.object(fishing.game, 'take_foreground', return_value=object()),
+              patch.object(fishing, 'bag_full', return_value=False),
+              patch.object(fishing, 'window_state', return_value='line'),
+              patch.object(fishing, 'cast_click', return_value=None),
+              patch.object(fishing, 'wait_state', return_value=None),
+              patch.object(fishing, 'flarg_prompt_visible', return_value=False),
+              patch.object(fishing, 'wait_cast_ready', return_value=None) as ready):
+            self.assertTrue(fisher.no_bite(keep_running))
+            self.assertEqual(ready.call_args.kwargs['timeout'], fishing.CAST_RETURN_S)
+            self.assertFalse(fisher.at_spot)
+            self.assertEqual(fisher.route_retries, 1)
+
+    def test_blocked_reward_is_not_a_lost_spot(self):
+        fisher = fishing.Fisher(say=Mock())
+        with (patch.object(fishing.game, 'take_foreground', return_value=object()),
+              patch.object(fishing.game, 'handle_daily_rewards', return_value=False),
+              patch.object(fishing, 'flarg_prompt_visible', return_value=True),
+              patch.object(fishing, 'walk') as walk):
+            self.assertFalse(fisher.cast(keep_running, approach=True))
+            self.assertEqual(fisher.route_retries, 0)
+            walk.assert_not_called()
+
+    def test_stop_during_flarg_check_does_not_schedule_a_respawn(self):
+        fisher = fishing.Fisher(say=Mock())
+        stopped = False
+
+        def stop():
+            nonlocal stopped
+            stopped = True
+            return True
+
+        with (patch.object(fishing, 'cast', return_value='missing_panel'),
+              patch.object(fishing, 'flarg_prompt_visible', side_effect=stop)):
+            self.assertFalse(fisher.cast(lambda: stopped))
+            self.assertEqual(fisher.route_retries, 0)
+            self.assertIsNone(fisher.failure)
+
     def test_late_cast_during_hover_does_not_click_exit(self):
         with (patch.object(fishing, 'fbox', return_value=(762, 820, 934, 848)),
               patch.object(fishing.game, 'move_to'),
@@ -145,8 +287,41 @@ class FishingRouteTests(unittest.TestCase):
         with (patch.object(fishing, 'sell_fish_option', return_value=None),
               patch.object(fishing, 'fishing_shop_open', return_value=False),
               patch.object(fishing, '_until', return_value=False),
+              patch.object(fishing.game, 'daily_state', return_value=None),
+              patch.object(fishing.game, 'handle_daily_rewards') as rewards,
               patch.object(fishing, 'press') as press):
             self.assertFalse(fishing.talked(keep_running))
+            press.assert_not_called()
+            rewards.assert_not_called()
+
+    def test_daily_rewards_covering_flarg_requires_a_fresh_prompt(self):
+        for cleared, visible in ((True, True), (True, False), (False, False)):
+            say = Mock()
+            with (self.subTest(cleared=cleared, visible=visible),
+                  patch.object(fishing, 'sell_fish_option', return_value=None),
+                  patch.object(fishing, 'fishing_shop_open', return_value=False),
+                  patch.object(fishing, '_until', side_effect=[False, visible]) as wait,
+                  patch.object(fishing.game, 'daily_state', return_value='claim'),
+                  patch.object(fishing.game, 'handle_daily_rewards', return_value=cleared) as rewards,
+                  patch.object(fishing, 'press') as press,
+                  patch.object(fishing.points, 'dialogue_up', return_value=True)):
+                self.assertEqual(fishing.talked(keep_running, say), visible)
+                rewards.assert_called_once_with(keep_running, say)
+                check_prompt = call(fishing.flarg_prompt_visible, fishing.TALK_WAIT_S, keep_running)
+                self.assertEqual(wait.call_args_list, [check_prompt] * (2 if cleared else 1))
+                if visible:
+                    press.assert_called_once_with('e', hold=0.3)
+                else:
+                    press.assert_not_called()
+
+    def test_stop_while_waiting_for_flarg_skips_daily_rewards_and_interaction(self):
+        with (patch.object(fishing, 'sell_fish_option', return_value=None),
+              patch.object(fishing, 'fishing_shop_open', return_value=False),
+              patch.object(fishing, '_until', return_value=None),
+              patch.object(fishing.game, 'daily_state') as state,
+              patch.object(fishing, 'press') as press):
+            self.assertFalse(fishing.talked(lambda: True))
+            state.assert_not_called()
             press.assert_not_called()
 
 

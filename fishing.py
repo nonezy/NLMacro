@@ -217,14 +217,15 @@ def fast_click():
 
 
 def wait_cast_ready(halt, say, timeout=CAST_READY_S):
-    """Wait through the result overlay and the transition back to Fish."""
+    """Return None only if the panel is still absent after the wait."""
     deadline = time.monotonic() + timeout * game.LIMIT
     next_close = time.monotonic() + RESULT_RECLICK_S
     attempts = 0
     waiting_logged = False
+    state = None
     while not halt() and time.monotonic() < deadline:
         if not game.handle_daily_rewards(halt, say):
-            return None
+            return 'blocked'
         state = window_state()
         if state in ('fish', 'line'):
             return state
@@ -236,19 +237,19 @@ def wait_cast_ready(halt, say, timeout=CAST_READY_S):
             if result is not None:
                 clicked = click_result_close(result[1], halt)
                 if clicked is False:
-                    return None
+                    return 'blocked'
                 if clicked:
                     attempts += 1
             next_close = time.monotonic() + RESULT_RECLICK_S
         if not nap(0.15, halt):
-            return None
-    return None
+            return 'blocked'
+    return state
 
 
 def cast(halt, full_check=True, say=print, *, approach=False):
-    """Click a verified Fish button and wait for the Exit label or the reel HUD."""
+    """Distinguish a confirmed line from a full bag, lost panel, blocked UI or failed cast."""
     if game.take_foreground() is None:
-        return False
+        return 'blocked'
     for attempt in range(1, TRIES + 1):
         waited = CAST_READY_S if approach else CAST_RETURN_S
         state = wait_cast_ready(halt, say, timeout=waited)
@@ -270,12 +271,20 @@ def cast(halt, full_check=True, say=print, *, approach=False):
                 return False
         if state == 'line':
             return True
-        if state != 'fish':
+        if state is None:
             if full_check and bag_full():
                 return 'full'
             say('WARN cast_skipped reason="Fish button not visible" waited_s=%g' % (waited * game.LIMIT))
-            return False
-        if not cast_click(halt):
+            return 'missing_panel'
+        if state != 'fish':
+            return 'blocked'
+        clicked = cast_click(halt)
+        if clicked is None:
+            # The panel disappeared during hover. Wait for it again without a blind click.
+            say('WARN cast_button_lost attempt=%d/%d' % (attempt, TRIES))
+            state = None
+            continue
+        if not clicked:
             return False
         # Check for a full bag while the toast is visible. After the last
         # attempt, give a late Exit another chance without clicking Fish again.
@@ -294,6 +303,15 @@ def cast(halt, full_check=True, say=print, *, approach=False):
             if full_check and bag_full():
                 return 'full'
         say('WARN cast_not_taken attempt=%d/%d' % (attempt, TRIES))
+    # No next attempt to check the panel after the final hover or click.
+    if state is None and not halt():
+        state = wait_cast_ready(halt, say, timeout=waited)
+        if halt():
+            return False
+        if state is None:
+            return 'full' if full_check and bag_full() else 'missing_panel'
+        if state != 'fish':
+            return True if state == 'line' else 'blocked'
     return False
 
 
@@ -428,6 +446,7 @@ def _button_state(on):
 
 
 def cast_click(halt, *, expected='fish'):
+    """Return None if the panel moved or vanished during hover, False on input failure."""
     box = fbox('fishingMinigameFishButton')
     if box is None or halt():
         return False
@@ -436,8 +455,10 @@ def cast_click(halt, *, expected='fish'):
     at = left + round((right - left) * 0.23), (top + bottom) // 2
     game.move_to(*at, settle=0.24, device_motion=True)
     state = _button_state(bugged)
-    if halt() or state is None:
+    if halt():
         return False
+    if state is None:
+        return None
     # Fish and Exit share a target. If a delayed response already switched
     # the button, leave it alone and let the caller confirm the new state.
     return state != expected or game.desktop.click_at(*at)
@@ -732,7 +753,8 @@ def close_catch(halt, say):
 
 
 def flarg_prompt_visible():
-    box = game.client_box((0.34, 0.34, 0.66, 0.63))
+    # The prompt follows the NPC, even when the character lands off-centre.
+    box = game.client_box((0.24, 0.34, 0.76, 0.63))
     if box is None:
         return False
     words = ocr.read_lines(game.grab(box))
@@ -740,12 +762,20 @@ def flarg_prompt_visible():
             and any(game.fold(word) == game.fold('talk') for word in words))
 
 
-def talked(halt):
+def talked(halt, say=print):
     """Wait for Flarg's choices, skipping his introduction only before choices appear."""
     for _ in range(2):
         if sell_fish_option() is not None or fishing_shop_open():
             return not halt()
-        if not _until(flarg_prompt_visible, TALK_WAIT_S, halt) or halt():
+        prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+        if not prompt and not halt() and game.daily_state() is not None:
+            # Daily Rewards can open during the walk and cover Talk at the pier.
+            if not game.handle_daily_rewards(halt, say):
+                return False
+            prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+        if halt():
+            return False
+        if not prompt:
             return sell_fish_option() is not None and not halt()
         press('e', hold=0.3)
         end = time.perf_counter() + TALK_WAIT_S * game.LIMIT
@@ -1336,22 +1366,34 @@ class Fisher:
         done = cast(halt, say=self.say, approach=approach)
         if done == 'full':
             return self.full_bag()
-        self.line_out = bool(done and nap(0.5, halt))
+        self.line_out = done is True and nap(0.5, halt)
         if not self.line_out:
-            if not halt():
-                if self.route_retries < CAST_ROUTE_RETRIES and flarg_prompt_visible() and not halt():
-                    self.route_retries += 1
-                    self.at_spot = self.spawn_ready = False
-                    self.pending_result = None
-                    self.say('WARN cast_returned_to_flarg action=retry_route attempt=%d/%d' %
-                             (self.route_retries, CAST_ROUTE_RETRIES))
-                    return True
-                self.failure = tr('Не удалось подтвердить заброс. Персонаж оставлен у воды.')
+            if halt():
+                return False
+            at_flarg = done != 'blocked' and flarg_prompt_visible()
+            if halt():
+                return False
+            if at_flarg or done == 'missing_panel':
+                return self.retry_route('cast_returned_to_flarg' if at_flarg else 'fishing_panel_lost')
+            self.failure = tr('Не удалось подтвердить заброс.')
             return False
         self.after_sell = False
-        self.route_retries = self.incomplete_sales = 0
+        self.incomplete_sales = 0
         self.pending_result = None
         self.cast_at, self.idle, peak, dipped = time.monotonic(), icon_level(), 0, False
+        return True
+
+    def retry_route(self, reason):
+        """Let the normal spawn and camera checks run again, preserving sales and catches."""
+        self.at_spot = self.spawn_ready = self.line_out = False
+        self.pending_result = self.cast_at = self.unbarred = None
+        self.stage = self.dry = 0
+        if self.route_retries >= CAST_ROUTE_RETRIES:
+            self.failure = tr('Не удалось вернуться к рыбалке после повторных проходов маршрута.')
+            return False
+        self.route_retries += 1
+        self.say('WARN %s action=retry_route attempt=%d/%d' %
+                 (reason, self.route_retries, CAST_ROUTE_RETRIES))
         return True
 
     def full_bag(self):
@@ -1368,7 +1410,9 @@ class Fisher:
     def reel_in(self, halt):
         """Press Exit, only if it's showing (the same spot is Fish otherwise)."""
         if window_state() == 'line':
-            if not cast_click(halt, expected='line') or wait_state('fish', SEE_PROMPT_S, halt) != 'fish':
+            clicked = cast_click(halt, expected='line')
+            # With no panel, the next cast waits through cutscenes before retrying the route.
+            if clicked is False or wait_state('fish', SEE_PROMPT_S, halt) not in ('fish', None):
                 if not halt():
                     self.failure = tr('Не удалось убрать леску. Персонаж оставлен у воды.')
                 return False
@@ -1407,7 +1451,7 @@ class Fisher:
                 return False
             if not walk(self.shop_route, halt) or not nap(0.3, halt):
                 return False
-            if talked(halt):
+            if talked(halt, self.say):
                 break
             if halt():
                 return False
@@ -1462,6 +1506,8 @@ class Fisher:
             return self.foiled(halt, 'reel_clicks=%d' % clicks)
         self.line_out = False
         if landed == 'caught':
+            # A brief Exit prompt can precede another displacement.
+            self.route_retries = 0
             self.caught += 1
             self.since_sell += 1
             self.say('catch n=%d reel_clicks=%d%s' % (
