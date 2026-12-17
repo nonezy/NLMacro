@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.8/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.9/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.8)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.9)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -151,6 +151,16 @@ Repeat the command each time you want diagnostics in a manual launch. On KDE Pla
 When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK before clicking **Start**.
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
+
+## Statistics
+
+Click **Statistics** next to **Diagnostics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. Keep the game focused during gameplay automation.
+
+Totals include catches, failed catches, fish groups sold, board checks, quests accepted, rewards claimed, Memory Match games and pairs, successful controller uses, rejoins and merchant sightings. Catch rate appears after one minute and includes the full run time. The **Biomes** tab counts sightings, including the first known biome of each session, and shows the five most recent biomes with the newest on the left.
+
+Recording is on by default for `run` and sessions started from the app. The local database at `${XDG_STATE_HOME:-$HOME/.local/state}/mmacro-linux/stats-beta.sqlite3` stores timestamps, counters and known biome and merchant names. It excludes chat text, server links, profile names and webhooks. Uncheck the box at the bottom to disable recording for future sessions across all profiles. Existing records stay available.
+
+Use `./mmacro stats --period today` or specify `last`, `hour`, `week`, `month` or `all`. Add `--no-stats` to skip recording for a single `run`. The `stats` and `monitor` commands do not start a new recorded session.
 
 ## Profiles
 

@@ -313,7 +313,7 @@ class SessionTests(unittest.TestCase):
 
         sent = defaultdict(list)
 
-        def run_game(args, stop, log, notifier=None):
+        def run_game(args, stop, log, notifier=None, record=None):
             if enabled:
                 self.assertIsNotNone(notifier)
                 notifier.emit_biome("RAINY")

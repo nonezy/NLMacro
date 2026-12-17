@@ -320,8 +320,9 @@ class Board:
 
 
 class MemoryMatch:
-    def __init__(self, vip):
+    def __init__(self, vip, *, record=None):
         self.vip = vip
+        self.record = record
         self.next_visit = 0.
 
     def due(self):
@@ -380,4 +381,6 @@ class MemoryMatch:
                 raise RuntimeError(tr("Не удалось подтвердить конец Memory Match. Проверь поле и заверши партию вручную."))
             return
         self.next_visit = time.monotonic() + COOLDOWN
+        if self.record:
+            self.record("memory", len(board.memory.done) // 2)
         say(tr("Memory Match завершена. Найдено пар — {pairs} из 10.", pairs=len(board.memory.done) // 2))

@@ -13,6 +13,7 @@ from unittest.mock import patch
 import desktop_config as config
 import discord_notify as dn
 import profiles
+import session_stats
 from desktop_ui import Window
 from localization import language, tr
 from runtime_paths import VERSION
@@ -195,6 +196,38 @@ def validate(w):
             assert app.diagnostic_copy.instate(["disabled"])
             assert app.diagnostic_text.get() == tr("Не удалось выполнить диагностику. Повтори проверку.")
         app.diagnostic_window.destroy()
+    stats_btn = next(c for c in widgets(w) if isinstance(c, ttk.Button) and c.cget("text") == tr("Статистика"))
+    assert stats_btn.winfo_ismapped()
+    stats_btn.invoke()
+    stats = app.stats_window
+    assert stats.notice.get() == tr("Нет записей за этот период.")
+    assert fields["record_stats"].get() and not session_stats.path().exists()
+    before = config.load()
+    fields["sell_limit"].set("5")
+    stats.toggle.invoke()
+    assert not fields["record_stats"].get() and config.load() == dict(before, record_stats=False)
+    with patch.object(config, "save", side_effect=OSError):
+        stats.toggle.invoke()
+        assert not fields["record_stats"].get() and not config.load()["record_stats"]
+    stats.toggle.invoke()
+    assert config.load() == before
+    rec = session_stats.Recorder(session_stats.path(), print)
+    rec.record("caught", 7)
+    rec.record("biome", 1, "WINDY")
+    rec.close()
+    stats_btn.invoke()
+    assert app.stats_window is stats and stats.metrics[1].get() == "7"
+    stats.tabs.select(1)
+    for i in range(len(session_stats.PERIODS)):
+        stats.period.current(i)
+        stats.period.event_generate("<<ComboboxSelected>>")
+        w.update()
+        assert stats.recent.get() == "WINDY" and len(stats.table.get_children()) == 1
+    with patch.object(session_stats, "summary", side_effect=OSError):
+        stats.refresh()
+        assert stats.metrics[1].get() == "—" and not stats.table.get_children()
+        assert stats.notice.get() == tr("Не удалось прочитать статистику.")
+    stats.destroy()
     print(
         "Verified UI",
         language(),
@@ -207,7 +240,8 @@ def validate(w):
     )
 
 
-with TemporaryDirectory() as temp, patch.object(config, "CONFIG", Path(temp) / "desktop.json"):
+with (TemporaryDirectory() as temp, patch.object(config, "CONFIG", Path(temp) / "desktop.json"),
+      patch.dict(os.environ, XDG_STATE_HOME=temp)):
     cfg = dict(config.DEFAULTS, webhook_url=ONE, private_server=INVITE, discord=True)
     del cfg["webhook_url_2"]
     config.save(cfg)

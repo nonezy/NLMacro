@@ -22,6 +22,7 @@ def verify():
     import tkinter as tk
 
     import desktop_config
+    import session_stats
     from desktop_ui import Window
     from localization import tr
 
@@ -74,6 +75,11 @@ def verify():
         window.stop_button.invoke()
         stopped(child)
         assert child.returncode == 0
+        assert session_stats.summary().biomes == {"RAINY": 1, "STARFALL": 1}
+        window.show_stats()
+        assert window.stats_window.recent.get() == "STARFALL ← RAINY"
+        window.stats_window.toggle.invoke()
+        window.stats_window.destroy()
 
         window.show_diagnostics()
         wait_for(lambda: window.diagnostic_refresh.instate(["!disabled"]), "Diagnostics did not finish")
@@ -92,6 +98,7 @@ def verify():
         window.close()
         wait_for(lambda: destroyed, "Closing the window left an active session")
         assert child.poll() == 0 and not control.exists()
+        assert session_stats.summary("all").runs == 1
         print("Verified packaged Start, biome updates, Stop, diagnostics, immediate Stop, restart and close.")
     finally:
         # A broken AppImage runtime can orphan the runner. Only address this test's socket.

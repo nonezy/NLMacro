@@ -1,8 +1,8 @@
 """Follow the Sol's RNG Rich Presence messages written by Roblox."""
 import os
 from pathlib import Path
-import re
 
+from biome_names import KNOWN_BIOMES, PROTECTED, base_biome
 from desktop_config import BIOME_HOLDS
 from game import _presence
 from nightcap_launch import NIGHTCAP_APP_ID
@@ -23,21 +23,6 @@ LOG_SOURCES = tuple(
     source for client in ("sober", "nightcap")
     for source in (WRAPPER_LOG_SOURCES[client], PLAYER_LOG_SOURCES[client])
 )
-PROTECTED = {
-    "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
-    "BLOOD RAIN", "GRAVEYARD", "PUMPKIN MOON", "THE RED FULL MOON", "LOST FOREST",
-    "THE HYPERSPACE REALM", "THE NULL'S EXISTENCE", "赤い満月",
-    "うっせぇわ", "唱", "踊", "ビバリウム", "モンストロ",
-}
-
-# The titles Parham's Linux macro recognizes, plus the event biomes MMacro knows.
-KNOWN_BIOMES = PROTECTED | set(BIOME_HOLDS)
-_NAMES = {name.replace(" ", ""): name for name in KNOWN_BIOMES}
-
-
-def base_biome(name):
-    name = re.sub(r"^\W*EVENT\W*", "", name.upper()).strip(" []")
-    return _NAMES.get(re.sub(r"[\s_-]", "", name), name)
 
 
 def name_from_line(line):

@@ -39,6 +39,7 @@ DEFAULTS = {
     "desktop_mode": "auto",
     "language": "ru",
     "fishing": True,
+    "record_stats": True,
     "memory_match": False,
     "quest_board": False,
     "quest_claim": False,

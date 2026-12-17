@@ -205,7 +205,7 @@ class RecoveryTests(unittest.TestCase):
                                hold_biome=("STARFALL",))
         menu = self.original.read(TELEPORT).read(join(SECOND)).read(ACCEPTED).read(PRESENCE % "In Main Menu")
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
             self.assertEqual(held, ("STARFALL",))
             self.assertFalse(halt())
             if log.session == self.original:
@@ -290,7 +290,7 @@ class RecoveryTests(unittest.TestCase):
         fisher.failure = "stale failure"
         steps = []
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
             steps.append(fisher)
             if len(steps) == 1:
                 log.session = arrived(self.lost, FIRST)
@@ -307,7 +307,11 @@ class RecoveryTests(unittest.TestCase):
         with patch.object(app, "RECONNECT_SETTLE", 0), patch.object(app, "run_game_actions", side_effect=run), patch.object(
             game.desktop, "foreground", return_value=self.window,
         ), patch.object(game.desktop, "arm") as arm, patch.object(game.desktop, "close"):
-            self.assertEqual(app.run_game_session(args, self.stop, log, self.report, None, fisher, {}, 0), 0)
+            record = Mock()
+            self.assertEqual(app.run_game_session(args, self.stop, log, self.report, None, fisher, {}, 0,
+                                                  record=record), 0)
+            record.assert_called_once_with("rejoin")
+            self.assertIs(steps[-1].record, record)
             self.assertEqual(arm.call_count, 2)
             self.assertEqual(len(steps), 2)
 

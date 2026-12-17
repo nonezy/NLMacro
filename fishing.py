@@ -1369,8 +1369,9 @@ def unequip_first_aura(halt, say):
 
 class Fisher:
     def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None,
-                 sell_on_start=True, sell_limit=0):
+                 sell_on_start=True, sell_limit=0, record=None):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
+        self.record = record
         self.sell_every = max(0, int(sell_every or 0))
         if type(sell_limit) is not int or not 0 <= sell_limit <= SELL_MAX:
             raise ValueError(tr('Укажи от 0 до 100 видов рыбы за продажу.'))
@@ -1501,6 +1502,8 @@ class Fisher:
         sale_complete = False
         if selling:
             sold, sale_complete = sell(halt, times=self.sell_limit, every=self.sell_limit == 0, say=self.say)
+            if self.record and sold:
+                self.record("sold", sold)
             if halt():
                 return False
             if sale_complete:
@@ -1530,6 +1533,8 @@ class Fisher:
 
 
     def foiled(self, halt, how):
+        if self.record:
+            self.record("failed")
         self.say('WARN catch_failed %s' % how)
         self.line_out = False
         return True if self.pause else self.cast(halt)
@@ -1548,6 +1553,8 @@ class Fisher:
             self.route_retries = 0
             self.caught += 1
             self.since_sell += 1
+            if self.record:
+                self.record("caught")
             self.say('catch n=%d reel_clicks=%d%s' % (
                 self.caught, clicks, ' bag=%d/%d' % (self.since_sell, self.sell_every) if self.sell_every else ''))
             if self.sell_every and self.since_sell >= self.sell_every:

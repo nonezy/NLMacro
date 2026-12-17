@@ -45,7 +45,7 @@ class ControllerHoldTests(unittest.TestCase):
         self.stop = Event()
         self.log = SimpleNamespace(current="NORMAL")
         self.due = {game.SC: 0.0, game.BR: 0.0}
-        self.report, self.notifier = Mock(), Mock()
+        self.report, self.notifier, self.record = Mock(), Mock(), Mock()
         self.start_time = 20.0
         self.enterContext(patch.object(app.time, "monotonic", return_value=self.start_time))
         self.enterContext(patch.object(game.desktop, "foreground", return_value=object()))
@@ -66,7 +66,7 @@ class ControllerHoldTests(unittest.TestCase):
 
         with patch.object(self.stop, "wait", side_effect=advance):
             app.run_game_actions(self.stop, self.log, self.report, self.notifier, fisher, self.due, 0,
-                                 self.stop.is_set, held=("STARFALL", "WINDY"))
+                                 self.stop.is_set, held=("STARFALL", "WINDY"), record=self.record)
 
     def test_holds_log_once_and_release_as_soon_as_allowed(self):
         self.log.current = "Starfall"
@@ -113,6 +113,7 @@ class ControllerHoldTests(unittest.TestCase):
         self.assertEqual([c.kwargs["terms"] for c in self.use.call_args_list], [(game.SC,), (game.SC,)])
         self.assertEqual(self.close.call_count, 2)
         self.notifier.emit_controller.assert_not_called()
+        self.record.assert_not_called()
 
     def test_successful_controller_starting_a_hold_keeps_its_cooldown(self):
         def use(current, *, say, terms):
@@ -125,3 +126,4 @@ class ControllerHoldTests(unittest.TestCase):
         self.use.assert_called_once()
         self.assertEqual(self.due, {game.SC: self.start_time + app.COOLDOWN[game.SC], game.BR: 0.0})
         self.notifier.emit_controller.assert_called_once_with(game.SC)
+        self.record.assert_called_once_with("sc")

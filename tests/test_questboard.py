@@ -149,7 +149,10 @@ class BoardTests(unittest.TestCase):
         with patch.object(qb, "wait_paper", side_effect=pages), patch.object(
             qb, "next_page", return_value=True
         ) as arrow, patch.object(qb, "press", return_value=True) as press:
-            self.assertTrue(qb.review(WINDOW, running, self.say, {"fishing"}, True))
+            record = Mock()
+            self.assertTrue(qb.review(WINDOW, running, self.say, {"fishing"}, True, record))
+            self.assertEqual([call.args for call in record.call_args_list],
+                             [("claimed", 1, "fishing"), ("accepted", 1, "fishing")])
             self.assertEqual([call.args[1] for call in press.call_args_list], [DONE, OFFER])
             self.assertEqual(arrow.call_count, 3)
 
@@ -166,8 +169,10 @@ class BoardTests(unittest.TestCase):
         with patch.object(qb, "wait_paper", side_effect=[None, OFFER, OFFER, OFFER]), patch.object(
             qb, "next_page", return_value=True
         ), patch.object(qb, "press", return_value=False) as press:
-            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
-            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
+            record = Mock()
+            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False, record))
+            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False, record))
+            record.assert_not_called()
             press.assert_called_once()
 
     def test_new_dot_only_triggers_when_collecting(self):
@@ -212,7 +217,8 @@ class BoardTests(unittest.TestCase):
 
     def test_visit_waits_for_fish_and_keeps_counters(self):
         stop = Event()
-        fisher = fishing.Fisher(say=self.say)
+        record = Mock()
+        fisher = fishing.Fisher(say=self.say, record=record)
         fisher.at_spot = fisher.line_out = True
         fisher.sell_pending = False
         fisher.caught, fisher.since_sell = 10, 4
@@ -234,4 +240,5 @@ class BoardTests(unittest.TestCase):
                                  stop.is_set, visits=[board])
         self.assertFalse(fisher.at_spot or fisher.spawn_ready or fisher.sell_pending)
         self.assertEqual((fisher.caught, fisher.since_sell), (11, 5))
+        record.assert_called_once_with("caught")
         board.visit.assert_called_once()

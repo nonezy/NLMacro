@@ -224,7 +224,7 @@ def next_page(window, halt):
             and fishing.click_with_hover(at, halt, device_motion=True) and fishing.nap(1, halt))
 
 
-def review(window, halt, say, picked, claim):
+def review(window, halt, say, picked, claim, record=None):
     """Count active papers on the board itself. The Quests menu can hide rows below the fold."""
     seen = {}
     for _ in range(MAX_PAGES):
@@ -236,6 +236,8 @@ def review(window, halt, say, picked, claim):
         if claim and paper.action == "claim":
             if not press(window, paper, halt, say):
                 return False
+            if record:
+                record("claimed", 1, paper.kind)
             # Claim removes the paper and shows its neighbour without an arrow press.
             continue
         seen[paper.title] = paper
@@ -256,6 +258,8 @@ def review(window, halt, say, picked, claim):
         if paper in wanted:
             if not press(window, paper, halt, say):
                 return False
+            if record:
+                record("accepted", 1, paper.kind)
             wanted.remove(paper)
             active += 1
             if not wanted or active >= MAX_ACTIVE:
@@ -311,8 +315,9 @@ def close_board(window, halt):
 
 
 class QuestBoard:
-    def __init__(self, vip, picked, claim):
+    def __init__(self, vip, picked, claim, *, record=None):
         self.vip = vip
+        self.record = record
         self.picked = frozenset(picked)
         self.claim = claim
         self.next_visit = 0.0
@@ -333,12 +338,14 @@ class QuestBoard:
         window = game.desktop.require_foreground()
         complete = False
         if open_board(window, halt, self.vip, say):
-            complete = review(window, halt, say, self.picked, self.claim)
+            complete = review(window, halt, say, self.picked, self.claim, self.record)
             if not halt() and not close_board(window, halt):
                 raise RuntimeError(tr("Не удалось подтвердить закрытие доски квестов."))
             if self.claim and complete and not halt():
                 clear_badge(window, halt)
         if not halt():
+            if complete and self.record:
+                self.record("board")
             self.next_visit = time.monotonic() + (VISIT_INTERVAL if complete else RETRY_INTERVAL)
             self.check_badge_at = time.monotonic() + BADGE_INTERVAL if complete else self.next_visit
             self.had_badge = self.claim and badge()

@@ -23,6 +23,7 @@ import ocr
 import player_list
 import private_server
 import questboard
+import session_stats
 from localization import tr
 from runtime_paths import VERSION
 
@@ -42,23 +43,33 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or STATE_DIR) / "mmacro-linux"
 def say(message):
     line = f"{datetime.now():%H:%M:%S} {message}"
     print(line, flush=True)
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    with (STATE_DIR / "mmacro.log").open("a", encoding="utf-8") as log:
-        print(line, file=log)
+    try:
+        STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (STATE_DIR / "mmacro.log").open("a", encoding="utf-8") as log:
+            print(line, file=log)
+    except OSError:
+        # A read-only or full state directory should still allow live output.
+        pass
 
 
-def follow(log, stop, notifier=None, merchants=None):
+def follow(log, stop, notifier=None, merchants=None, stats=None):
     previous = None
     first = True
+    heartbeat = time.monotonic() + session_stats.PULSE
     while not stop.is_set():
         current = log.poll(merchants)
         if first or current != previous:
             say(tr("Биом: ") + (current or tr("ожидаю запись Sol’s RNG")))
+            if stats and current and (not previous or biome.base_biome(current) != biome.base_biome(previous)):
+                stats.record("biome", 1, biome.base_biome(current))
             if notifier and not first and current:
                 if previous:
                     notifier.emit_biome(previous, ended=True)
                 notifier.emit_biome(current)
             previous, first = current, False
+        if stats and time.monotonic() >= heartbeat:
+            stats.heartbeat()
+            heartbeat = time.monotonic() + session_stats.PULSE
         stop.wait(0.5)
 
 
@@ -131,13 +142,13 @@ class AntiAfk:
         stop.wait(min(remaining, 500_000_000) / 1_000_000_000)
 
 
-def run_macro(args, stop, log, report=say, notifier=None):
+def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.ignore):
     controllers = enabled_controllers(args)
     visits = []
     if args.memory_match:
-        visits.append(memory_match.MemoryMatch(args.vip))
+        visits.append(memory_match.MemoryMatch(args.vip, record=record))
     if args.quest_board or args.claim_quests:
-        visits.append(questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests))
+        visits.append(questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests, record=record))
     if not (args.fishing or controllers or args.anti_afk or visits):
         stop.wait()
         return 0
@@ -173,13 +184,15 @@ def run_macro(args, stop, log, report=say, notifier=None):
     before_cast = anti_afk.jump_if_due if anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                              sell_on_start=args.sell_on_start, sell_limit=args.sell_limit,
-                             unequip_on_spawn=unequip_on_spawn, before_cast=before_cast)
+                             unequip_on_spawn=unequip_on_spawn, before_cast=before_cast, record=record)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
-    return run_game_session(args, stop, log, report, notifier, fisher, due, restarts, anti_afk=anti_afk, visits=visits)
+    return run_game_session(args, stop, log, report, notifier, fisher, due, restarts,
+                            anti_afk=anti_afk, visits=visits, record=record)
 
 
-def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *, anti_afk=None, visits=()):
+def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *, anti_afk=None, visits=(),
+                     record=session_stats.ignore):
     verify_server = fisher is not None or bool(due) or bool(visits)
     target_window = game.desktop.foreground()
     if target_window is None:
@@ -224,7 +237,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
             try:
                 failure = run_game_actions(
                     stop, log, report, notifier, fisher, due, restarts, interrupted, anti_afk=anti_afk, visits=visits,
-                    held=args.hold_biome,
+                    held=args.hold_biome, record=record,
                 )
             except (NotFocused, fishing.AuraStorageError) as exc:
                 error = exc
@@ -248,13 +261,14 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                 if interrupted() or log.session != resumed:
                     return int(not stop.is_set())
                 game.desktop.arm(target_window)
+                record("rejoin")
                 if anti_afk:
                     anti_afk.reset()
                 if fisher is not None:
                     fresh = fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                                            sell_on_start=fisher.sell_pending, sell_limit=fisher.sell_limit,
                                            unequip_on_spawn=fisher.unequip_on_spawn,
-                                           before_cast=fisher.before_cast)
+                                           before_cast=fisher.before_cast, record=record)
                     fresh.caught, fresh.since_sell = fisher.caught, fisher.since_sell
                     fisher = fresh
                 restarts = 0
@@ -350,7 +364,8 @@ def wait_for_reconnect(stop, log, report, generation, expected_job, target_windo
     return None
 
 
-def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None, visits=(), held=()):
+def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None, visits=(), held=(),
+                     record=session_stats.ignore):
     failed_spot = 0
     waiting_for = None
 
@@ -419,8 +434,10 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             game.INTERRUPT = controller_interrupted
             try:
                 got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
-                if notifier and term in got and not halt():
-                    notifier.emit_controller(term)
+                if term in got:
+                    record("br" if term == game.BR else "sc")
+                    if notifier and not halt():
+                        notifier.emit_controller(term)
             except NotFocused:
                 if halt() or game.desktop.foreground() is None:
                     raise
@@ -484,8 +501,12 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
         thread = threading.Thread(target=control, args=(listener, stop), daemon=True)
         thread.start()
         notifier = watcher = chat_watcher = merchants = None
+        stats = session_stats.Recorder(STATE_DIR / session_stats.FILENAME if args.record_stats else None, say)
         try:
             def announce_merchant(name):
+                stats.record("merchant", 1, name)
+                if desktop_config.MERCHANT_NOTICES[name] not in events:
+                    return
                 say(tr("Торговец прибыл: {name}", name=name))
                 if notifier:
                     notifier.emit_merchant(name)
@@ -494,16 +515,17 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
                 notifier = discord_notify.Notifier(webhook, say, events=events)
                 notifier.emit_status(starting=True)
             merchant_names = {name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events}
-            if merchant_names:
-                merchants = MerchantWatch(merchant_names, announce_merchant)
-                if notifier and watch_chat:
+            if merchant_names or args.record_stats:
+                merchants = MerchantWatch(desktop_config.MERCHANT_NOTICES if args.record_stats else merchant_names,
+                                          announce_merchant)
+                if merchant_names and notifier and watch_chat:
                     chat_watcher = threading.Thread(target=merchants.follow_chat, args=(stop, say), daemon=True)
                     chat_watcher.start()
             watcher = threading.Thread(
-                target=follow, args=(log, stop, notifier, merchants), daemon=True,
+                target=follow, args=(log, stop, notifier, merchants, stats), daemon=True,
             )
             watcher.start()
-            return run_macro(args, stop, log, notifier=notifier)
+            return run_macro(args, stop, log, notifier=notifier, record=stats.record)
         except fishing.AuraStorageError:
             if stop.wait(2):
                 return 0
@@ -520,6 +542,7 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
             if chat_watcher:
                 chat_watcher.join()
             thread.join()
+            stats.close()
             sock_path.unlink(missing_ok=True)
             if notifier:
                 notifier.emit_status(starting=False)
@@ -529,7 +552,10 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
 def main():
     parser = argparse.ArgumentParser(description=tr("NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc"))
     parser.add_argument("--version", action="version", version=f"NLMacro {VERSION}")
-    parser.add_argument("mode", choices=("run", "stop", "monitor", "check", "diagnostics"))
+    parser.add_argument("mode", choices=("run", "stop", "monitor", "check", "diagnostics", "stats"))
+    parser.add_argument("--period", choices=tuple(session_stats.PERIODS), default="last",
+                        help=tr("период статистики"))
+    parser.add_argument("--no-stats", action="store_true", help=tr("не записывать статистику этого сеанса"))
     parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут"))
     parser.add_argument("--quest-board", nargs="*", choices=tuple(desktop_config.QUEST_KINDS), metavar="KIND",
                         help=tr("принимать задания выбранных типов. Доступны {kinds}",
@@ -561,6 +587,14 @@ def main():
     args = parser.parse_args()
     if args.profile is not None and args.mode != "run":
         parser.error(tr("Профиль можно указать только для run."))
+    if args.mode == "stats":
+        try:
+            print(session_stats.display(session_stats.summary(args.period)))
+        except session_stats.READ_ERRORS:
+            print(tr("Не удалось прочитать статистику."), file=sys.stderr)
+            return 1
+        return 0
+    args.record_stats = args.mode == "run" and not args.no_stats and desktop_config.load()["record_stats"]
     if args.wait is None:
         args.wait = 0 if args.mode == "diagnostics" else 30
     if args.mode == "diagnostics":

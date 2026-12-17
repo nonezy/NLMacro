@@ -209,7 +209,8 @@ class SolverTests(TestCase):
             self.assertEqual(click.call_args.args[0], mm.middle(board.close))
 
     def test_cooldown_only_after_confirmed_finish(self):
-        task = mm.MemoryMatch(False)
+        record = Mock()
+        task = mm.MemoryMatch(False, record=record)
         with (patch.object(game.desktop, "require_foreground", return_value=W), patch.object(fishing, "nap", return_value=True),
               patch.object(mm.time, "monotonic", return_value=20), patch.object(mm.Board, "state", return_value=0),
               patch.object(mm.Board, "click", return_value=True),
@@ -217,5 +218,7 @@ class SolverTests(TestCase):
             with self.assertRaises(RuntimeError):
                 task.visit(running, Mock())
             self.assertEqual(task.next_visit, mm.RETRY + 20)
+            record.assert_not_called()
             task.visit(running, Mock())
+            record.assert_called_once_with("memory", 0)
             self.assertEqual(task.next_visit, mm.COOLDOWN + 20)

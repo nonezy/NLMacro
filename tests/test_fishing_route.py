@@ -252,7 +252,8 @@ class FishingRouteTests(unittest.TestCase):
         self.assertEqual([entry.args[0] for entry in click.call_args_list], [sell_all, confirm_sell])
 
     def test_partial_sale_preserves_fish_count_and_closes_shop(self):
-        fisher = fishing.Fisher(say=lambda message: None)
+        record = Mock()
+        fisher = fishing.Fisher(say=lambda message: None, record=record)
         fisher.since_sell = 21
         with (patch.object(fisher, 'prepare_spawn', return_value=True),
               patch.object(fishing.game, 'align_camera', return_value=True),
@@ -266,6 +267,7 @@ class FishingRouteTests(unittest.TestCase):
             self.assertTrue(fisher.to_spot(keep_running))
             self.assertEqual(fisher.since_sell, 21)
             self.assertEqual(fisher.incomplete_sales, 1)
+            record.assert_called_once_with("sold", 1)
             close.assert_called_once()
 
     def test_visible_flarg_after_failed_cast_retries_route_up_to_limit(self):

@@ -30,6 +30,7 @@ class Window:
         self.root = root
         self.child = None
         self.diagnostic_window = None
+        self.stats_window = None
         self.messages = Queue()
         self.closing = False
         self.stop_requested = False
@@ -269,6 +270,7 @@ class Window:
         self.nightcap_button = ttk.Button(clients, text=tr("Открыть Nightcap"), command=self.open_nightcap)
         self.nightcap_button.pack(side="left", padx=7)
         ttk.Button(clients, text=tr("Диагностика"), command=self.show_diagnostics).pack(side="right")
+        ttk.Button(clients, text=tr("Статистика"), command=self.show_stats).pack(side="right", padx=(0, 7))
         proxy = ttk.Frame(shell)
         proxy.pack(fill="x", pady=(1, 6))
         ttk.Label(proxy, text=tr("Порт SOCKS5")).pack(side="left")
@@ -505,6 +507,16 @@ class Window:
         direct = self.sober_button if launcher_mode == "sober" else self.nightcap_button
         direct.configure(state=state)
         self.proxy_buttons[launcher_mode].configure(state=state)
+
+    def show_stats(self):
+        from stats_window import StatsWindow
+
+        if self.stats_window and self.stats_window.winfo_exists():
+            self.stats_window.deiconify()
+            self.stats_window.lift()
+            self.stats_window.refresh()
+        else:
+            self.stats_window = StatsWindow(self.root, self.fields["record_stats"])
 
     def show_diagnostics(self):
         if self.diagnostic_window and self.diagnostic_window.winfo_exists():
