@@ -58,9 +58,9 @@ SELL_CLOSE_S = 1.0
 SELL_MAX = 100           # each Sell All clears one kind of fish
 SLOW_STEP = 0.15         # extra wait when Sell Alls get dropped
 SLOW_MAX = 0.6
-SALE_LOOKS = 15          # ~4 s for a sale to land
 # shop buttons and read areas (points.py boxes)
 BUY_TAB = 'fishingShopBuyTab'
+SELL_TAB = 'fishingShopSellTab'
 BUY_GRID = 'fishingShopBuyPageFrame'
 PRODUCT_NAME = 'fishingShopBuyProductName'      # the same spot on the Sell page
 SELLS_FOR = 'sellsFor'                          # "Sells for N": under the name, over Sell All
@@ -898,7 +898,7 @@ def fishing_shop_open():
         return True
     labels = [label for label, _, _ in located_text(rgb, box, scale=2) if label]
     return (any(game.fuzzy_has(label, 'fishingshop', cutoff=0.9) for label in labels)
-            or (_text(BUY_TAB) == 'buy' and _text('fishingShopSellTab') == 'sell'))
+            or (_text(BUY_TAB) == 'buy' and _text(SELL_TAB) == 'sell'))
 
 
 def click_with_hover(at, halt, *, device_motion=False):
@@ -946,10 +946,46 @@ def sells_for():
     return int(re.sub(r'\D', '', nums[-1])) if nums and game.fuzzy_has(t, 'sells for') else None
 
 
-def sell_grid_empty():
-    """An empty Sell page has the ellipsis placeholder and no first fish tile."""
-    product, slot = points.grab(PRODUCT_NAME), points.grab(SELL_SLOT)
-    if product is None or slot is None or not product.size or not slot.size:
+def sell_page():
+    """Only Sell has an undimmed blue Sell All button, even with no fish picked."""
+    button = points.grab(SELL_ALL)
+    if button is None or not button.size:
+        return False
+    h, w = button.shape[:2]
+    label = button[round(.15 * h):round(.85 * h), round(.12 * w):round(.88 * w)]
+    if not label.size:
+        return False
+    r, g, b = label.astype(np.int16).transpose(2, 0, 1)
+    blue = (b >= 195) & (b - r >= 50) & (b - g < 140) & (g > r)
+    if blue.mean() < .025:
+        return False
+    scale = 56 / len(label)
+    text = ocr.read_word(cv2.resize(label, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
+    return game.fold(text) == game.fold('Sell All')
+
+
+def enter_sell_tab(halt, say):
+    for _ in range(2):
+        if halt():
+            return False
+        if sell_page():
+            return True
+        if not fishing_shop_open():
+            break
+        at = points.centre(SELL_TAB)
+        if at is None or not click_with_hover(at, halt, device_motion=True):
+            return False
+        if _until(sell_page, 1.5, halt):
+            return True
+    if not halt():
+        say('WARN sell_tab_unverified')
+    return False
+
+
+def product_cleared():
+    """The ellipsis replaces the selected fish's name after a sale."""
+    product = points.grab(PRODUCT_NAME)
+    if product is None or not product.size:
         return False
     height, width = product.shape[:2]
     dots = product[height // 7:height * 6 // 7].min(axis=2) >= 145
@@ -958,7 +994,15 @@ def sell_grid_empty():
         return False
     if any(not width * 0.008 <= right - left <= width * 0.06 for left, right in strokes):
         return False
-    if not (width * 0.35 < strokes[0][0] < strokes[-1][1] < width * 0.65):
+    return width * 0.35 < strokes[0][0] < strokes[-1][1] < width * 0.65
+
+
+def sell_grid_empty():
+    """An empty Sell page has the ellipsis placeholder and no first fish tile."""
+    if not product_cleared():
+        return False
+    slot = points.grab(SELL_SLOT)
+    if slot is None or not slot.size:
         return False
     # A dim tile can still have a visible border or a readable fish name.
     upper_tile = slot[:max(1, slot.shape[0] // 5)]
@@ -968,21 +1012,21 @@ def sell_grid_empty():
     return not any(re.search(r'[a-z0-9]', word.lower()) for word in ocr.read_lines(label_area))
 
 
-def to_sell(halt, sold=False):
+def to_sell(halt):
     """Select fish, confirm a blank grid, or return None when the state is unclear."""
-    for _ in range(SALE_LOOKS if sold else 0):              # the sold fish stays picked till the sale is done
-        if not sells_for():
-            break
-        if not nap(0.2 + slow, halt):
-            return None
     for _ in range(TRIES):
         if halt():
             return None
         if sell_grid_empty() and nap(0.25, halt) and sell_grid_empty():
             return False
         at = points.centre(SELL_SLOT)
-        if at is None or not click_with_hover(at, halt, device_motion=True) or not nap(0.3 + slow, halt):
+        if at is None or not _until(sell_page, .8, halt) or not click_with_hover(at, halt, device_motion=True):
             return None
+        if not nap(0.3 + slow, halt):
+            return None
+        if product_cleared():
+            # A late tile click must not send Sell All for a blank selection.
+            continue
         n = sells_for()
         if n or (n is None and re.search('[a-z0-9]', _text(PRODUCT_NAME))):     # a name read as "00" still counts
             return True
@@ -1035,15 +1079,31 @@ def answer(halt, say):
                 return False
             confirm = sell_confirmation()
             if confirm is None:
+                if not _until(product_cleared, 3.0, halt):
+                    if not halt():
+                        say('WARN sale_not_cleared')
+                    return False
                 return fishing_shop_open()
         if halt() or attempt == 3:
             break
-        if confirm[0] is None:
+        # A stationary pointer can cover Sell and fail to trigger another hover.
+        # Move off the button, then reread the actual dialog before another click.
+        box = points.box(SELL_YES)
+        if box is None:
+            return False
+        left, top, right, bottom = box
+        game.move_to((left + right) // 2, top - (bottom - top) // 2, settle=.18, device_motion=True)
+        if halt():
+            return False
+        confirm = sell_confirmation()
+        if confirm is None or confirm[0] is None:
             continue
         say('WARN sell_confirm_again')
         slower(say)
         if not click_with_hover(confirm[0], halt, device_motion=True):
             return False
+    if not halt():
+        say('WARN sell_confirm_stuck')
     return False
 
 
@@ -1069,7 +1129,10 @@ def sell_all(halt, say=print):
         confirm = sell_confirmation()
         if confirm is None:
             at = points.centre(SELL_ALL)
-            if at is None or not click_with_hover(at, halt, device_motion=True):
+            if at is None or not sell_page():
+                say('WARN sell_all_unverified')
+                return False
+            if not click_with_hover(at, halt, device_motion=True):
                 return False
         if confirm is None or confirm[0] is None:
             confirm = confirm_up(halt, say)
@@ -1105,14 +1168,16 @@ def sell(halt, times=1, say=print, every=True, *, income=None):
 
 
 def sell_groups(halt, times, say, every):
-    if halt() or not points.click('fishingShopSellTab', 0.1):
+    if not enter_sell_tab(halt, say):
         return 0, False
     done = 0
     while done < (SELL_MAX if every else max(1, times)):
         if not game.handle_daily_rewards(halt, say):
             return done, False
-        left = to_sell(halt, done > 0)
+        left = to_sell(halt)
         if left is None:
+            if not halt():
+                say('WARN sell_selection_unverified')
             return done, False
         if not left:
             return done, True
@@ -1383,7 +1448,7 @@ def unequip_first_aura(halt, say):
 
 
 class Fisher:
-    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None,
+    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True,
                  sell_on_start=True, sell_limit=0, record=None, track_points=False):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
         self.record = record
@@ -1396,7 +1461,7 @@ class Fisher:
         slow, bugged = 0.0, False
         self.say = say
         self.unequip_on_spawn = unequip_on_spawn
-        self.before_cast = before_cast
+        self.before_cast = None
         self.at_spot = False
         self.spawn_ready = False
         self.cast_at = None
@@ -1416,8 +1481,9 @@ class Fisher:
 
     def cast(self, halt, *, approach=False):
         global peak, dipped
-        if self.before_cast is not None:
-            self.before_cast(halt)
+        if self.before_cast is not None and not self.before_cast():
+            self.line_out = False
+            return not halt()
         done = cast(halt, say=self.say, approach=approach)
         if done == 'full':
             return self.full_bag()
@@ -1578,12 +1644,15 @@ class Fisher:
                 self.sell_pending = True
                 self.at_spot = False
                 return True
-        elif landed == 'unread_result':
-            self.say('WARN catch_window_closed result=unreadable reel_clicks=%d' % clicks)
         else:
-            self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
+            if self.record:
+                self.record("uncertain")
+            if landed == 'unread_result':
+                self.say('WARN catch_window_closed result=unreadable reel_clicks=%d' % clicks)
+            else:
+                self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
         if self.pause:
-            self.say('cast_paused until=sc_br')
+            self.say('cast_paused until=scheduled_action')
             return True
         return self.cast(halt)
 
@@ -1658,7 +1727,7 @@ class Fisher:
     def no_bite(self, halt):
         """Recast in place after a quiet line while the fishing panel still responds."""
         if self.pause:
-            self.say('WARN no_bite wait_s=%d waiting_for=sc_br then=reel_in' % NO_BITE_S)
+            self.say('WARN no_bite wait_s=%d waiting_for=scheduled_action then=reel_in' % NO_BITE_S)
             return self.reel_in(halt)
         if bag_full():
             return self.full_bag()

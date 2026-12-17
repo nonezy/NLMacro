@@ -14,6 +14,9 @@ import desktop_config
 from desktop_environment import DESKTOP_MODES
 import discord_notify
 import profiles
+import live_session
+from biome_names import base_biome
+from session_panel import SessionPanel
 from sober_proxy import parse_port
 from localization import language, tr
 from runtime_paths import VERSION, launcher_command, resource
@@ -62,6 +65,9 @@ class Window:
         style.configure("Metric.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 17, "bold"))
         style.configure("Title.TLabel", font=(FONT, 24, "bold"))
         style.configure("Status.TLabel", foreground=ACCENT, font=(FONT, 10, "bold"))
+        style.configure("CardAccent.TLabel", background=PANEL, foreground=ACCENT, font=(FONT, 10, "bold"))
+        style.configure("Settings.Vertical.TScrollbar", troughcolor=BG, background=LINE, bordercolor=BG,
+                        lightcolor=LINE, darkcolor=LINE, arrowcolor=MUTED)
         style.configure("Version.TLabel", foreground=MUTED, font=(FONT, 10))
         style.configure("Section.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 13, "bold"))
         style.configure("TCheckbutton", background=PANEL, foreground=TEXT, font=(FONT, 10), padding=(0, 3))
@@ -81,7 +87,7 @@ class Window:
         style.map("Primary.TButton", background=[("active", "#c3c4ff"), ("disabled", LINE)],
                   foreground=[("disabled", MUTED)])
 
-        shell = ttk.Frame(root, padding=(22, 15))
+        shell = ttk.Frame(root, padding=(16, 12))
         shell.pack(fill="both", expand=True)
         header = ttk.Frame(shell)
         header.pack(fill="x")
@@ -105,8 +111,14 @@ class Window:
             ttk.Label(card, text=caption, style="CardMuted.TLabel").pack(anchor="w")
             ttk.Label(card, textvariable=value, style="Metric.TLabel").pack(anchor="w")
 
-        tabs = ttk.Notebook(shell)
-        tabs.pack(fill="x")
+        settings = ttk.Frame(shell)
+        settings.pack(fill="x")
+        view = tk.Canvas(settings, bg=BG, bd=0, highlightthickness=0, height=1, yscrollincrement=1)
+        scrollbar = ttk.Scrollbar(settings, command=view.yview, style="Settings.Vertical.TScrollbar")
+        view.configure(yscrollcommand=scrollbar.set)
+        view.pack(side="left", fill="x", expand=True)
+        tabs = ttk.Notebook(view)
+        page_id = view.create_window(0, 0, window=tabs, anchor="nw")
         macro = ttk.Frame(tabs)
         notifications = ttk.Frame(tabs)
         quests = ttk.Frame(tabs)
@@ -117,6 +129,10 @@ class Window:
         tabs.add(quests, text=tr("Квесты"))
         tabs.add(biomes, text=tr("Биомы"))
         tabs.add(presets, text=tr("Профили"))
+        self.session = SessionPanel(tabs)
+        tabs.add(self.session, text=tr("Сеанс"))
+        ttk.Label(header, textvariable=self.session.values["elapsed"], style="Version.TLabel").pack(
+            side="right", padx=(0, 12))
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
@@ -253,7 +269,7 @@ class Window:
         self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 7, 0, span=4)
 
         actions = ttk.Frame(shell)
-        actions.pack(fill="x", pady=(2, 5), before=tabs)
+        actions.pack(fill="x", pady=(2, 5), before=settings)
         self.start_button = ttk.Button(actions, text=tr("Запустить"), style="Primary.TButton", command=self.start)
         self.start_button.pack(side="left")
         self.stop_button = ttk.Button(actions, text=tr("Стоп"), command=self.stop, state="disabled")
@@ -261,12 +277,13 @@ class Window:
         ttk.Button(actions, text=tr("Сохранить настройки"), command=self.save).pack(side="right")
 
         def toggle_settings():
-            if tabs.winfo_manager():
-                tabs.pack_forget()
+            if settings.winfo_manager():
+                settings.pack_forget()
                 settings_toggle.configure(text=tr("Показать настройки"))
             else:
-                tabs.pack(fill="x", before=clients)
+                settings.pack(fill="x", before=clients)
                 settings_toggle.configure(text=tr("Скрыть настройки"))
+                root.after_idle(fit_settings)
 
         settings_toggle = ttk.Button(actions, text=tr("Скрыть настройки"), command=toggle_settings)
         settings_toggle.pack(side="right", padx=(0, 7))
@@ -289,21 +306,64 @@ class Window:
         }
         for button in self.proxy_buttons.values():
             button.pack(side="left", padx=(0, 7))
-        ttk.Label(shell, textvariable=self.feedback, style="Status.TLabel", wraplength=740).pack(fill="x", pady=(0, 7))
+        feedback = ttk.Label(shell, textvariable=self.feedback, style="Status.TLabel", wraplength=740)
+        feedback.pack(fill="x", pady=(0, 7))
         log_header = ttk.Frame(shell)
         log_header.pack(fill="x")
         ttk.Label(log_header, text=tr("Журнал сеанса")).pack(side="left")
         ttk.Label(log_header, text=f"v{VERSION}", style="Version.TLabel").pack(side="right")
-        self.log = ScrolledText(shell, height=7, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+        self.log = ScrolledText(shell, height=2, bg=PANEL, fg=TEXT, insertbackground=TEXT,
                                 bd=0, padx=10, pady=7, font=("monospace", 9), state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, pady=(4, 0))
+
+        def fit_settings(_event=None):
+            # Keep Start, Stop and the log visible on short displays and at higher DPI.
+            if not settings.winfo_manager() or root.winfo_height() <= 1:
+                return
+            if feedback.winfo_width() > 1:
+                feedback.configure(wraplength=feedback.winfo_width())
+            room = root.winfo_height() - (shell.winfo_reqheight() - settings.winfo_reqheight())
+            required = tabs.winfo_reqheight()
+            height = min(required, max(110, room))
+            if height < required:
+                scrollbar.pack(side="right", fill="y")
+            else:
+                scrollbar.pack_forget()
+                view.yview_moveto(0)
+            view.configure(height=height, scrollregion=(0, 0, view.winfo_width(), required))
+            view.itemconfigure(page_id, width=view.winfo_width())
+
+        def scroll_settings(event):
+            if scrollbar.winfo_ismapped() and str(event.widget).startswith(str(tabs)):
+                view.yview_scroll(40 if event.num == 5 else -40, "units")
+
+        def reveal_focus(event):
+            widget = event.widget
+            if not scrollbar.winfo_ismapped() or not str(widget).startswith(str(tabs) + "."):
+                return
+            top = widget.winfo_rooty() - view.winfo_rooty()
+            bottom = top + widget.winfo_height() - view.winfo_height()
+            if top < 0 or bottom > 0:
+                view.yview_scroll(top - 3 if top < 0 else bottom + 3, "units")
 
         def resize_tabs():
             page = tabs.nametowidget(tabs.select())
             tabs.configure(height=page.winfo_reqheight())
+            view.yview_moveto(0)
+            root.after_idle(fit_settings)
 
         tabs.bind("<<NotebookTabChanged>>", lambda _event: tabs.after_idle(resize_tabs))
+        tabs.bind("<Configure>", fit_settings)
+        view.bind("<Configure>", fit_settings)
+        shell.bind("<Configure>", fit_settings)
+        feedback.bind("<Configure>", fit_settings)
+        root.bind("<Button-4>", scroll_settings, add=True)
+        root.bind("<Button-5>", scroll_settings, add=True)
+        root.bind("<FocusIn>", reveal_focus, add=True)
         root.update_idletasks()
+        width = max(actions.winfo_reqwidth(), clients.winfo_reqwidth(), proxy.winfo_reqwidth(),
+                    tabs.winfo_reqwidth() + scrollbar.winfo_reqwidth())
+        root.minsize(max(640, width + 32), 710)
         resize_tabs()
         root.after(90, self.poll)
 
@@ -596,7 +656,7 @@ class Window:
             self.child = subprocess.Popen(
                 launcher_command("run", "--desktop-config"),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                env={**self.launch_env, "PYTHONUNBUFFERED": "1"},
+                env={**self.launch_env, "PYTHONUNBUFFERED": "1", "NLMACRO_UI_EVENTS": "1"},
             )
         except OSError:
             self.feedback.set(tr("Не удалось запустить NLMacro."))
@@ -604,6 +664,8 @@ class Window:
         for value in (self.caught, self.sold):
             value.set("0")
         self.biome.set("—")
+        self.session.run.start()
+        self.session.refresh()
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
         if any(self.fields[key].get() for key in (
@@ -645,6 +707,13 @@ class Window:
             self.stop()
 
     def log_line(self, line):
+        if line.startswith(live_session.PREFIX):
+            self.session.run.read(line)
+            if (self.session.run.stage != "waiting"
+                    and self.feedback.get() == tr("Переключись на окно Sol’s RNG в течение 30 секунд.")):
+                self.feedback.set("")
+            self.session.refresh()
+            return
         self.log.configure(state="normal")
         self.log.insert("end", line + "\n")
         count = int(self.log.index("end-1c").split(".", 1)[0])
@@ -666,6 +735,8 @@ class Window:
         if message.startswith(biome_prefix):
             value = message.removeprefix(biome_prefix)
             self.biome.set(value if len(value) <= 24 else value[:21] + "…")
+            self.session.run.biome(base_biome(value))
+            self.session.refresh()
         if match := re.search(r"\bcatch n=(\d+)", line):
             self.caught.set(match[1])
         if match := re.search(r"\bsell_(?:done|incomplete) sell_alls=(\d+)", line):
@@ -709,6 +780,8 @@ class Window:
                 self.set_proxy_buttons(value, "normal")
             elif kind == "exit":
                 self.child = None
+                self.session.run.stop()
+                self.session.refresh()
                 # Stop can arrive before the runner installs its signal handler.
                 stopped = value == 0 or (self.stop_requested and value == -signal.SIGTERM)
                 self.stop_requested = False
@@ -722,6 +795,7 @@ class Window:
                     control.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
+        self.session.tick()
         self.root.after(90, self.poll)
 
 

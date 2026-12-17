@@ -233,7 +233,7 @@ class FishingRouteTests(unittest.TestCase):
     def test_partial_sale_is_not_reported_complete(self):
         with (patch.object(fishing, 'result_state', return_value=None),
               patch.object(fishing, 'open_sell_dialogue', return_value=True),
-              patch.object(fishing.points, 'click', return_value=True),
+              patch.object(fishing, 'enter_sell_tab', return_value=True),
               patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
               patch.object(fishing, 'to_sell', side_effect=[True, True]),
               patch.object(fishing, 'sell_all', side_effect=[True, False])):
@@ -243,6 +243,7 @@ class FishingRouteTests(unittest.TestCase):
         sell_all = (668, 805)
         confirm_sell = (801, 624)
         with (patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing, 'sell_page', return_value=True),
               patch.object(fishing, 'sell_confirmation', side_effect=[None, (confirm_sell, None)]),
               patch.object(fishing, 'confirm_up', return_value=None),
               patch.object(fishing.points, 'centre', return_value=sell_all),

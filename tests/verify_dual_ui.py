@@ -13,6 +13,7 @@ from unittest.mock import patch
 import desktop_config as config
 import discord_notify as dn
 import profiles
+import live_session
 import session_stats
 from desktop_ui import Window
 from localization import language, tr
@@ -47,6 +48,36 @@ def validate(w):
     w.update()
     w.update_idletasks()
     fields = app.fields
+    tabs.select(app.session)
+    w.update()
+    session = app.session
+    assert session.winfo_ismapped() and session.values["elapsed"].get() == "00:00:00"
+    session.run.start()
+    app.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
+    start = time.monotonic()
+    for kind, n in (("stage", "board"), ("next-board", start), ("slots", 2), ("next-memory", start+3600),
+                    ("uncertain", 1), ("claimed", 1), ("memory", 4), ("caught", 7), ("points", 861)):
+        app.log_line(live_session.event(kind, n))
+    for name in ("NORMAL", "SNOWY", "RAINY"):
+        app.log_line(tr("Биом: ") + name)
+    w.update()
+    assert session.values["history"].get() == "RAINY  ←  SNOWY  ←  NORMAL"
+    assert session.values["slots"].get() == tr("На доске · {n} из 3", n=2)
+    assert session.values["board"].get() == tr("Сейчас")
+    assert not app.feedback.get()
+    app.feedback.set("check feedback")
+    app.log_line(live_session.event("stage", "fishing"))
+    assert app.feedback.get() == "check feedback"
+    app.feedback.set("")
+    assert session.values["memory_pairs"].get() == "4"
+    assert session.values["uncertain"].get() == "1"
+    assert session.values["points"].get() == "861"
+    assert live_session.PREFIX not in app.log.get("1.0", "end")
+    session.run.stop()
+    session.refresh()
+    assert session.values["board"].get() == "—"
+    session.run.clear()
+    session.refresh()
     tabs.select(0)
     w.update()
     assert not fields["memory_match"].get()
@@ -144,6 +175,22 @@ def validate(w):
     tabs.select(1)
     w.update()
     assert app.reports_button.winfo_ismapped()
+    view = tabs.master
+    w.geometry("640x710")
+    w.update()
+    assert app.log.winfo_ismapped() and view.yview()[1] < 1
+    last = next(c for c in widgets(tabs) if isinstance(c, ttk.Checkbutton)
+                and str(c.cget("variable")) == str(fields["merchant_chat_ocr"]))
+    last.focus_force()
+    w.update()
+    assert last.winfo_rooty() + last.winfo_height() <= view.winfo_rooty() + view.winfo_height()
+    assert view.yview()[0] > 0
+    tabs.select(0)
+    w.update()
+    assert view.yview()[0] == 0
+    w.geometry("800x830")
+    tabs.select(1)
+    w.update()
     assert not any(fields[k].get() for k in config.ACTIVITY_LABELS)
     app.reports_button.invoke()
     dialog = app.activity_dialog

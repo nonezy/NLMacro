@@ -16,6 +16,7 @@ import desktop_config
 import discord_notify
 import fishing
 import game
+import live_session
 import memory_match
 from linux_desktop import NotFocused
 from merchant_watch import MerchantWatch
@@ -38,7 +39,14 @@ AURA_RESTART_ENV = "NLMACRO_AURA_RESTARTS"
 MAX_AURA_RESTARTS = 3
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "mmacro-linux"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or STATE_DIR) / "mmacro-linux"
+_DESKTOP_PROGRESS = os.environ.get("NLMACRO_UI_EVENTS") == "1"
 _OUTPUT_LOCK = threading.Lock()
+
+
+def progress(kind, value):
+    if _DESKTOP_PROGRESS and (line := live_session.event(kind, value)):
+        with _OUTPUT_LOCK:
+            print(line, flush=True)
 
 
 def say(message):
@@ -153,8 +161,9 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
         visits.append(memory_match.MemoryMatch(args.vip, record=record))
     if args.quest_board or args.claim_quests:
         visits.append(questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests,
-                                            record=record, skip=args.skip_quest))
+                                            record=record, skip=args.skip_quest, on_slots=lambda n: progress("slots", n)))
     if not (args.fishing or controllers or args.anti_afk or visits):
+        progress("stage", "monitor")
         stop.wait()
         return 0
     if args.wait:
@@ -186,11 +195,10 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
     restarts = aura_restart_count()
     unequip_on_spawn = restarts < MAX_AURA_RESTARTS
     anti_afk = AntiAfk(args.anti_afk_interval) if args.anti_afk else None
-    before_cast = anti_afk.jump_if_due if anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                              sell_on_start=args.sell_on_start, sell_limit=args.sell_limit,
                              track_points=args.record_stats,
-                             unequip_on_spawn=unequip_on_spawn, before_cast=before_cast, record=record)
+                             unequip_on_spawn=unequip_on_spawn, record=record)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
     return run_game_session(args, stop, log, report, notifier, fisher, due, restarts,
@@ -257,6 +265,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                 if log.identity != log_identity:
                     report(tr("Журнал клиента сменился. Запусти макрос заново после входа в игру."))
                     return 1
+                progress("stage", "rejoining")
                 resumed = wait_for_reconnect(
                     stop, log, report, generation, expected_job, target_window, log_identity,
                     verify_server=verify_server,
@@ -274,8 +283,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                     fresh = fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                                            sell_on_start=fisher.sell_pending, sell_limit=fisher.sell_limit,
                                            track_points=fisher.track_points,
-                                           unequip_on_spawn=fisher.unequip_on_spawn,
-                                           before_cast=fisher.before_cast, record=record)
+                                           unequip_on_spawn=fisher.unequip_on_spawn, record=record)
                     fresh.caught, fresh.since_sell = fisher.caught, fisher.since_sell
                     fisher = fresh
                 restarts = 0
@@ -375,10 +383,28 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                      record=session_stats.ignore):
     failed_spot = 0
     waiting_for = None
+    displayed = {}
+
+    def show(key, value):
+        if _DESKTOP_PROGRESS and displayed.get(key) != value:
+            displayed[key] = value
+            progress(key, value)
 
     def controller_interrupted():
         return halt() or not biome.allows_items(log.current, held)
 
+    def before_cast():
+        # A visit or controller can become due while reeling or walking.
+        if halt() or any(task.due() for task in visits):
+            return False
+        if due and time.monotonic() >= min(due.values()) and not controller_interrupted():
+            return False
+        if anti_afk:
+            anti_afk.jump_if_due(halt)
+        return not halt()
+
+    if fisher is not None:
+        fisher.before_cast = before_cast
     if restarts and not fishing.close_aura_storage(halt):
         if halt():
             return None
@@ -389,11 +415,18 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         if game.desktop.foreground() is None:
             raise NotFocused(tr("Игровое окно потеряло фокус"))
         destination = next((task for task in visits if task.due()), None)
+        if _DESKTOP_PROGRESS:
+            for task in visits:
+                show("next-" + task.activity, task.next_visit)
+            for item, ready in due.items():
+                show("next-br" if item == game.BR else "next-sc", ready)
         if (fisher is not None or due or destination) and not game.handle_daily_rewards(halt, report):
             if halt():
                 break
             return tr("Не удалось обработать окно ежедневной награды.")
         if destination and (fisher is None or not fisher.line_out):
+            if _DESKTOP_PROGRESS:
+                show("stage", destination.activity)
             destination.visit(halt, report)
             if fisher is not None:
                 # The visit moves the character. Keep the existing catch and sale counters.
@@ -402,6 +435,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 anti_afk.reset()
             continue
         if fisher is not None and not fisher.at_spot:
+            show("stage", "spawn")
             if not fisher.prepare_spawn(halt):
                 if halt():
                     break
@@ -432,6 +466,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             # Re-read after the previous item or a sale may have changed the biome.
             if controller_interrupted():
                 continue
+            show("stage", "br" if term == game.BR else "sc")
             if fisher is not None and not fishing.dismiss_catch_result(halt):
                 if halt():
                     break
@@ -462,12 +497,15 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 fisher.pause = False
             continue
         if fisher is None:
+            show("stage", "idle")
             if anti_afk:
                 anti_afk.wait(stop)
             else:
                 stop.wait(0.5)
             continue
         fisher.pause = bool(term or destination)
+        if _DESKTOP_PROGRESS:
+            show("stage", "fishing" if fisher.at_spot else "flarg" if fisher.sell_pending else "route")
         progressed = fisher.step(halt, wait=2)
         if fisher.failure:
             return tr("Рыбалка остановлена: {reason}", reason=fisher.failure)
@@ -520,8 +558,14 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
 
             if webhook:
                 notifier = discord_notify.Notifier(webhook, say, events=events, summary_minutes=args.summary_minutes)
-                stats.on_event = notifier.record_activity
                 notifier.emit_status(starting=True)
+
+            def on_event(kind, n, label):
+                progress(kind, n)
+                if notifier:
+                    notifier.record_activity(kind, n, label)
+
+            stats.on_event = on_event
             merchant_names = {name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events}
             count_all = args.record_stats or (notifier and "notify_summary" in events)
             if merchant_names or count_all:

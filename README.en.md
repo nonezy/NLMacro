@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.12/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.13/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.12)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.13)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -156,6 +156,16 @@ When a selected merchant arrives, look for **Merchant arrived** in the NLMacro s
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
 
+## Session
+
+Select **Session** before starting. The panel shows the current action and occupied slots as of the last successful board check. The timer at the top tracks time since start. Below, you can see time in the current biome, the last five known biomes and catches per hour including travel time.
+
+Countdowns show scheduled visits to the Quest Board, Memory Match and controller checks. **Queued** means the timer is up. The macro may need to finish a cast or wait out a protected biome first. A reward badge can bring the board visit forward. A dash means the timer has not started yet or the feature is off.
+
+If the catch result was unreadable, it counts as an **Unconfirmed catch**. Lost and confirmed catches have separate totals. Only confirmed catches advance the sale counter. A full bag still triggers a sale at any point.
+
+This panel works even with local recording off. FP readings require recording. Values stay visible after stopping until you start a new session. Keep the game focused while the macro controls your character.
+
 ## Statistics
 
 For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. Turning off statistics also skips the points check.
@@ -199,6 +209,8 @@ Under **Macro**, enable fishing and check three settings.
 - **Sell fish on startup** is on by default. Turn it off to pass Flarg without opening the shop on the first trip.
 - **Catches before selling** sets the interval after the first cast. The default is 25. Set it to zero to sell only when the bag is full after that.
 - **Fish types per visit** limits each sale to 1–100 types. NLMacro sells the entire stack of each of the first types in the shop. Zero keeps the default of selling all types.
+
+NLMacro checks for an active **Sell All** button before selecting fish. It counts a sale only after the confirmation clears and the shop removes the selected fish's name.
 
 This limit applies to initial and full-bag visits too. Fishing stops if the bag is still full after a confirmed sale. Reconnecting preserves the catch count and any pending sale.
 

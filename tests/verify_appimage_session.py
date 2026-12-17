@@ -22,6 +22,7 @@ def verify():
     import tkinter as tk
 
     import desktop_config
+    import live_session
     import session_stats
     from desktop_ui import Window
     from localization import tr
@@ -70,10 +71,17 @@ def verify():
 
     try:
         child = start("RAINY")
+        wait_for(lambda: window.session.run.stage == "monitor", "No live events from packaged child")
+        assert window.session.run.running and window.session.values["history"].get() == "RAINY"
         biome("STARFALL")
         wait_for(lambda: window.biome.get() == "STARFALL", "The runner stopped reading new events")
+        assert window.session.values["history"].get() == "STARFALL  ←  RAINY"
+        assert live_session.PREFIX not in window.log.get("1.0", "end")
         window.stop_button.invoke()
         stopped(child)
+        assert not window.session.run.running
+        path = Path(os.environ["XDG_STATE_HOME"]) / "mmacro-linux/mmacro.log"
+        assert live_session.PREFIX not in path.read_text()
         assert child.returncode == 0
         assert session_stats.summary().biomes == {"RAINY": 1, "STARFALL": 1}
         window.show_stats()
@@ -95,6 +103,8 @@ def verify():
         stopped(child)
 
         child = start("WINDY")
+        wait_for(lambda: window.session.run.stage == "monitor", "Local recording off disabled the dashboard")
+        assert window.session.values["history"].get() == "WINDY"
         window.close()
         wait_for(lambda: destroyed, "Closing the window left an active session")
         assert child.poll() == 0 and not control.exists()

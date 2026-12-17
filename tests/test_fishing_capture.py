@@ -90,7 +90,7 @@ class SalePreferencesTests(TestCase):
     def test_sale_limit_counts_groups_not_individual_fish(self):
         with (patch.object(fishing, "result_state", return_value=None),
               patch.object(fishing, "open_sell_dialogue", return_value=True),
-              patch.object(points, "click", return_value=True),
+              patch.object(fishing, "enter_sell_tab", return_value=True),
               patch.object(game, "handle_daily_rewards", return_value=True),
               patch.object(fishing, "to_sell", return_value=True) as stock,
               patch.object(fishing, "sell_all", return_value=True) as sale):

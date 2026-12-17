@@ -326,6 +326,8 @@ class Board:
 
 
 class MemoryMatch:
+    activity = "memory"
+
     def __init__(self, vip, *, record=None):
         self.vip = vip
         self.record = record

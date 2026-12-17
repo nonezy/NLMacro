@@ -113,6 +113,8 @@ def summary_payload(seconds, counts, final):
              f"Biomes · {c['biome']}   Merchants · {c['merchant']}"]
     if c['caught'] or c['failed'] or c['sold']:
         lines.append(f"Caught · {c['caught']}   Lost · {c['failed']}   Groups sold · {c['sold']}")
+    if c['uncertain']:
+        lines.append(f"Unconfirmed catches · {c['uncertain']}")
     if c['points'] or c['unpriced']:
         points = f"{c['points']:,}" if c["points"] else "—"
         lines.append(f"Confirmed FP · {points}   Sales without a reading · {c['unpriced']}")

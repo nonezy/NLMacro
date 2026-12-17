@@ -18,7 +18,7 @@ READ_ERRORS = (OSError, sqlite3.Error, TypeError, ValueError, OverflowError)
 PERIODS = {"last": "Последний сеанс", "hour": "Последний час", "today": "Сегодня",
            "week": "За 7 дней", "month": "За 30 дней", "all": "За всё время"}
 COUNTERS = {"caught", "failed", "sold", "board", "accepted", "claimed", "memory", "br", "sc", "rejoin",
-            "points", "unpriced"}
+            "points", "unpriced", "uncertain"}
 LIMITS = {"points": (1, 999_999_999_999), "memory": (0, 10)}
 LABELS = {"biome": KNOWN_BIOMES, "merchant": MERCHANT_NOTICES}
 PULSE = 30
@@ -132,6 +132,7 @@ class Summary:
         return (
             (tr("Сеансы"), str(self.runs)),
             (tr("Срывы"), str(n["failed"])),
+            (tr("Уловы без подтверждения"), str(n["uncertain"])),
             (tr("Продано групп"), str(n["sold"])),
             (tr("Выручка у Flarg, FP"), str(n["points"]) if n["points"] else "—"),
             (tr("Продаж без данных FP"), str(n["unpriced"])),

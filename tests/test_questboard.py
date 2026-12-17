@@ -221,6 +221,63 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(dismiss.call_count, 4)
             tap.assert_called_once_with("e", hold=.17)
 
+    def test_deadline_crossed_while_landing_a_fish_prevents_another_cast(self):
+        for task in (qb.QuestBoard(True, {"fishing"}, False), app.memory_match.MemoryMatch(True)):
+            with self.subTest(activity=task.activity):
+                task.next_visit = 10
+                stop, anti_afk, record = Event(), Mock(), Mock()
+                fisher = fishing.Fisher(say=self.say, record=record, sell_on_start=False)
+                fisher.at_spot = fisher.line_out = True
+                fisher.caught, fisher.since_sell = 10, 4
+
+                def land(halt, wait):
+                    self.assertFalse(fisher.pause)
+                    clock.return_value = 11
+                    return fisher.finish_catch(halt, "caught", 2)
+
+                with (patch.object(app.time, "monotonic", return_value=9) as clock,
+                      patch.object(game, "handle_daily_rewards", return_value=True),
+                      patch.object(fisher, "step", side_effect=land),
+                      patch.object(fishing, "cast") as cast,
+                      patch.object(task, "visit", side_effect=lambda *_: stop.set()) as visit):
+                    app.run_game_actions(stop, SimpleNamespace(current="NORMAL"), self.say, None, fisher, {}, 0,
+                                         stop.is_set, anti_afk=anti_afk, visits=[task])
+                cast.assert_not_called()
+                anti_afk.jump_if_due.assert_not_called()
+                visit.assert_called_once()
+                self.assertFalse(fisher.at_spot or fisher.line_out or fisher.sell_pending)
+                self.assertEqual((fisher.caught, fisher.since_sell), (11, 5))
+                record.assert_called_once_with("caught")
+
+    def test_recast_respects_controller_holds_and_stop_during_jump(self):
+        for biome, stopping, expected in (("NORMAL", False, False), ("WINDY", False, True),
+                                           ("WINDY", True, False)):
+            with self.subTest(biome=biome, stopping=stopping):
+                stop, anti_afk = Event(), Mock()
+                due = {game.SC: 10}
+                fisher = fishing.Fisher(say=self.say, sell_on_start=False)
+                fisher.at_spot = fisher.line_out = True
+                if stopping:
+                    anti_afk.jump_if_due.side_effect = lambda _: stop.set()
+
+                def land(halt, wait):
+                    clock.return_value = 11
+                    result = fisher.finish_catch(halt, "caught", 2)
+                    stop.set()
+                    return result
+
+                with (patch.object(app.time, "monotonic", return_value=9) as clock,
+                      patch.object(game, "handle_daily_rewards", return_value=True),
+                      patch.object(fishing, "icon_level", return_value=0),
+                      patch.object(fisher, "step", side_effect=land),
+                      patch.object(fishing, "cast", return_value=True) as cast):
+                    app.run_game_actions(stop, SimpleNamespace(current=biome), self.say, None, fisher, due, 0,
+                                         stop.is_set, anti_afk=anti_afk, held=("WINDY",))
+                self.assertEqual(anti_afk.jump_if_due.called, biome == "WINDY")
+                self.assertEqual(cast.called, expected)
+                self.assertEqual(fisher.line_out, expected)
+                self.assertEqual((fisher.caught, fisher.since_sell), (1, 1))
+
     def test_visit_waits_for_fish_and_keeps_counters(self):
         stop = Event()
         record = Mock()
