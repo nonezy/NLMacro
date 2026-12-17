@@ -3,8 +3,9 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
 - MMacro 1.2.4 by ManasAarohi1 and contributors is the upstream source for
   game automation, screen recognition, and calibration data:
   https://github.com/ManasAarohi1/MMacro/tree/df6393c6a8e591130d927d3c64eca3a8b3d7fd6c
-- Quest Board routes, panel layout, quest types and acceptance checks are
-  adapted from questboard.py and app.py in Manas's MMacro Linux test build
+- Quest Board and Memory Match routes, layouts, quest types, acceptance
+  checks and card recognition are adapted from questboard.py, app.py,
+  craftpath.py and memmatch.py in Manas's MMacro Linux test build
   (MMacro_linux_test.zip, GPL-3.0, SHA-256
   913d006f92a1cde256e288581bca1e353f75858f21aa856208afc01a8be22d08).
 - Parham's Linux Biome Macro is a reference for Linux log discovery, biome

@@ -231,7 +231,7 @@ class BoardTests(unittest.TestCase):
             fisher, "step", side_effect=finish
         ):
             app.run_game_actions(stop, SimpleNamespace(current="NORMAL"), self.say, None, fisher, {}, 0,
-                                 stop.is_set, board=board)
+                                 stop.is_set, visits=[board])
         self.assertFalse(fisher.at_spot or fisher.spawn_ready or fisher.sell_pending)
         self.assertEqual((fisher.caught, fisher.since_sell), (11, 5))
         board.visit.assert_called_once()

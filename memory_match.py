@@ -1,0 +1,383 @@
+"""Memory Match in Sol's RNG. Routes and card recognition adapted from MMacro by Manas."""
+from dataclasses import dataclass
+import re
+import time
+
+import cv2
+import numpy as np
+
+import fishing
+import game
+import ocr
+from localization import tr
+
+CARDS = 20
+CHANCES = 10
+COOLDOWN = 12 * 60 * 60 + 60
+RETRY = 15 * 60
+
+
+def route(vip):
+    east = 12.0 if vip else 12.64
+    return [(0., "down", "w"), (.8 if vip else 1.4, "down", "a"),
+            (9., "up", "a"), (9., "up", "w"), (9.2, "down", "s"), (9.35, "up", "s"),
+            (9.45, "down", "d"), (east, "up", "d"), (east + .1, "down", "w"), (east + .9, "up", "w")]
+
+
+def middle(box):
+    return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+
+
+def layout(window):
+    """Coordinates follow the two aspect-constrained panels in the game client."""
+    cx, cy = window.x + window.width / 2, window.y + window.height / 2
+    height = min(.5 * window.height, .5 * window.width / 1.4)
+    width = 1.4 * height
+    x, y = cx - width / 2, cy - height / 2
+    dx, dy = .75 * .199 * width, .9 * .25 * height
+    cards = []
+    for col in range(5):
+        for row in range(4):
+            left = round(x + .245 * width + (col + .12) * dx)
+            top = round(y + .09 * height + (row + .12) * dy)
+            cards.append((left, top, left + round(.76 * dx), top + round(.76 * dy)))
+    close = (round(cx - .15 * width), round(y + 1.02 * height), round(cx + .15 * width), round(y + 1.09 * height))
+    half = min(.15 * window.height, .05 * window.width)
+    dialog = tuple(round(v) for v in (cx - 3 * half, cy - half, cx + 3 * half, cy + half))
+    return cards, close, dialog
+
+
+def wait_left(text):
+    """Read '05h 12m Left' without folding digits into letters."""
+    seconds = 0
+    for value, unit in re.findall(r"([0-9oil|]+)\s*([hms])", text.lower()):
+        if len(value) > 2:
+            return None
+        n = int(value.translate(str.maketrans("oil|", "0111")))
+        if n > (12 if unit == "h" else 59):
+            return None
+        seconds += n * {"h": 3600, "m": 60, "s": 1}[unit]
+    return seconds if 0 < seconds <= 43200 else None
+
+
+def colored(rgb, channel):
+    c = rgb.astype(np.int16)
+    return ((c[..., channel] > 150) & (c[..., channel] - c[..., (channel + 1) % 3] > 60)
+            & (c[..., channel] - c[..., (channel + 2) % 3] > 60)).mean()
+
+
+def prompt():
+    words = ocr.read_lines(game.grab(game.client_box((.25, .31, .78, .74))))
+    return any(game.fuzzy_same(word, "Memory Match", .9) for word in words)
+
+
+def dialog_state(rgb):
+    """Ready (0), remaining seconds, or None. A green bar alone never starts a round."""
+    h, w = rgb.shape[:2]
+    title = rgb[round(.18 * h):round(.43 * h), round(.035 * w):round(.965 * w)]
+    if not game.fuzzy_same(ocr.read_word(title), "Start Memory Match", .9):
+        return None
+    bar = rgb[round(.8 * h):round(.95 * h), round(.02 * w):round(.98 * w)]
+    text = " ".join(ocr.read_lines(bar))
+    if colored(bar, 1) > .005 and game.fuzzy_same(text, "Start Memory Match", .9):
+        return 0
+    if game.fuzzy_has(text, "Available after", .85) or game.fold(text).endswith(game.fold("Left")):
+        if colored(bar, 1) > .005 and game.fold(text).endswith(game.fold("Ready")):
+            return 0
+        return wait_left(text) or RETRY
+    return None
+
+
+def small(raw):
+    image = cv2.resize(raw, (64, 64), interpolation=cv2.INTER_AREA)
+    return cv2.GaussianBlur(image, (5, 5), 0)
+
+
+def moved(a, b):
+    return (cv2.absdiff(a, b).max(axis=2) > 40).mean()
+
+
+def distance(a, b):
+    """Permit one pixel of variation when two cards land on fractional positions."""
+    h, w = a.shape[:2]
+    return min(moved(a[max(0, y):h + min(0, y), max(0, x):w + min(0, x)],
+                     b[max(0, -y):h + min(0, -y), max(0, -x):w + min(0, -x)])
+               for y in (-1, 0, 1) for x in (-1, 0, 1))
+
+
+def matched(look):
+    corners = np.concatenate([look[:6, :6], look[:6, -6:]])
+    r, g, b = corners.mean(axis=(0, 1))
+    return g - max(r, b) > 50
+
+
+def blank(look):
+    # A flash or an unloaded item with only the amount visible cannot form a pair.
+    pic = look[6:50].astype(np.int16)
+    bg = np.median(pic.reshape(-1, 3), axis=0)
+    return (look.min(axis=2) > 230).mean() > .5 or (np.abs(pic - bg).max(axis=2) > 40).mean() < .01
+
+
+def quantity(raw):
+    label = raw[round(.75 * len(raw)):]
+    label = cv2.resize(label, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    text = ocr.read_word(cv2.copyMakeBorder(label, 6, 6, 6, 6, cv2.BORDER_CONSTANT))
+    number = re.fullmatch(r"[x×]?([0-9]+)", text.strip().lower().replace(",", "").replace(" ", ""))
+    return int(number[1]) if number else None
+
+
+@dataclass(eq=False)
+class Face:
+    look: np.ndarray
+    tint: np.ndarray
+    amount: int | None
+
+    @classmethod
+    def read(cls, raw):
+        look = small(raw)
+        if blank(look) or matched(look):
+            return None
+        center = cv2.resize(raw, (50, 50), interpolation=cv2.INTER_AREA)[21:31, 19:31].reshape(-1, 3)
+        # A coin has a hard edge through the middle. One shifted pixel changes
+        # the median considerably. Flat potion interiors need the median instead.
+        tint = np.median(center, axis=0)
+        if (np.abs(center - tint).max(axis=1) > 30).mean() > .1:
+            bright = center.sum(axis=1)
+            tint = center[bright >= np.percentile(bright, 75)].mean(axis=0)
+        return cls(look, tint, quantity(raw))
+
+    def same(self, other):
+        # Potions can have the same silhouette and differ only by tint.
+        if np.max(np.abs(self.tint - other.tint)) > 10:
+            return False
+        if self.amount and other.amount:
+            if self.amount != other.amount:
+                return False
+        elif distance(self.look[50:], other.look[50:]) >= .015:
+            return False
+        return distance(self.look[6:50], other.look[6:50]) < .055
+
+
+class Memory:
+    """Prefer known pairs. After a mismatch never try that combination again."""
+
+    def __init__(self):
+        self.faces = {}
+        self.done = set()
+        self.misses = set()
+
+    def twin(self, first):
+        return next((i for i in self.faces if i != first and i not in self.done
+                     and frozenset((i, first)) not in self.misses
+                     and self.faces[first].same(self.faces[i])), None)
+
+    def choose(self, first=None):
+        if first is not None and first in self.faces:
+            twin = self.twin(first)
+            if twin is not None:
+                return twin
+        if first is None:
+            pairs = (i for i in self.faces if i not in self.done and self.twin(i) is not None)
+            known = max(pairs, key=lambda i: self.faces[i].amount or 0, default=None)
+            if known is not None:
+                return known
+        return next((i for i in range(CARDS) if i != first and i not in self.faces and i not in self.done), None)
+
+    def record(self, a, b, success):
+        if success:
+            self.done.update((a, b))
+        else:
+            self.misses.add(frozenset((a, b)))
+
+
+class Board:
+    def __init__(self, window, halt, say):
+        self.window, self.halt, self.say = window, halt, say
+        self.cards, self.close, self.dialog = layout(window)
+        self.back = None
+        self.memory = Memory()
+
+    def click(self, at, check):
+        if self.halt() or game.desktop.foreground() != self.window:
+            return False
+        game.move_to(*at, settle=.24, device_motion=True)
+        return (not self.halt() and check() and not self.halt() and game.desktop.foreground() == self.window
+                and game.desktop.click_at(*at))
+
+    def state(self):
+        return dialog_state(game.grab(self.dialog))
+
+    def grid(self):
+        # All 20 cards must refer to the same frame, including on slow Wayland desktops.
+        x, y = self.cards[0][:2]
+        frame = game.grab((x, y, *self.cards[-1][2:]))
+        return [small(frame[t - y:b - y, l - x:r - x]) for l, t, r, b in self.cards]
+
+    def title_visible(self):
+        cx, cy = self.window.x + self.window.width / 2, self.window.y + self.window.height / 2
+        height = min(.5 * self.window.height, .5 * self.window.width / 1.4)
+        box = (round(cx - .30 * height), round(cy - .49 * height),
+               round(cx + .30 * height), round(cy - .43 * height))
+        return game.fuzzy_same(ocr.read_word(game.grab(box)), "Memory Match", .9)
+
+    def down(self, look):
+        delta = moved(look, self.back)
+        return delta < .03 or (delta < .15 and distance(look, self.back) < .03)
+
+    def ready(self):
+        deadline = time.monotonic() + 14
+        since = None
+        while not self.halt() and time.monotonic() < deadline and fishing.nap(.35, self.halt):
+            looks = self.grid()
+            back = np.median(np.stack(looks), axis=0).astype(np.uint8)
+            stable = self.back is not None and moved(back, self.back) < .01
+            self.back = back
+            if stable and not blank(back) and not matched(back) and all(self.down(x) for x in looks):
+                since = since or time.monotonic()
+                if time.monotonic() - since >= .8 and self.title_visible():
+                    return True
+            else:
+                since = None
+        return False
+
+    def flip(self, i):
+        box = self.cards[i]
+        for _ in range(2):
+            def still_down():
+                return self.down(small(game.grab(box)))
+
+            if not self.click(middle(box), lambda: self.title_visible() and still_down()):
+                return False
+            # Sol's RNG draws its own glowing pointer over the reward and amount.
+            if self.halt():
+                return False
+            game.move_to(self.dialog[0], self.dialog[1], settle=.05, device_motion=True)
+            if fishing._until(lambda: not still_down(), 2.5, self.halt):
+                break
+        else:
+            return False
+        # The white flash lasts about 0.7 seconds. A second card may turn back quickly.
+        if not fishing.nap(.47, self.halt):
+            return False
+        end = time.monotonic() + 3
+        last = None
+        while not self.halt() and time.monotonic() < end:
+            raw = game.grab(box)
+            now = small(raw)
+            if self.down(now) or matched(now):
+                return True
+            if last is not None and moved(last, now) < .01 and not blank(now):
+                face = Face.read(raw)
+                if face:
+                    self.memory.faces[i] = face
+                    return True
+            last = now
+            if not fishing.nap(.09, self.halt):
+                break
+        return False
+
+    def verdict(self, a, b):
+        end = time.monotonic() + 6
+        while not self.halt() and time.monotonic() < end:
+            left, right = (small(game.grab(self.cards[i])) for i in (a, b))
+            if matched(left) and matched(right):
+                return True
+            if self.down(left) and self.down(right):
+                return False
+            if not fishing.nap(.15, self.halt):
+                break
+        return None
+
+    def finished(self):
+        bar = game.grab(self.close)
+        return (colored(bar, 0) > .02 and
+                (game.fuzzy_same(ocr.read_word(bar), "Close", .9)
+                 or any(game.fuzzy_same(word, "Close", .9) for word in ocr.read_lines(bar))))
+
+    def play(self):
+        if not self.ready():
+            return False
+        for turn in range(1, CHANCES + 1):
+            if self.halt() or self.finished():
+                break
+            a = self.memory.choose()
+            if a is None or not self.flip(a):
+                break
+            b = self.memory.choose(a)
+            if b is None or not self.flip(b):
+                break
+            success = self.verdict(a, b)
+            if success is None:
+                break
+            self.memory.record(a, b, success)
+            self.say(tr("Memory Match · ход {turn} из 10, найдено пар — {pairs}.",
+                        turn=turn, pairs=len(self.memory.done) // 2))
+        if not fishing._until(self.finished, 10, self.halt):
+            return False
+        if not self.click(middle(self.close), self.finished) or not fishing.nap(.8, self.halt) or self.finished():
+            return False
+        return True
+
+
+class MemoryMatch:
+    def __init__(self, vip):
+        self.vip = vip
+        self.next_visit = 0.
+
+    def due(self):
+        return time.monotonic() >= self.next_visit
+
+    def open(self, board, halt, say):
+        if board.state() is not None:
+            return True
+        if board.title_visible():
+            raise RuntimeError(tr("На экране уже есть партия Memory Match. Заверши её перед запуском."))
+        if not fishing.dismiss_catch_result(halt) or not fishing.close_aura_storage(halt):
+            return False
+        for attempt in (1, 2):
+            if halt():
+                return False
+            say(tr("Иду к Memory Match. Попытка {attempt} из 2.", attempt=attempt))
+            if not (fishing.respawn(halt) and game.handle_daily_rewards(halt, say)
+                    and game.align_camera(halt) and fishing.nap(.5, halt)
+                    and fishing.walk(route(self.vip), halt) and fishing.nap(.6, halt)
+                    and fishing.dismiss_catch_result(halt) and fishing._until(prompt, 3, halt)):
+                continue
+            if halt() or game.desktop.foreground() != board.window:
+                return False
+            game.tap("e", hold=.17)
+            if fishing._until(lambda: board.state() is not None, 5, halt):
+                return True
+            if not halt():
+                raise RuntimeError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
+        return False
+
+    def visit(self, halt, say):
+        board = Board(game.desktop.require_foreground(), halt, say)
+        self.next_visit = time.monotonic() + RETRY
+        if not self.open(board, halt, say):
+            if not halt():
+                say(tr("Не удалось дойти до Memory Match. Повторю через 15 минут."))
+            return
+        if not fishing.nap(1.6, halt):
+            return
+        state = board.state()
+        x, y, right, bottom = board.dialog
+        if state is None:
+            raise RuntimeError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
+        if state > 0:
+            at = round(right - .08 * (bottom - y)), round(y + .06 * (bottom - y))
+            if not (board.click(at, lambda: bool(board.state())) and fishing.nap(.8, halt) and board.state() is None):
+                if not halt():
+                    raise RuntimeError(tr("Не удалось закрыть окно Memory Match."))
+                return
+            self.next_visit = time.monotonic() + min(COOLDOWN, state + 60)
+            say(tr("Memory Match пока недоступна. Проверю через {minutes} мин.", minutes=state // 60 + 1))
+            return
+        at = (x + right) // 2, round(y + .875 * (bottom - y))
+        if not board.click(at, lambda: board.state() == 0) or not board.play():
+            if not halt():
+                raise RuntimeError(tr("Не удалось подтвердить конец Memory Match. Проверь поле и заверши партию вручную."))
+            return
+        self.next_visit = time.monotonic() + COOLDOWN
+        say(tr("Memory Match завершена. Найдено пар — {pairs} из 10.", pairs=len(board.memory.done) // 2))

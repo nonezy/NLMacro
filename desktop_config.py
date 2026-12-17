@@ -34,6 +34,7 @@ DEFAULTS = {
     "desktop_mode": "auto",
     "language": "ru",
     "fishing": True,
+    "memory_match": False,
     "quest_board": False,
     "quest_claim": False,
     **{f"quest_{kind}": kind in DEFAULT_QUESTS for kind in QUEST_KINDS},

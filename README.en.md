@@ -2,17 +2,17 @@
 
 [Инструкция на русском](README.md)
 
-NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c) to Linux. It automates fishing, sales and Quest Board visits in Sol’s RNG, uses Biome Randomizer and Strange Controller, and can send Discord alerts for biomes, merchants, and successful controller uses.
+NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c) to Linux. It automates fishing, sales, Memory Match and Quest Board visits in Sol’s RNG, uses Biome Randomizer and Strange Controller, and can send Discord alerts for biomes, merchants, and successful controller uses.
 
 ## AppImage for Linux x86-64
 
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.3/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.4/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.3)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.4)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -107,11 +107,11 @@ Each controller attempt clicks **Use** once and waits for a biome change. If the
 - **Open Sober** opens the Roblox private server link saved under **Notifications → Private server**.
 - **Nightcap via proxy** and **Sober via proxy** use the entered **SOCKS5 port**. Run a local SOCKS5 proxy on the same computer, with UDP support and no authentication. Close any running copy of the game client before using a proxy launch button.
 
-Enter Sol’s RNG, click **Start**, then switch back to the game window. Turn off fishing, both controllers, both Quest Board actions and Anti-AFK to monitor events without gameplay input.
+Enter Sol’s RNG, click **Start**, then switch back to the game window. Turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK to monitor events without gameplay input.
 
 ### Reconnecting
 
-On a disconnect or automatic teleport, NLMacro pauses input and waits up to two minutes for Roblox to rejoin. Keep the original window in the foreground. NLMacro checks the same client log for an accepted connection and a fresh in-game presence update. Fishing, quests and controllers also require one of these checks.
+On a disconnect or automatic teleport, NLMacro pauses input and waits up to two minutes for Roblox to rejoin. Keep the original window in the foreground. NLMacro checks the same client log for an accepted connection and a fresh in-game presence update. Fishing, quests, Memory Match and controllers also require one of these checks.
 
 - With a valid **Private server** link configured in the app, the original JobId confirms a return to the same instance.
 - Otherwise, NLMacro expands the player list if needed and checks for a single visible player repeatedly over three seconds. If it sees another player, it skips that instance. **A solo roster cannot prove that the private server is the original one.**
@@ -144,7 +144,7 @@ flatpak run \
 
 Repeat the command each time you want diagnostics in a manual launch. On KDE Plasma and labwc, use the NLMacro launch buttons for fishing and gameplay input. They also configure XWayland.
 
-When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions and Anti-AFK before clicking **Start**.
+When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK before clicking **Start**.
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
 
@@ -159,9 +159,15 @@ Check **VIP route** on the **Macro** tab. Keep the game in English and in the fo
 
 A board visit waits for the current cast to end. Fishing resumes with the previous catch count. Acceptance requires a green **Accept** button followed by **Claim Rewards** on the same quest. NLMacro skips unknown offers, never clicks **Dismiss**, spends no items on quests and never switches servers to complete them.
 
+## Memory Match
+
+On the **Macro** tab, enable **Memory Match every 12 hours** and check the VIP route setting. It defaults to off. Keep the game in English. At startup NLMacro walks to the stand. If the game is on cooldown, it reads the remaining time, closes the window and checks again a minute after the timer expires.
+
+When available, the macro presses **Start Memory Match**. Each pair attempt uses one of ten in-game chances. NLMacro remembers revealed cards, compares their artwork, tint and quantity, and logs confirmed matches. Keep the game in the foreground. If you stop the macro, finish the round by hand before restarting. Leaving the game forfeits the remaining chances.
+
 ## Terminal commands
 
-On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Controller** and **Anti-AFK** each have their own switch. Turn all four and both actions on the **Quests** tab off to monitor biomes and receive configured alerts without game input.
+On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Controller**, **Memory Match** and **Anti-AFK** each have their own switch. Turn them and both actions on the **Quests** tab off to monitor biomes and receive configured alerts without game input.
 
 **Anti-AFK** is off by default. Set the jump interval in whole seconds (minimum 1, default 60). While fishing, jumps wait for a safe moment at spawn or before the next cast. Missed intervals do not queue up.
 
@@ -170,6 +176,7 @@ On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Con
 | `./mmacro --version` | Print the installed version |
 | `./mmacro check` | Check window capture, input setup, and OCR |
 | `./mmacro run` | Start the macro |
+| `./mmacro run --no-fishing --no-items --memory-match` | Visit Memory Match and play if available |
 | `./mmacro run --no-fishing --no-items --quest-board fishing meditation --claim-quests` | Accept fishing and meditation quests and collect completed rewards |
 | `./mmacro run --no-fishing --no-items` | Monitor without game input |
 | `./mmacro run --no-biome-randomizer` | Disable Biome Randomizer |

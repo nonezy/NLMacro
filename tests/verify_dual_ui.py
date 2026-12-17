@@ -43,6 +43,11 @@ def validate(w):
     w.update()
     w.update_idletasks()
     fields = app.fields
+    tabs.select(0)
+    w.update()
+    assert not fields["memory_match"].get()
+    fields["memory_match"].set(True)
+    assert app.save() and config.load()["memory_match"]
     tabs.select(2)
     w.update()
     assert not fields["quest_board"].get() and not fields["quest_claim"].get()

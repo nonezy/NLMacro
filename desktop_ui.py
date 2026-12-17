@@ -122,17 +122,18 @@ class Window:
             row=4, column=1, sticky="w", padx=8)
         ttk.Label(play, text=tr("0 — продавать при полной сумке"), style="CardMuted.TLabel").grid(
             row=4, column=2, columnspan=2, sticky="w")
+        self.check(play, tr("Memory Match каждые 12 ч"), "memory_match", 5, 0, span=4)
         ttk.Label(play, text=tr("Рабочее окружение"), style="Card.TLabel").grid(
-            row=5, column=0, sticky="w", pady=(5, 0))
+            row=6, column=0, sticky="w", pady=(5, 0))
         self.desktop_mode = ttk.Combobox(play, values=tuple(map(tr, DESKTOP_MODES.values())), state="readonly", width=16)
         self.desktop_mode.current(DESKTOP_MODE_IDS.index(self.config["desktop_mode"]))
-        self.desktop_mode.grid(row=5, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.desktop_mode.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
         ttk.Label(play, text=tr("Язык / Language"), style="Card.TLabel").grid(
-            row=6, column=0, sticky="w", pady=(5, 0))
+            row=7, column=0, sticky="w", pady=(5, 0))
         self.language_choice = ttk.Combobox(play, values=tuple(desktop_config.LANGUAGES.values()),
                                             state="readonly", width=16)
         self.language_choice.current(LANGUAGE_IDS.index(self.config["language"]))
-        self.language_choice.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.language_choice.grid(row=7, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
 
         board = self.section(quests, tr("Доска квестов"))
@@ -430,7 +431,8 @@ class Window:
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
         if any(self.fields[key].get() for key in (
-                "fishing", "biome_randomizer", "strange_controller", "anti_afk", "quest_board", "quest_claim")):
+                "fishing", "biome_randomizer", "strange_controller", "anti_afk", "quest_board", "quest_claim",
+                "memory_match")):
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))

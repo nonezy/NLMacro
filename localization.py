@@ -17,6 +17,22 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "играть в Memory Match каждые 12 часов": "play Memory Match every 12 hours",
+    "Memory Match каждые 12 ч": "Memory Match every 12 hours",
+    "На экране уже есть партия Memory Match. Заверши её перед запуском.":
+        "A Memory Match round is already open. Finish the round before starting.",
+    "Memory Match · ход {turn} из 10, найдено пар — {pairs}.":
+        "Memory Match · turn {turn} of 10, pairs matched — {pairs}.",
+    "Иду к Memory Match. Попытка {attempt} из 2.": "Walking to Memory Match. Attempt {attempt} of 2.",
+    "Не удалось распознать окно Memory Match. Проверь игру.": "Could not recognize Memory Match. Check the game.",
+    "Не удалось дойти до Memory Match. Повторю через 15 минут.":
+        "Could not reach Memory Match. Retrying in 15 minutes.",
+    "Не удалось закрыть окно Memory Match.": "Could not close the Memory Match window.",
+    "Memory Match пока недоступна. Проверю через {minutes} мин.":
+        "Memory Match is on cooldown. Checking again in {minutes} min.",
+    "Не удалось подтвердить конец Memory Match. Проверь поле и заверши партию вручную.":
+        "Could not verify the end of Memory Match. Check the board and finish the game manually.",
+    "Memory Match завершена. Найдено пар — {pairs} из 10.": "Memory Match finished. Matched {pairs} of 10 pairs.",
     "Квесты": "Quests",
     "Доска квестов": "Quest Board",
     "Автоматически принимать задания": "Automatically accept quests",
