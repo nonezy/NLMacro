@@ -184,6 +184,7 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
     before_cast = anti_afk.jump_if_due if anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                              sell_on_start=args.sell_on_start, sell_limit=args.sell_limit,
+                             track_points=args.record_stats,
                              unequip_on_spawn=unequip_on_spawn, before_cast=before_cast, record=record)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
@@ -267,6 +268,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                 if fisher is not None:
                     fresh = fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                                            sell_on_start=fisher.sell_pending, sell_limit=fisher.sell_limit,
+                                           track_points=fisher.track_points,
                                            unequip_on_spawn=fisher.unequip_on_spawn,
                                            before_cast=fisher.before_cast, record=record)
                     fresh.caught, fresh.since_sell = fisher.caught, fisher.since_sell

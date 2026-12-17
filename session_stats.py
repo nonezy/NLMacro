@@ -17,7 +17,9 @@ FILENAME = "stats-beta.sqlite3"
 READ_ERRORS = (OSError, sqlite3.Error, TypeError, ValueError, OverflowError)
 PERIODS = {"last": "Последний сеанс", "hour": "Последний час", "today": "Сегодня",
            "week": "За 7 дней", "month": "За 30 дней", "all": "За всё время"}
-COUNTERS = {"caught", "failed", "sold", "board", "accepted", "claimed", "memory", "br", "sc", "rejoin"}
+COUNTERS = {"caught", "failed", "sold", "board", "accepted", "claimed", "memory", "br", "sc", "rejoin",
+            "points", "unpriced"}
+LIMITS = {"points": (1, 999_999_999_999), "memory": (0, 10)}
 LABELS = {"biome": KNOWN_BIOMES, "merchant": MERCHANT_NOTICES}
 PULSE = 30
 
@@ -69,7 +71,8 @@ class Recorder:
     def record(self, kind, n=1, label=""):
         if kind not in COUNTERS and kind not in LABELS:
             return
-        if type(n) is not int or not (0 <= n <= 10 if kind == "memory" else 1 <= n <= 100):
+        low, high = LIMITS.get(kind, (1, 100))
+        if type(n) is not int or not low <= n <= high:
             return
         if kind in LABELS:
             if label not in LABELS[kind]:
@@ -127,6 +130,8 @@ class Summary:
             (tr("Сеансы"), str(self.runs)),
             (tr("Срывы"), str(n["failed"])),
             (tr("Продано групп"), str(n["sold"])),
+            (tr("Выручка у Flarg, FP"), str(n["points"]) if n["points"] else "—"),
+            (tr("Продаж без данных FP"), str(n["unpriced"])),
             (tr("Проверки доски"), str(n["board"])),
             (tr("Принято заданий"), str(n["accepted"])),
             (tr("Собрано наград"), str(n["claimed"])),

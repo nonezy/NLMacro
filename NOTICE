@@ -6,7 +6,8 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
 - Quest Board and Memory Match routes, layouts, quest types, acceptance
   checks and card recognition are adapted from questboard.py, app.py,
   craftpath.py and memmatch.py. The shared fishing HUD capture and
-  per-visit sale limit draw on fishing.py. Configurable controller holds
+  per-visit sale limit and verified fish point readings draw on fishing.py
+  and stats.py. Configurable controller holds
   follow app.py. The read-only log check draws on port/check_linux.py.
   Profiles and presets draw on webui/actions_profiles.py. Local session
   counters and reporting periods follow stats.py in the same

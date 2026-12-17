@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 import game
+import fish_points
 import fishing_hud
 import labels
 import ocr
@@ -1084,12 +1085,26 @@ def sell_all(halt, say=print):
     return answer(halt, say)
 
 
-def sell(halt, times=1, say=print, every=True):
+def sell(halt, times=1, say=print, every=True, *, income=None):
     """Return the number of transactions and whether the sale completed."""
     if result_state() and not dismiss_catch_result(halt):
         return 0, False
     if not open_sell_dialogue(halt, say):
         return 0, False
+    before = fish_points.steady(halt, nap) if income else None
+    done, complete = sell_groups(halt, times, say, every)
+    if income and done and not halt():
+        after = fish_points.steady(halt, nap, above=before) if before is not None else None
+        if after is not None and after > before:
+            income("points", after - before)
+            say(tr("Выручка у Flarg — {gain} FP.", gain=after - before))
+        elif not halt():
+            income("unpriced")
+            say(tr("Не удалось подтвердить выручку у Flarg."))
+    return done, complete
+
+
+def sell_groups(halt, times, say, every):
     if halt() or not points.click('fishingShopSellTab', 0.1):
         return 0, False
     done = 0
@@ -1369,9 +1384,10 @@ def unequip_first_aura(halt, say):
 
 class Fisher:
     def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None,
-                 sell_on_start=True, sell_limit=0, record=None):
+                 sell_on_start=True, sell_limit=0, record=None, track_points=False):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
         self.record = record
+        self.track_points = track_points
         self.sell_every = max(0, int(sell_every or 0))
         if type(sell_limit) is not int or not 0 <= sell_limit <= SELL_MAX:
             raise ValueError(tr('Укажи от 0 до 100 видов рыбы за продажу.'))
@@ -1501,7 +1517,8 @@ class Fisher:
 
         sale_complete = False
         if selling:
-            sold, sale_complete = sell(halt, times=self.sell_limit, every=self.sell_limit == 0, say=self.say)
+            sold, sale_complete = sell(halt, times=self.sell_limit, every=self.sell_limit == 0, say=self.say,
+                                       income=self.record if self.track_points else None)
             if self.record and sold:
                 self.record("sold", sold)
             if halt():

@@ -213,10 +213,12 @@ def validate(w):
     assert config.load() == before
     rec = session_stats.Recorder(session_stats.path(), print)
     rec.record("caught", 7)
+    rec.record("points", 125497)
     rec.record("biome", 1, "WINDY")
     rec.close()
     stats_btn.invoke()
     assert app.stats_window is stats and stats.metrics[1].get() == "7"
+    assert "125497" in [value.get() for value in stats.details]
     stats.tabs.select(1)
     for i in range(len(session_stats.PERIODS)):
         stats.period.current(i)

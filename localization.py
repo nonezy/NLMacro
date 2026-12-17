@@ -17,6 +17,10 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Выручка у Flarg — {gain} FP.": "Earned {gain} FP at Flarg.",
+    "Не удалось подтвердить выручку у Flarg.": "Could not verify the fish points gain at Flarg.",
+    "Выручка у Flarg, FP": "Earned at Flarg, FP",
+    "Продаж без данных FP": "Sales with unknown FP",
     "Статистика": "Statistics",
     "Обновить": "Refresh",
     "Итоги": "Totals",

@@ -121,6 +121,6 @@ class SalePreferencesTests(TestCase):
                   patch.object(fishing, "close_flarg_dialogue", return_value=True),
                   patch.object(fisher, "cast", return_value=True)):
                 self.assertTrue(fisher.step(keep_running))
-                sale.assert_called_once_with(keep_running, times=limit, every=limit == 0, say=fisher.say)
+                sale.assert_called_once_with(keep_running, times=limit, every=limit == 0, say=fisher.say, income=None)
                 self.assertFalse(fisher.sell_pending)
                 self.assertEqual(fisher.since_sell, 0)

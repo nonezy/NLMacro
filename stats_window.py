@@ -55,7 +55,7 @@ class StatsWindow(tk.Toplevel):
                 row=row, column=2 * col, sticky="w", pady=6, padx=(18 if col else 0, 8))
             value = tk.StringVar(self)
             self.details.append(value)
-            ttk.Label(totals, textvariable=value, style="Card.TLabel", width=8, anchor="e").grid(
+            ttk.Label(totals, textvariable=value, style="Card.TLabel", width=-8, anchor="e").grid(
                 row=row, column=2 * col + 1, sticky="e")
         self.recent = tk.StringVar(self)
         ttk.Label(biomes, text=tr("Последние биомы"), style="CardMuted.TLabel").pack(anchor="w")
