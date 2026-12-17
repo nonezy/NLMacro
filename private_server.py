@@ -35,3 +35,15 @@ def server_link(url):
 
 def browser_url(url):
     return _parse_link(url)[1]
+
+
+def game_uri(url, client):
+    """Translate a validated private-server URL for the local Flatpak client."""
+    parts = urlsplit(server_link(url))
+    query = parse_qs(parts.query)
+    if parts.path.rstrip("/") in ("/share", "/share-links"):
+        if client == "nightcap":
+            raise ValueError(tr("Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
+                                "Сними галочку и выбери приватный сервер в игре через Servers."))
+        return "roblox://navigation/share_links?code=" + query["code"][0] + "&type=Server"
+    return "roblox://experiences/start?placeId=" + PLACE_ID + "&linkCode=" + query["privateServerLinkCode"][0]

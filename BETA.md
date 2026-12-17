@@ -1,20 +1,22 @@
-# NLMacro Beta · 0.1.5-beta.13
+# NLMacro Beta · 0.1.5-beta.14
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.13)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.14)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.13/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.14/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.13`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.14`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
+
+[Фоновое окно](README.md#фоновое-окно) запускает игру в отдельном Xwayland. Можно пользоваться другими окнами. **Стоп** оставляет игру открытой. Выход из NLMacro закрывает и эту игру.
 
 Открой [Статистику](README.md#статистика), чтобы увидеть выручку у Flarg в очках рыбалки и итоги за сеанс или период. В этом окне можно отключить запись.
 
@@ -34,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.13/insta
 
 Понадобятся `curl` и `sha256sum`. Установщик скачает AppImage этой версии, проверит SHA-256 и добавит **NLMacro Beta** в меню приложений текущего пользователя. Повторный запуск команды переустановит эту же версию. Стабильная версия сохранится.
 
-1. Открой **NLMacro Beta**. Для игры установи Nightcap или Sober через Flatpak. Для управления клавиатурой и мышью нужен доступ к `/dev/uinput`. [Как настроить права](README.md#доступ-к-устройствам).
+1. Открой **NLMacro Beta**. Для игры установи Nightcap или Sober через Flatpak. В обычном режиме нужен доступ к `/dev/uinput`. [Как настроить права](README.md#доступ-к-устройствам).
 2. На вкладке **Уведомления** включи **Отправлять в Discord**. В поле **Вебхук 1** вставь адрес личного канала. Если укажешь ссылку на приватный сервер Roblox, она появится в этом канале при начале биома и прибытии торговца.
 3. В поле **Вебхук 2** вставь адрес второго канала. Он получит те же выбранные события **без ссылки на сервер**, даже если первое поле пустое. Для одного канала оставь другое поле пустым.
 4. Нажми **Проверить** рядом с каждым адресом. Проверка не публикует сообщения. Выбери события, нажми **Сохранить настройки** и запусти новый сеанс. Не запускай оба макроса одновременно.
@@ -45,9 +47,11 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.13/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.13` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.14` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
+
+[Background mode](README.en.md#background-mode) runs the game on a private Xwayland display so you can use other apps. **Stop** leaves the game open. Quitting NLMacro also closes this game.
 
 Open [Statistics](README.en.md#statistics) to check fish points earned at Flarg, review a session or time period and control local recording.
 
@@ -65,7 +69,7 @@ Under **Biomes**, choose when to pause Biome Randomizer and Strange Controller. 
 
 You need `curl` and `sha256sum`. The command at the top downloads this version of the AppImage, checks its SHA-256 and adds **NLMacro Beta** to your application menu. Run it again to reinstall the same version. Your stable installation stays in place.
 
-1. Open **NLMacro Beta**. To switch to English, select **Макрос → Язык / Language → English** and reopen the app. Gameplay requires Nightcap or Sober via Flatpak and write access to `/dev/uinput`. See [device permissions](README.en.md#device-permissions).
+1. Open **NLMacro Beta**. To switch to English, select **Макрос → Язык / Language → English** and reopen the app. Install Nightcap or Sober via Flatpak. Foreground mode needs write access to `/dev/uinput`. See [device permissions](README.en.md#device-permissions).
 2. Under **Notifications**, enable **Send to Discord**. Enter your personal channel URL in **Webhook 1**. If you enter a private Roblox server link, this channel receives it when a biome starts or a merchant arrives.
 3. Enter a different URL in **Webhook 2** for the second channel. It gets the same selected events **without the server link**, even if the first field is empty. Leave either field blank to use just one channel.
 4. Click **Check** next to each address to verify it without posting. Choose events, click **Save settings** and start a new session. Run only one macro at a time.

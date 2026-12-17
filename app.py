@@ -10,6 +10,7 @@ import socket
 import sys
 import threading
 import time
+from Xlib import error as xerror
 
 import biome
 import desktop_config
@@ -166,7 +167,9 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
         progress("stage", "monitor")
         stop.wait()
         return 0
-    if args.wait:
+    if getattr(game.desktop, "background", False):
+        say(tr("Жду Sol’s RNG в фоновом окне."))
+    elif args.wait:
         say(tr("Переключись на окно Sol’s RNG в течение {seconds} с. Для остановки Ctrl+C или ./mmacro stop.",
                seconds=args.wait))
     if not wait_for_game(stop, args.wait):
@@ -638,8 +641,12 @@ def main():
                         help=tr("отключить Strange Controller"))
     parser.add_argument("--no-fishing", action="store_false", dest="fishing", help=tr("отключить рыбалку и продажу"))
     parser.add_argument("--desktop-config", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--background-window", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--profile", metavar="NAME", help=tr("запустить с сохранённым игровым профилем"))
     args = parser.parse_args()
+    if args.mode == "run" and args.background_window != bool(getattr(game.desktop, "background", False)):
+        say(tr("Не удалось подтвердить отдельный дисплей. Ввод отключён."))
+        return 1
     if args.profile is not None and args.mode != "run":
         parser.error(tr("Профиль можно указать только для run."))
     if args.mode == "stats":
@@ -773,6 +780,11 @@ def main():
         except OSError as error:
             say(tr("Ошибка NLMacro: {error}", error=error))
             return 1
+    except (xerror.ConnectionClosedError, xerror.DisplayError):
+        if stop.is_set():
+            return 0
+        say(tr("Потеряно соединение с игровым окном."))
+        return 1
     except (NotFocused, OSError, RuntimeError) as exc:
         if not stop.is_set():
             say(str(exc))

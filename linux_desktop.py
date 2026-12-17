@@ -220,6 +220,9 @@ class Desktop:
 
 
 def create_desktop():
+    if "NLMACRO_WINDOW_PID" in os.environ or "NLMACRO_WINDOW_CLIENT" in os.environ:
+        from nested_desktop import NestedDesktop
+        return NestedDesktop()
     if uses_xwayland(mode=desktop_config.load()["desktop_mode"]):
         from xwayland_desktop import XWaylandDesktop
         return XWaylandDesktop()

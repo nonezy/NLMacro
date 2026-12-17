@@ -82,6 +82,8 @@ def report(wait=0, *, paths=None):
     if desktop != backend:
         desktop += " · " + backend
     lines = [f"NLMacro v{VERSION} · {desktop} · /dev/uinput {access}"]
+    if getattr(game.desktop, "background", False) is True:
+        lines = [f"NLMacro v{VERSION} · " + tr("Фоновое окно") + " · Xwayland · XTEST"]
     try:
         window = active_window(wait)
     except Exception:

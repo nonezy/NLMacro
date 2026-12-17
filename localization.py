@@ -17,6 +17,52 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Фоновое окно": "Background",
+    "Фоновое окно слишком мало для игры.": "The background window is too small for the game.",
+    "Фоновое окно изменило размер. Запусти макрос ещё раз.":
+        "The background window changed size. Start the macro again.",
+    "Фон · {client}": "BG · {client}",
+    "Фоновый режим · {client}": "Background mode · {client}",
+    "Игра в отдельном окне": "Game in a separate window",
+    "Клиент": "Client",
+    "Размер окна": "Window size",
+    "Войти по ссылке из «Уведомлений»": "Join via the link in Notifications",
+    "Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
+    "Сними галочку и выбери приватный сервер в игре через Servers.":
+        "Nightcap requires a direct link with privateServerLinkCode. "
+        "Uncheck this option and choose your private server under Servers in game.",
+    "Открой игру, войди в Sol’s RNG и запусти макрос в главном окне. Можно переключаться на другие приложения.":
+        "Open the game, enter Sol’s RNG, then start the macro in the main window. You can switch to other apps.",
+    "«Стоп» остановит макрос. При закрытии фонового окна или NLMacro игра завершится.":
+        "Stop ends the macro session and leaves the game open. Closing the background window or NLMacro exits the game.",
+    "Нужны Wayland, Xwayland и Flatpak. Запуск без SOCKS5.":
+        "Requires Wayland, Xwayland and Flatpak. Connections are direct, without SOCKS5.",
+    "Открыть игру": "Open game",
+    "Закрыть игру": "Close game",
+    "Готово": "Done",
+    "Сначала останови макрос.": "Stop the macro first.",
+    "Дождись завершения другого запуска.": "Wait until the other launch finishes.",
+    "Открываю фоновое окно…": "Opening background window…",
+    "Закрываю фоновое окно…": "Closing background window…",
+    "Фоновое окно открыто. Запусти макрос после входа в Sol’s RNG.":
+        "Background window open. Start the macro once you enter Sol’s RNG.",
+    "Фоновое окно закрыто. Доступен обычный запуск.": "Background window closed. You can start normally now.",
+    "Не удалось закрыть фоновое окно. Проверь игру.": "Could not close the background window. Check the game.",
+    "Не удалось запустить игру в фоновом окне.": "Could not launch the game in the background window.",
+    "Жду Sol’s RNG в фоновом окне.": "Waiting for Sol’s RNG in the background window.",
+    "Проверяю фоновое окно…": "Checking the background window…",
+    "Потеряно соединение с игровым окном.": "Lost the connection to the game window.",
+    "Не удалось подтвердить отдельный дисплей. Ввод отключён.": "Could not verify the private display. Input disabled.",
+    "В фоновом окне нет нужной клавиши.": "The background window cannot map the requested key.",
+    "Не удалось открыть отдельное окно Xwayland.": "Could not open a separate Xwayland window.",
+    "Проверь клиент и размер фонового окна.": "Check the selected client and background window size.",
+    "Для фонового окна нужны Wayland и Xwayland.": "Background mode needs Wayland and Xwayland.",
+    "Для запуска нужен Flatpak.": "Flatpak is required to launch the game.",
+    "Выбранный клиент не установлен через Flatpak.": "The selected client is missing from Flatpak.",
+    "Закрой открытый Sober или Nightcap перед запуском фонового окна.":
+        "Close the running Sober or Nightcap before opening a background window.",
+    "Игра закрылась при запуске фонового окна.": "The game exited while opening the background window.",
+    "Sober или Nightcap в фоновом окне NLMacro": "Sober or Nightcap in the NLMacro background window",
     "Уловы без подтверждения": "Unconfirmed catches",
     "На доске · {n} из 3": "Quest slots · {n} of 3",
     "Сеанс": "Session",

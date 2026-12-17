@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.13/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.14/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.13)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.14)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -26,7 +26,7 @@ chmod +x NLMacro-Beta-x86_64.AppImage &&
 )
 ```
 
-Python, Tkinter, OpenCV, OCR models and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
+Python, Tkinter, OpenCV, OCR models and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for foreground control. [Background mode](#background-mode) uses a separate Xwayland display. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
 
 ## Device permissions
 
@@ -78,7 +78,7 @@ Log out and back in, then run the check again. The tunnel also needs unprivilege
 
 ## Run from source and switch to English
 
-You need Sober or Nightcap, write access to `/dev/uinput`, system Python with Tkinter, and either `uv` or Python 3.12 with `venv`. On CachyOS and Arch, system Tkinter requires the `tk` package.
+You need Sober or Nightcap, write access to `/dev/uinput` for foreground control, system Python with Tkinter, and either `uv` or Python 3.12 with `venv`. On CachyOS and Arch, system Tkinter requires the `tk` package.
 
 ```sh
 ./setup --desktop
@@ -93,9 +93,23 @@ The **Desktop environment** setting selects the capture and input backend. Hyprl
 
 Detection works with the Roblox **window size**. NLMacro ships 53 reference sizes, including 1280×720, 1920×1080, 2560×1440, 3840×2160, and 3440×1440. For other sizes, it scales the nearest reference and uses screen recognition to refine positions. A reference size does not mean every gameplay workflow was tested at that size. If detection is unreliable, try a 1920×1080 game window at 100% display scaling and run `./mmacro check`.
 
+### Background mode
+
+On Wayland, run Nightcap or Sober inside its own window and use other apps at the same time. Install the client via Flatpak. The host needs Xwayland with XTEST. This mode connects directly without SOCKS5.
+
+1. Close any running Sober or Nightcap. Choose **Background**, then pick a client and a window size. The game may be smaller to fit the available area.
+2. To pass a direct Sol’s RNG link with `privateServerLinkCode` from **Notifications**, check the box. NLMacro can also pass a Share Server link to Sober. The client handles the link.
+   With a Share Server link in Nightcap, leave the box unchecked. Open Sol’s RNG, choose **Servers → Your private servers → Join**, wait for the game to load and click **Play** in-game.
+3. Click **Open game**. Check that Sol’s RNG has loaded on the right server. Click **Done** and **Start**. The macro stays in the background game while you use other windows.
+4. **Stop** ends the macro session and leaves the game open. To quit, open **BG** and click **Close game**. Closing Xwayland or NLMacro also exits this client.
+
+NLMacro verifies the private Xwayland process and uses XTEST inside it. Background mode works without `/dev/uinput` permissions. The app’s **Diagnostics** show the active display. The `--doctor` command still checks permissions for foreground control.
+
+Keep the game window open. Minimizing it can pause rendering. On Hyprland the launcher tries to float its own window. If it stays tiled, float it before starting the macro. Restart the macro if the game changes size.
+
 ### How it works
 
-NLMacro recognizes parts of the game UI from window screenshots and sends mouse and keyboard input through Linux `uinput`. Gameplay input stops when the game loses focus. Biome detection reads `BloxstrapRPC` log entries. In Nightcap, merchant detection reads `ExpChat` entries. Both sources also work in monitor-only sessions.
+In foreground mode, NLMacro recognizes parts of the game UI from window screenshots and sends mouse and keyboard input through Linux `uinput`. Gameplay input stops when the game loses focus. Biome detection reads `BloxstrapRPC` log entries. In Nightcap, merchant detection reads `ExpChat` entries. Both sources also work in monitor-only sessions.
 
 Before a board visit, when fishing or when using controllers, NLMacro claims any available reward and closes **Daily Rewards**. If the window covered Flarg’s prompt, NLMacro checks for **Captain Flarg / Talk** again at the pier and presses **E** only after recognizing it. An Anti-AFK-only session skips rewards.
 
@@ -164,13 +178,13 @@ Countdowns show scheduled visits to the Quest Board, Memory Match and controller
 
 If the catch result was unreadable, it counts as an **Unconfirmed catch**. Lost and confirmed catches have separate totals. Only confirmed catches advance the sale counter. A full bag still triggers a sale at any point.
 
-This panel works even with local recording off. FP readings require recording. Values stay visible after stopping until you start a new session. Keep the game focused while the macro controls your character.
+This panel works even with local recording off. FP readings require recording. Values stay visible after stopping until you start a new session. In foreground mode, keep the game focused.
 
 ## Statistics
 
 For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. Turning off statistics also skips the points check.
 
-Click **Statistics** next to **Diagnostics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. Keep the game focused during gameplay automation.
+Click **Statistics** next to **Diagnostics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. In foreground mode, keep the game focused.
 
 Totals include catches, failed catches, fish groups sold, board checks, quests accepted, rewards claimed, Memory Match games and pairs, successful controller uses, rejoins and merchant sightings. Catch rate appears after one minute and includes the full run time. The **Biomes** tab counts sightings, including the first known biome of each session, and shows the five most recent biomes with the newest on the left.
 

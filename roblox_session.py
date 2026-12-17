@@ -36,6 +36,9 @@ class RobloxSession:
         return RobloxSession(generation=self.generation + 1)
 
     def read(self, line, *, in_game=False):
+        # Nightcap's wrapper prepends the Android priority and tag. Strip
+        # only that known prefix, never search arbitrary chat for join lines.
+        line = line.removeprefix("[I/Roblox] ")
         at = line.find("[")
         if at < 0:
             return self

@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 import desktop_config
+from background_ui import Background
 from desktop_environment import DESKTOP_MODES
 import discord_notify
 import profiles
@@ -306,6 +307,7 @@ class Window:
         }
         for button in self.proxy_buttons.values():
             button.pack(side="left", padx=(0, 7))
+        self.background = Background(self, proxy)
         feedback = ttk.Label(shell, textvariable=self.feedback, style="Status.TLabel", wraplength=740)
         feedback.pack(fill="x", pady=(0, 7))
         log_header = ttk.Frame(shell)
@@ -632,14 +634,19 @@ class Window:
 
     def check_diagnostics(self):
         dialog = self.diagnostic_window
+        if self.background.busy:
+            self.diagnostic_text.set(tr("Дождись завершения другого запуска."))
+            return
         self.diagnostic_refresh.configure(state="disabled")
         self.diagnostic_copy.configure(state="disabled", text=tr("Скопировать отчёт"))
-        self.diagnostic_text.set(tr("Переключись в игру в течение 5 секунд. Проверка не нажимает клавиши."))
+        env = self.background.environment()
+        self.diagnostic_text.set(tr("Проверяю фоновое окно…") if self.background.host else
+                                 tr("Переключись в игру в течение 5 секунд. Проверка не нажимает клавиши."))
 
         def check():
             try:
                 result = subprocess.run(
-                    launcher_command("diagnostics", "--wait", "5"), env=self.launch_env,
+                    launcher_command("diagnostics", "--wait", "5"), env=env,
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     encoding="utf-8", timeout=15, check=True,
                 ).stdout.strip()
@@ -650,15 +657,21 @@ class Window:
         Thread(target=check, daemon=True).start()
 
     def start(self):
-        if self.child is not None or not self.save():
+        if self.child is not None or self.closing or self.background.busy:
             return
+        if self.background.host and not self.background.host.running():
+            self.background.tick()
+            return
+        if not self.save():
+            return
+        extra = ("--background-window",) if self.background.host else ()
         try:
             self.child = subprocess.Popen(
-                launcher_command("run", "--desktop-config"),
+                launcher_command("run", "--desktop-config", *extra),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                env={**self.launch_env, "PYTHONUNBUFFERED": "1", "NLMACRO_UI_EVENTS": "1"},
+                env={**self.background.environment(), "PYTHONUNBUFFERED": "1", "NLMACRO_UI_EVENTS": "1"},
             )
-        except OSError:
+        except (OSError, RuntimeError):
             self.feedback.set(tr("Не удалось запустить NLMacro."))
             return
         for value in (self.caught, self.sold):
@@ -668,7 +681,9 @@ class Window:
         self.session.refresh()
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
-        if any(self.fields[key].get() for key in (
+        if self.background.host:
+            self.feedback.set(tr("Фоновый режим · {client}", client=self.background.client.get()))
+        elif any(self.fields[key].get() for key in (
                 "fishing", "biome_randomizer", "strange_controller", "anti_afk", "quest_board", "quest_claim",
                 "memory_match")):
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
@@ -679,6 +694,7 @@ class Window:
             control.configure(state="disabled")
         self.desktop_mode.configure(state="disabled")
         self.stop_button.configure(state="normal")
+        self.background.refresh()
         child = self.child
 
         def collect():
@@ -700,10 +716,10 @@ class Window:
             self.stop_button.configure(state="disabled")
 
     def close(self):
-        if self.child is None:
+        self.closing = True
+        if self.child is None and not self.background.host and not self.background.busy:
             self.root.destroy()
-        else:
-            self.closing = True
+        elif self.child is not None:
             self.stop()
 
     def log_line(self, line):
@@ -750,6 +766,8 @@ class Window:
                 break
             if kind == "log":
                 self.log_line(value)
+            elif kind == "background":
+                self.background.result(*value)
             elif kind == "diagnostics":
                 dialog, result = value
                 if dialog is not self.diagnostic_window or not dialog.winfo_exists():
@@ -785,9 +803,9 @@ class Window:
                 # Stop can arrive before the runner installs its signal handler.
                 stopped = value == 0 or (self.stop_requested and value == -signal.SIGTERM)
                 self.stop_requested = False
+                self.background.refresh()
                 if self.closing:
-                    self.root.destroy()
-                    return
+                    break
                 self.status.set(tr("Остановлен") if stopped else tr("Сеанс завершился с ошибкой"))
                 self.feedback.set(self.last_error or tr("Последние события доступны в журнале."))
                 self.start_button.configure(state="normal")
@@ -795,6 +813,10 @@ class Window:
                     control.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
+        self.background.tick()
+        if self.closing and self.child is None and not self.background.host and not self.background.busy:
+            self.root.destroy()
+            return
         self.session.tick()
         self.root.after(90, self.poll)
 

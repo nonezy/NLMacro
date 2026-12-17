@@ -38,6 +38,17 @@ def arrived(session, job):
 
 
 class RobloxSessionTests(unittest.TestCase):
+    def test_nightcap_wrapper_and_native_log_agree(self):
+        session = RobloxSession()
+        timestamp = "[I/Roblox] 2026-12-17T10:27:02.113Z,2.52,abc,6 "
+        session = session.read(timestamp + join(FIRST)).read(timestamp + ACCEPTED)
+        self.assertTrue(session.accepted)
+        self.assertFalse(session.ready)
+        session = session.read(timestamp + PRESENCE % "Equipped _None_", in_game=True)
+        self.assertEqual(session, arrived(RobloxSession(), FIRST))
+        self.assertEqual(session.read(timestamp + LOSS), session.disconnected())
+        self.assertEqual(session.read(timestamp + "[FLog::Chat] " + join(SECOND)), session)
+
     def test_same_job_requires_acceptance_and_a_fresh_ingame_signal(self):
         original = arrived(RobloxSession(), FIRST)
         dropped = original.read(LOSS)

@@ -67,6 +67,60 @@ class DetectionTests(TestCase):
                                ("Ready!", None), ("12h", 43200), ("90h 07m", None), ("70m left", None)):
             self.assertEqual(mm.wait_left(text), expected)
 
+    def test_timer_reads_tight_crop_and_rejects_partial_hours(self):
+        image = np.zeros((160, 480, 3), np.uint8)
+        with patch.object(mm.ocr, "read_word", return_value="O8h O3m") as digits:
+            self.assertEqual(mm.cooldown_text(image, "Available after 08h 00m Left"), 28980)
+            self.assertEqual(digits.call_args.args[0].shape, (16, 64, 3))
+            digits.return_value = "iih Sbm"
+            self.assertEqual(mm.cooldown_text(image, "Available after"), 43080)
+            digits.return_value = "?"
+            for text in ("11h ?8m Left", "15h 03m Left", "??h 58m Left", "01h 81m Left"):
+                self.assertIsNone(mm.cooldown_text(image, text))
+            self.assertEqual(mm.cooldown_text(image, "02h 27m Left"), 8820)
+            self.assertEqual(mm.cooldown_text(image, "45m 10s Left"), 2710)
+
+    def test_title_alone_never_confirms_the_e_prompt(self):
+        sign = ("memorymotch", 836, 245)
+        label = ("memorymatch", 860, 511)
+        with patch.object(game, "client_box", return_value=(400, 153, 1248, 684)), \
+                patch.object(game, "grab"), patch.object(fishing, "located_text") as read:
+            for extra in (("e", 770, 500), ("08h03mleft", 844, 491), ("ready", 843, 492)):
+                read.return_value = [sign, label, extra]
+                self.assertEqual(mm.stand_state(), "prompt")
+            for extra in (("e", 465, 245), ("left", 850, 615), ("ready", 420, 226)):
+                read.return_value = [sign, extra]
+                self.assertEqual(mm.stand_state(), "sign")
+            for words in ([], [label], [("memorymatch", 450, 231)], [("e", 770, 500)]):
+                read.return_value = words
+                self.assertIsNone(mm.stand_state())
+
+    def test_nearby_sign_allows_only_short_verified_steps(self):
+        with patch.object(game.desktop, "foreground", return_value=W), \
+                patch.object(mm, "stand_state", side_effect=["sign", "sign", "prompt"]), \
+                patch.object(fishing, "walk", return_value=True) as walk, \
+                patch.object(fishing, "nap", return_value=True):
+            self.assertTrue(mm.approach(W, running))
+            self.assertEqual(walk.call_count, 2)
+            for call in walk.call_args_list:
+                self.assertEqual(call.args[0], [(0., "down", "w"), (.22, "up", "w")])
+
+    def test_approach_is_bounded_and_stops_before_walking_on_loss_of_focus(self):
+        with patch.object(game.desktop, "foreground", return_value=W) as focus, \
+                patch.object(mm, "stand_state", return_value=None) as state, \
+                patch.object(fishing, "walk", return_value=True) as walk, \
+                patch.object(fishing, "_until", return_value=False), \
+                patch.object(fishing, "nap", return_value=True):
+            self.assertFalse(mm.approach(W, running))
+            state.return_value = "sign"
+            self.assertFalse(mm.approach(W, Mock(side_effect=[False, True])))
+            focus.side_effect = [W, None]
+            self.assertFalse(mm.approach(W, running))
+            walk.assert_not_called()
+            focus.side_effect = None
+            self.assertFalse(mm.approach(W, running))
+            self.assertEqual(walk.call_count, 3)
+
     def test_start_requires_title_button_and_color_together(self):
         rgb = np.zeros((192, 576, 3), np.uint8)
         with patch.object(mm.ocr, "read_word", return_value="StortMemoryMotch?") as header, patch.object(

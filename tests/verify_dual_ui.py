@@ -48,6 +48,37 @@ def validate(w):
     w.update()
     w.update_idletasks()
     fields = app.fields
+    bg = app.background
+    bg.button.invoke()
+    w.update()
+    assert bg.dialog.winfo_ismapped() and bg.client.get() == "Nightcap" and not bg.private.get()
+    assert bg.pick_client.instate(["readonly"]) and bg.pick_size.instate(["readonly"])
+    assert bg.action.winfo_ismapped() and bg.dialog.winfo_width() <= 610
+    assert INVITE not in bg.message.get()
+    with patch("background_ui.GameWindow") as window:
+        window.return_value.launch.side_effect = subprocess.TimeoutExpired(["ignored", INVITE], 5)
+        bg.action.invoke()
+        tick_until(w, lambda: not bg.busy)
+        window.return_value.launch.assert_called_once_with("nightcap", "1600x900", None)
+        assert not bg.host and INVITE not in bg.message.get() and INVITE not in app.feedback.get()
+        window.return_value.launch.side_effect = None
+        window.return_value.running.return_value = True
+        window.return_value.environment = {"DISPLAY": ":123"}
+        bg.use_link.invoke()
+        bg.pick_client.current(1)
+        bg.pick_size.current(0)
+        bg.action.invoke()
+        assert app.start_button.instate(["disabled"])
+        tick_until(w, lambda: not bg.busy)
+        window.return_value.launch.assert_called_with("sober", "1280x720", INVITE)
+        assert bg.host and bg.environment()["DISPLAY"] == ":123"
+        assert all(c.instate(["disabled"]) for c in bg.direct)
+        assert bg.use_link.instate(["disabled"]) and app.start_button.instate(["!disabled"])
+        bg.action.invoke()
+        tick_until(w, lambda: not bg.busy)
+        assert not bg.host and all(c.instate(["!disabled"]) for c in bg.direct)
+        window.return_value.close.assert_called_once_with()
+    bg.dialog.destroy()
     tabs.select(app.session)
     w.update()
     session = app.session

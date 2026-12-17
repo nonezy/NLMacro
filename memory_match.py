@@ -66,9 +66,59 @@ def colored(rgb, channel):
             & (c[..., channel] - c[..., (channel + 2) % 3] > 60)).mean()
 
 
-def prompt():
-    words = ocr.read_lines(game.grab(game.client_box((.25, .31, .78, .74))))
-    return any(game.fuzzy_same(word, "Memory Match", .9) for word in words)
+def stand_state():
+    """The distant sign has the same title as the nearby interaction prompt."""
+    box = game.client_box((.25, .17, .78, .76))
+    words = fishing.located_text(game.grab(box), box)
+    sign = False
+    for label, x, y in words:
+        if not game.fuzzy_same(label, "Memory Match", .9):
+            continue
+        # Roblox renders the E and the caption at a fixed distance, even
+        # when the 3D stand behind them is larger or smaller.
+        for word, px, py in words:
+            if word == "e" and 52 <= x - px <= 130 and abs(y - py) <= 23:
+                return "prompt"
+            if (abs(x - px) <= 60 and 11 <= y - py <= 33
+                    and (word.endswith("left") or game.fuzzy_same(word, "ready", .85))):
+                return "prompt"
+        if abs(x - (box[0] + box[2]) / 2) <= (box[2] - box[0]) * .18 and y < (box[1] + box[3]) / 2:
+            sign = True
+    return "sign" if sign else None
+
+
+def approach(window, halt):
+    """Take a bounded step only while the board's centered sign is visible."""
+    for attempt in range(4):
+        if halt() or game.desktop.foreground() != window:
+            return False
+        state = stand_state()
+        if state == "prompt":
+            return True
+        if state != "sign" or attempt == 3:
+            break
+        if (halt() or game.desktop.foreground() != window
+                or not fishing.walk([(0., "down", "w"), (.22, "up", "w")], halt)
+                or not fishing.nap(.45, halt)):
+            return False
+    return not halt() and fishing._until(lambda: stand_state() == "prompt", 2, halt)
+
+
+def cooldown_text(rgb, full_text):
+    """Read the fixed-width digits separately. OCR often merges a digit into the adjacent word."""
+    h, w = rgb.shape[:2]
+    clock = rgb[round(.832 * h):round(.93 * h), round(.515 * w):round(.648 * w)]
+    digits = str.maketrans("oil|dsbz", "01110582")
+    for raw in (ocr.read_word(clock), full_text):
+        token = re.sub(r"[\s.\-]", "", raw.lower())
+        match = re.search(r"(?<![0-9])([0-9oil|dsbz]{2})h([0-9oil|dsbz]{2})m", token)
+        if match:
+            hh, mm = (s.translate(digits) for s in match.groups())
+            duration = wait_left(f"{hh}h{mm}m")
+            if duration:
+                return duration
+    # A missing minute glyph must not turn a partial hour into a deadline.
+    return None if "h" in full_text.lower() else wait_left(full_text)
 
 
 def dialog_state(rgb):
@@ -84,7 +134,7 @@ def dialog_state(rgb):
     if game.fuzzy_has(text, "Available after", .85) or game.fold(text).endswith(game.fold("Left")):
         if colored(bar, 1) > .005 and game.fold(text).endswith(game.fold("Ready")):
             return 0
-        return wait_left(text) or RETRY
+        return cooldown_text(rgb, text) or RETRY
     return None
 
 
@@ -350,7 +400,7 @@ class MemoryMatch:
             if not (fishing.respawn(halt) and game.handle_daily_rewards(halt, say)
                     and game.align_camera(halt) and fishing.nap(.5, halt)
                     and fishing.walk(route(self.vip), halt) and fishing.nap(.6, halt)
-                    and fishing.dismiss_catch_result(halt) and fishing._until(prompt, 3, halt)):
+                    and fishing.dismiss_catch_result(halt) and approach(board.window, halt)):
                 continue
             if halt() or game.desktop.foreground() != board.window:
                 return False
