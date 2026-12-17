@@ -19,6 +19,11 @@ QUEST_KINDS = {
     "other": "Клевер и Джестер",
 }
 DEFAULT_QUESTS = ("aura", "biome", "meditation")
+BIOME_HOLDS = {
+    name: "hold_" + name.lower().replace(" ", "_")
+    for name in ("NORMAL", "WINDY", "RAINY", "SNOWY", "SAND STORM", "HELL", "STARFALL",
+                 "CORRUPTION", "NULL", "HEAVEN")
+}
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
 NOTIFICATION_LABELS = {
     "notify_biome_start": "Начало биома",
@@ -40,6 +45,7 @@ DEFAULTS = {
     **{f"quest_{kind}": kind in DEFAULT_QUESTS for kind in QUEST_KINDS},
     "biome_randomizer": True,
     "strange_controller": True,
+    **dict.fromkeys(BIOME_HOLDS.values(), False),
     "anti_afk": False,
     "anti_afk_interval": 60,
     "vip": False,
@@ -58,6 +64,10 @@ DEFAULTS = {
 
 def quest_kinds(settings):
     return tuple(kind for kind in QUEST_KINDS if settings[f"quest_{kind}"])
+
+
+def held_biomes(settings):
+    return tuple(name for name, key in BIOME_HOLDS.items() if settings[key])
 
 
 def load():

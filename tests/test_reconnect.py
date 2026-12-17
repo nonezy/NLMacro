@@ -182,7 +182,8 @@ class RecoveryTests(unittest.TestCase):
 
     def test_log_replaced_before_recovery_cannot_authorize_input(self):
         log = SimpleNamespace(session=self.original, identity=1)
-        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25)
+        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25,
+                               hold_biome=())
 
         def run(*args, **kwargs):
             self.assertEqual(log.identity, 1, "resumed using a different log")
@@ -200,10 +201,12 @@ class RecoveryTests(unittest.TestCase):
 
     def test_teleport_interrupts_actions_before_loading_and_resumes_after_solo_check(self):
         log = SimpleNamespace(session=self.original, identity=1)
-        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25)
+        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25,
+                               hold_biome=("STARFALL",))
         menu = self.original.read(TELEPORT).read(join(SECOND)).read(ACCEPTED).read(PRESENCE % "In Main Menu")
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held):
+            self.assertEqual(held, ("STARFALL",))
             self.assertFalse(halt())
             if log.session == self.original:
                 log.session = menu
@@ -280,14 +283,14 @@ class RecoveryTests(unittest.TestCase):
     def test_rearms_after_verified_rejoin_and_rebuilds_fishing_state(self):
         log = SimpleNamespace(session=self.original, identity=1)
         args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None,
-                               vip=False, sell_every=25)
+                               vip=False, sell_every=25, hold_biome=())
         fisher = app.fishing.Fisher(say=self.report, sell_on_start=False, sell_limit=2)
         fisher.caught, fisher.since_sell = 100, 7
         fisher.at_spot = fisher.line_out = True
         fisher.failure = "stale failure"
         steps = []
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held):
             steps.append(fisher)
             if len(steps) == 1:
                 log.session = arrived(self.lost, FIRST)

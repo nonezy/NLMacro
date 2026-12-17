@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 
+from desktop_config import BIOME_HOLDS
 from game import _presence
 from nightcap_launch import NIGHTCAP_APP_ID
 from roblox_session import RobloxSession
@@ -24,17 +25,17 @@ PROTECTED = {
     "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
     "BLOOD RAIN", "GRAVEYARD", "PUMPKIN MOON", "THE RED FULL MOON", "LOST FOREST",
     "THE HYPERSPACE REALM", "THE NULL'S EXISTENCE", "赤い満月",
+    "うっせぇわ", "唱", "踊", "ビバリウム", "モンストロ",
 }
 
 # The titles Parham's Linux macro recognizes, plus the event biomes MMacro knows.
-KNOWN_BIOMES = PROTECTED | {
-    "NORMAL", "WINDY", "RAINY", "SNOWY", "SAND STORM", "HELL", "STARFALL",
-    "CORRUPTION", "NULL", "HEAVEN",
-}
+KNOWN_BIOMES = PROTECTED | set(BIOME_HOLDS)
+_NAMES = {name.replace(" ", ""): name for name in KNOWN_BIOMES}
 
 
 def base_biome(name):
-    return re.sub(r"^\W*EVENT\W*", "", name.upper()).strip(" []")
+    name = re.sub(r"^\W*EVENT\W*", "", name.upper()).strip(" []")
+    return _NAMES.get(re.sub(r"[\s_-]", "", name), name)
 
 
 def name_from_line(line):
@@ -56,8 +57,10 @@ def name_from_line(line):
     return name if base_biome(name) in KNOWN_BIOMES else None
 
 
-def allows_items(name):
-    return bool(name and base_biome(name) not in PROTECTED)
+def allows_items(name, held=()):
+    # Unknown event names may denote a new rare biome.
+    name = base_biome(name) if name else None
+    return name in BIOME_HOLDS and name not in held
 
 
 def candidate_logs(path):

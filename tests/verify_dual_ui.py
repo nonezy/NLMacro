@@ -66,6 +66,16 @@ def validate(w):
     fields["quest_claim"].set(True)
     assert app.save() and config.quest_kinds(config.load()) == ("fishing",)
     assert config.load()["quest_board"] and config.load()["quest_claim"]
+    tabs.select(3)
+    w.update()
+    buttons = {str(c.cget("text")): c for c in widgets(w) if isinstance(c, ttk.Button) and c.winfo_ismapped()}
+    assert not config.held_biomes(config.load())
+    buttons[tr("Выбрать все")].invoke()
+    assert app.save() and config.held_biomes(config.load()) == tuple(config.BIOME_HOLDS)
+    buttons[tr("Снять все")].invoke()
+    fields["hold_sand_storm"].set(True)
+    assert app.save() and config.held_biomes(config.load()) == ("SAND STORM",)
+    assert config.load()["biome_randomizer"] and config.load()["strange_controller"]
     tabs.select(1)
     w.update()
     entries = {str(c.cget("textvariable")): c for c in widgets(w) if isinstance(c, ttk.Entry)}

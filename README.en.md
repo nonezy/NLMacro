@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.5/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.6/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.5)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.6)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -147,6 +147,14 @@ Repeat the command each time you want diagnostics in a manual launch. On KDE Pla
 When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK before clicking **Start**.
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
+
+## Biome protection
+
+Under **Biomes**, select where **Biome Randomizer** and **Strange Controller** should wait. For example, select Starfall to keep it until it ends naturally. No extra biomes are selected by default. Rare biomes such as Lost Forest and Glitched, as well as unknown names, are always protected.
+
+If a protected biome starts before **Use**, the macro closes Inventory and keeps the item ready. When the biome changes, it checks again. If a successful use triggers a protected biome, the cooldown still counts. Fishing, quests and Memory Match continue.
+
+Repeat the command-line option for each biome, for example `./mmacro run --hold-biome starfall --hold-biome sand-storm`. Use `--no-items` to disable both controllers entirely.
 
 ## Fish sales
 

@@ -224,6 +224,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
             try:
                 failure = run_game_actions(
                     stop, log, report, notifier, fisher, due, restarts, interrupted, anti_afk=anti_afk, visits=visits,
+                    held=args.hold_biome,
                 )
             except (NotFocused, fishing.AuraStorageError) as exc:
                 error = exc
@@ -349,8 +350,13 @@ def wait_for_reconnect(stop, log, report, generation, expected_job, target_windo
     return None
 
 
-def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None, visits=()):
+def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None, visits=(), held=()):
     failed_spot = 0
+    waiting_for = None
+
+    def controller_interrupted():
+        return halt() or not biome.allows_items(log.current, held)
+
     if restarts and not fishing.close_aura_storage(halt):
         if halt():
             return None
@@ -383,8 +389,17 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         if anti_afk and (fisher is None or fisher.spawn_ready):
             anti_afk.jump_if_due(halt)
         now = time.monotonic()
-        term = (next((term for term, when in due.items() if now >= when), None)
-                if due and biome.allows_items(log.current) else None)
+        term = next((term for term, when in due.items() if now >= when), None)
+        current = log.current if term else None
+        if term and not biome.allows_items(current, held):
+            name = biome.base_biome(current) if current else None
+            if name and name != waiting_for:
+                report(tr("Контроллеры на паузе до смены биома {name}.",
+                          name=name if name in biome.KNOWN_BIOMES else tr("(неизвестный)")))
+            waiting_for = name
+            term = None
+        else:
+            waiting_for = None
         if term and fisher is not None and fisher.at_spot and not fisher.line_out:
             # Schedule the next controller turn before walking from spawn.
             fisher.at_spot = False
@@ -393,7 +408,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             if halt():
                 break
             # Re-read after the previous item or a sale may have changed the biome.
-            if not biome.allows_items(log.current):
+            if controller_interrupted():
                 continue
             if fisher is not None and not fishing.dismiss_catch_result(halt):
                 if halt():
@@ -401,7 +416,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 due[term] = time.monotonic() + RETRY
                 report(tr("Пропускаю контроллер: окно результата рыбалки ещё открыто."))
                 continue
-            game.INTERRUPT = lambda: halt() or not biome.allows_items(log.current)
+            game.INTERRUPT = controller_interrupted
             try:
                 got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
                 if notifier and term in got and not halt():
@@ -414,7 +429,9 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 game.INTERRUPT = halt
                 if not halt() and game.desktop.foreground() is not None:
                     game.close_inventory()
-            due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
+            # A hold before Use leaves the item due. A confirmed roll may itself start a hold.
+            if term in got or not controller_interrupted():
+                due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
             # Let the next biome update arrive before attempting the other controller.
             stop.wait(1.5)
             if fisher:
@@ -530,6 +547,10 @@ def main():
     log_source.add_argument("--log-dir", type=Path, action="append", help=tr("каталог Roblox Player logs"))
     log_source.add_argument("--log-file", type=Path, help=tr("журнал Sober, Nightcap или Roblox Player"))
     parser.add_argument("--no-items", action="store_true", help=tr("отключить оба контроллера"))
+    parser.add_argument("--hold-biome", action="append", type=biome.base_biome, default=[],
+                        choices=tuple(desktop_config.BIOME_HOLDS), metavar="BIOME",
+                        help=tr("приостановить оба контроллера в выбранном биоме. Можно повторять для {names}",
+                                names=", ".join(desktop_config.BIOME_HOLDS)))
     parser.add_argument("--no-biome-randomizer", action="store_false", dest="biome_randomizer",
                         help=tr("отключить Biome Randomizer"))
     parser.add_argument("--no-strange-controller", action="store_false", dest="strange_controller",
@@ -554,6 +575,7 @@ def main():
         args.fishing = args.fishing and config["fishing"]
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]
         args.strange_controller = args.strange_controller and config["strange_controller"]
+        args.hold_biome.extend(desktop_config.held_biomes(config))
         args.vip, args.sell_every = config["vip"], config["sell_every"]
         args.sell_on_start = args.sell_on_start and config["sell_on_start"]
         if args.sell_limit is None:

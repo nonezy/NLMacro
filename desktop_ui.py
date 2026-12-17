@@ -106,9 +106,11 @@ class Window:
         macro = ttk.Frame(tabs)
         notifications = ttk.Frame(tabs)
         quests = ttk.Frame(tabs)
+        biomes = ttk.Frame(tabs)
         tabs.add(macro, text=tr("Макрос"))
         tabs.add(notifications, text=tr("Уведомления"))
         tabs.add(quests, text=tr("Квесты"))
+        tabs.add(biomes, text=tr("Биомы"))
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
@@ -154,6 +156,21 @@ class Window:
         ttk.Label(kinds, text=tr("Одновременно можно взять до трёх заданий. "
                                 "Макрос не отклоняет задания и не тратит предметы на их выполнение."),
                   style="CardMuted.TLabel", wraplength=535).grid(row=5, column=0, columnspan=4, sticky="w", pady=(8, 2))
+
+        holds = self.section(biomes, tr("Когда приостановить контроллеры"))
+        holds.columnconfigure((0, 2), weight=1, uniform="biome_columns")
+        ttk.Label(holds, text=tr("Отметь биомы, в которых макрос должен отложить Biome Randomizer и "
+                                 "Strange Controller. Рыбалка и квесты продолжатся."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=1, column=0, columnspan=4, sticky="w", pady=4)
+        for i, (name, key) in enumerate(desktop_config.BIOME_HOLDS.items()):
+            self.check(holds, name.title(), key, 2 + i // 2, 2 * (i % 2))
+        controls = ttk.Frame(holds, style="Card.TFrame")
+        controls.grid(row=7, column=0, columnspan=4, sticky="w", pady=6)
+        for value, label in ((True, tr("Выбрать все")), (False, tr("Снять все"))):
+            ttk.Button(controls, text=label, command=lambda v=value: self.set_holds(v)).pack(side="left", padx=(0, 8))
+        ttk.Label(holds, text=tr("Редкие и неизвестные биомы всегда защищены. Когда биом сменится, "
+                                 "макрос снова проверит доступные контроллеры."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=8, column=0, columnspan=4, sticky="w", pady=4)
 
         discord = ttk.Frame(notifications, style="Card.TFrame", padding=(12, 8))
         discord.pack(fill="x", pady=(0, 9))
@@ -258,6 +275,10 @@ class Window:
     def check(self, parent, text, key, row, column, *, span=2):
         ttk.Checkbutton(parent, text=text, variable=self.fields[key]).grid(
             row=row, column=column, columnspan=span, sticky="w", padx=(0, 12))
+
+    def set_holds(self, value):
+        for key in desktop_config.BIOME_HOLDS.values():
+            self.fields[key].set(value)
 
     def save_language(self, _event):
         settings = desktop_config.load()

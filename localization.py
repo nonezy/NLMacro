@@ -17,6 +17,18 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Биомы": "Biomes",
+    "Когда приостановить контроллеры": "When to pause controllers",
+    "Отметь биомы, в которых макрос должен отложить Biome Randomizer и Strange Controller. Рыбалка и квесты продолжатся.":
+        "Select biomes where Biome Randomizer and Strange Controller should wait. Fishing and quests will continue.",
+    "Редкие и неизвестные биомы всегда защищены. Когда биом сменится, макрос снова проверит доступные контроллеры.":
+        "Rare and unknown biomes are always protected. When the biome changes, the macro checks for ready controllers again.",
+    "Выбрать все": "Select all",
+    "Снять все": "Clear all",
+    "Контроллеры на паузе до смены биома {name}.": "Controllers paused until the biome changes from {name}.",
+    "(неизвестный)": "(unknown)",
+    "приостановить оба контроллера в выбранном биоме. Можно повторять для {names}":
+        "pause both controllers in this biome. Repeat for any of {names}",
     "Продать рыбу при старте": "Sell fish on startup",
     "Видов за продажу": "Fish types per visit",
     "0 — продать все виды рыбы": "0 — sell all fish types",
