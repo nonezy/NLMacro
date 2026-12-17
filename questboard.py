@@ -1,0 +1,346 @@
+"""Accept selected quests and collect completed rewards. Adapted from MMacro by Manas."""
+from dataclasses import dataclass
+import time
+
+import numpy as np
+
+import fishing
+import game
+import ocr
+import points
+from localization import tr
+
+
+MAX_ACTIVE = 3
+MAX_PAGES = 12
+VISIT_INTERVAL = 60 * 60
+RETRY_INTERVAL = 15 * 60
+BADGE_INTERVAL = 30
+
+TITLES = {
+    "aura": [f"{tier} Hunt" for tier in ("Basic", "Epic", "Unique", "Legendary", "Mythic")],
+    "biome": [f"{name} Breakthrough" for name in (
+        "Windy", "Snowy", "Rainy", "Sandstorm", "Hell", "Starfall", "Corruption", "Null", "Heaven")],
+    "meditation": ["Meditation I", "Meditation II"],
+    "fishing": ["River Angler", "Minnow Rookie", "Deep-Sea Hunter", "Legendary Fisher"],
+    "delivery": [f"Delivery {level}" for level in ("I", "II", "III", "IV", "V")],
+    "resonance": [f"Resonance of {name}" for name in (
+        "Wind", "Frost", "Sea", "Sand", "Flame", "Star", "Darkness", "Corruption")],
+    "player": ["Player Hunt"],
+    "other": ["A symbol of luck", "Finding a person"],
+}
+KNOWN = {game.fold(name): (kind, name) for kind, names in TITLES.items() for name in names}
+
+
+@dataclass(frozen=True)
+class Paper:
+    title: str
+    kind: str | None
+    action: str  # accept, claim or active (unlit Claim Rewards)
+
+
+def identify(title):
+    """Only take known board titles. Tasks and rewards can name a different category."""
+    title = title.strip()
+    base, _, number = title.partition("#")
+    kind, name = KNOWN.get(game.fold(base), (None, base.strip()))
+    return kind, name + (" #" + number.strip() if number else "")
+
+
+def panel_box(window):
+    width = min(0.20 * window.width, 0.623 * 0.60 * window.height)
+    height = width / 0.623
+    right = window.x + 0.98 * window.width
+    middle = window.y + window.height / 2
+    return int(right - width), int(middle - height / 2), int(right), int(middle + height / 2)
+
+
+def read_panel(rgb):
+    """Read both buttons and the title from one frame of the right-hand panel."""
+    height, width = rgb.shape[:2]
+
+    def crop(x0, y0, x1, y1):
+        return rgb[int(y0 * height):int(y1 * height), int(x0 * width):int(x1 * width)]
+
+    if (game.fold(ocr.read_word(crop(.05, .20, .95, .33))) != game.fold("Objects")
+            or game.fold(ocr.read_word(crop(.58, .915, .90, .975))) != game.fold("Dismiss")):
+        return None
+    title = ocr.read_word(crop(.02, .04, .98, .15))
+    if not game.fold(title):
+        return None
+    kind, title = identify(title)
+    left = crop(.055, .91, .48, .98)
+    label = game.fold(ocr.read_word(left))
+    r, g, b = left.astype(np.int16).transpose(2, 0, 1)
+    if label == game.fold("Accept") and ((g > 190) & (g - r > 90) & (g - b > 85)).mean() > .02:
+        return Paper(title, kind, "accept")
+    if label == game.fold("Claim Rewards"):
+        lit = ((r > 200) & (g > 145) & (g - b > 75) & (r - b > 100)).mean() > .02
+        return Paper(title, kind, "claim" if lit else "active")
+    return None
+
+
+def read_paper(window):
+    return read_panel(game.grab(panel_box(window)))
+
+
+def board_prompt():
+    words = ocr.read_lines(game.grab(game.client_box((.25, .31, .78, .70))))
+    return (any(game.fuzzy_same(word, "Quest Board") for word in words)
+            and any(game.fuzzy_same(word, "See Quests") for word in words))
+
+
+def board_exit():
+    # The translucent automatic rejoin notice can run through the word Exit.
+    rgb = game.grab(game.client_box((.47, .853, .53, .887)))
+    ink = (rgb.min(axis=2) > 180).astype(np.uint8) * 255
+    return game.fold(ocr.read_word(np.repeat(ink[..., None], 3, axis=2))) == "exit"
+
+
+def quests_button():
+    """Quests sits one row below Inventory, at the same spacing as Collection."""
+    inventory = points.box("mainInterfaceInventory")
+    collection = points.box("mainInterfaceCollection")
+    if not inventory or not collection:
+        return None
+    step = inventory[1] - collection[1]
+    return inventory[0], inventory[1] + step, inventory[2], inventory[3] + step
+
+
+def badge():
+    box = quests_button()
+    if not box:
+        return False
+    side, x, y = box[2] - box[0], box[2], box[1]
+    rgb = game.grab((x - side * 3 // 10, y - side // 8, x + side // 8, y + side * 3 // 10))
+    r, g, b = rgb.astype(np.int16).transpose(2, 0, 1)
+    red = (r > 200) & (g < 140) & (b < 150) & (r - g > 90)
+    # A red biome behind the HUD is not a notification.
+    return .07 < red.mean() < .46 and red[:2].mean() < .15 and red[-2:].mean() < .15
+
+
+def clear_badge(window, halt):
+    """An acceptance sets the same dot as a completion. Open Quests once to clear it."""
+    box = quests_button()
+    if not box or not badge() or halt():
+        return
+    at = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    area = (window.x + round(.45 * window.width), window.y + window.height // 2 - round(.137 * window.width),
+            window.x + round(.55 * window.width), window.y + window.height // 2 - round(.115 * window.width))
+
+    def shown():
+        return game.fold(ocr.read_word(game.grab(area))) == game.fold("Quests")
+
+    if game.desktop.foreground() != window or not fishing.click_with_hover(at, halt, device_motion=True):
+        return
+    if not fishing.nap(.8, halt) or not fishing._until(shown, 2, halt):
+        if not halt():
+            raise RuntimeError(tr("Не удалось распознать окно Quests."))
+        return
+    if (game.desktop.foreground() != window or not fishing.click_with_hover(at, halt, device_motion=True)
+            or not fishing.nap(.8, halt) or shown()) and not halt():
+        raise RuntimeError(tr("Не удалось закрыть окно Quests."))
+
+
+def wait_paper(window, halt, *, previous=None, timeout=4):
+    end = time.monotonic() + timeout
+    while not halt() and time.monotonic() < end:
+        paper = read_paper(window)
+        if paper is not None and paper != previous:
+            return paper
+        if not fishing.nap(.2, halt):
+            break
+    return None
+
+
+def press(window, paper, halt, say):
+    """Only the left action button is actionable. Verify it again after hovering."""
+    if paper.action not in ("accept", "claim") or halt():
+        return False
+    x0, y0, x1, y1 = panel_box(window)
+    at = round(x0 + .265 * (x1 - x0)), round(y0 + .945 * (y1 - y0))
+    game.move_to(*at, settle=.24, device_motion=True)
+    if (halt() or read_paper(window) != paper or halt()
+            or game.desktop.foreground() != window or not game.desktop.click_at(*at)):
+        return False
+    # A notice temporarily covers the left button.
+    if not fishing.nap(1.5, halt):
+        return False
+    result = wait_paper(window, halt, previous=paper)
+    if paper.action == "accept":
+        ok = bool(result and result.title == paper.title and result.action in ("active", "claim"))
+        message = "Задание принято — {title}."
+    else:
+        ok = bool(result and result.title != paper.title)
+        message = "Награда получена — {title}."
+    if ok:
+        say(tr(message, title=paper.title))
+    elif not halt():
+        say(tr("Доска не подтвердила действие с заданием «{title}».", title=paper.title))
+    return ok
+
+
+def board_route(vip):
+    """From a squared camera, line up against the step, back up and jump over it."""
+    events = []
+    start = 0.0
+    for key, duration in (("d", 1.1), ("s", 4.4), ("w", 0.15), ("s", 2.4)):
+        events.append((start, "down", key))
+        end = start + duration * (1 if vip else 1.25)
+        events.append((end, "up", key))
+        start = end + 0.1
+    jump = events[-2][0]
+    return events[:-1] + [(jump, "down", " "), (jump + 0.15, "up", " "), events[-1]]
+
+
+def turn_to_board(halt):
+    """The character approaches backwards. Retry a dropped arrow press at most twice."""
+    def view():
+        return game.grab(game.client_box((0.1, 0.15, 0.9, 0.85)))[::16, ::16].mean(axis=2)
+
+    before = view()
+    for _ in range(3):
+        if halt() or not fishing.walk([(0, "down", "left"), (1.5, "up", "left")], halt):
+            return False
+        if not fishing.nap(0.5, halt):
+            return False
+        after = view()
+        if after.shape != before.shape:
+            return False
+        if np.abs(after - before).mean() > 5:
+            return True
+    return False
+
+
+def walk_to_board(vip, halt):
+    return (game.align_camera(halt) and fishing.nap(0.5, halt)
+            and fishing.walk(board_route(vip), halt) and fishing.nap(0.5, halt)
+            and turn_to_board(halt))
+
+
+def next_page(window, halt):
+    at = window.x + round(.709 * window.width), window.y + window.height // 2
+    return (not halt() and game.desktop.foreground() == window and board_exit()
+            and fishing.click_with_hover(at, halt, device_motion=True) and fishing.nap(1, halt))
+
+
+def review(window, halt, say, picked, claim):
+    """Count active papers on the board itself. The Quests menu can hide rows below the fold."""
+    seen = {}
+    for _ in range(MAX_PAGES):
+        paper = wait_paper(window, halt)
+        if paper is None:
+            return False
+        if paper.title in seen:
+            break
+        if claim and paper.action == "claim":
+            if not press(window, paper, halt, say):
+                return False
+            # Claim removes the paper and shows its neighbour without an arrow press.
+            continue
+        seen[paper.title] = paper
+        if not next_page(window, halt):
+            return False
+    else:
+        return False
+
+    active = sum(p.action != "accept" for p in seen.values())
+    wanted = {p for p in seen.values() if p.action == "accept" and p.kind in picked}
+    say(tr("Занято мест на доске — {count} из {limit}.", count=active, limit=MAX_ACTIVE))
+    for _ in range(len(seen)):
+        if not wanted or active >= MAX_ACTIVE:
+            break
+        paper = wait_paper(window, halt)
+        if paper is None:
+            return False
+        if paper in wanted:
+            if not press(window, paper, halt, say):
+                return False
+            wanted.remove(paper)
+            active += 1
+            if not wanted or active >= MAX_ACTIVE:
+                break
+        if not next_page(window, halt):
+            return False
+    return active >= MAX_ACTIVE or not wanted
+
+
+def open_board(window, halt, vip, say):
+    if not fishing.dismiss_catch_result(halt):
+        if halt():
+            return False
+        raise RuntimeError(tr("Не удалось закрыть окно результата рыбалки."))
+    if read_paper(window) and board_exit():
+        return True
+    if not fishing.close_aura_storage(halt):
+        if halt():
+            return False
+        raise RuntimeError(tr("Не удалось закрыть окно перед походом к доске."))
+    for attempt in (1, 2):
+        if halt():
+            return False
+        say(tr("Иду к доске квестов. Попытка {attempt} из 2.", attempt=attempt))
+        if (not fishing.respawn(halt) or not game.handle_daily_rewards(halt, say)
+                or not walk_to_board(vip, halt)):
+            continue
+        if not game.handle_daily_rewards(halt, say):
+            return False
+        # A cast left by the previous session may fail during the walk, after respawn.
+        if not fishing.dismiss_catch_result(halt):
+            if halt():
+                return False
+            raise RuntimeError(tr("Не удалось закрыть окно результата рыбалки."))
+        for _ in range(2):
+            if not fishing._until(board_prompt, 3, halt) or halt():
+                break
+            game.tap("e", hold=.17)
+            if wait_paper(window, halt) is not None or (not halt() and board_exit()):
+                return True
+    return False
+
+
+def close_board(window, halt):
+    if halt() or game.desktop.foreground() != window:
+        return False
+    if not board_exit():
+        return read_paper(window) is None and board_prompt()
+    at = window.x + window.width // 2, window.y + round(.87 * window.height)
+    if not fishing.click_with_hover(at, halt, device_motion=True) or not fishing.nap(1, halt):
+        return False
+    return not board_exit() and read_paper(window) is None
+
+
+class QuestBoard:
+    def __init__(self, vip, picked, claim):
+        self.vip = vip
+        self.picked = frozenset(picked)
+        self.claim = claim
+        self.next_visit = 0.0
+        self.check_badge_at = 0.0
+        self.had_badge = False
+
+    def due(self):
+        now = time.monotonic()
+        if self.claim and now >= self.check_badge_at and now < self.next_visit:
+            self.check_badge_at = now + BADGE_INTERVAL
+            current = badge()
+            if current and not self.had_badge:
+                self.next_visit = now
+            self.had_badge = current
+        return now >= self.next_visit
+
+    def visit(self, halt, say):
+        window = game.desktop.require_foreground()
+        complete = False
+        if open_board(window, halt, self.vip, say):
+            complete = review(window, halt, say, self.picked, self.claim)
+            if not halt() and not close_board(window, halt):
+                raise RuntimeError(tr("Не удалось подтвердить закрытие доски квестов."))
+            if self.claim and complete and not halt():
+                clear_badge(window, halt)
+        if not halt():
+            self.next_visit = time.monotonic() + (VISIT_INTERVAL if complete else RETRY_INTERVAL)
+            self.check_badge_at = time.monotonic() + BADGE_INTERVAL if complete else self.next_visit
+            self.had_badge = self.claim and badge()
+            say(tr("Доска проверена. Следующий визит через час.") if complete else
+                tr("Не удалось проверить всю доску. Повторю через 15 минут."))

@@ -203,7 +203,7 @@ class RecoveryTests(unittest.TestCase):
         args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25)
         menu = self.original.read(TELEPORT).read(join(SECOND)).read(ACCEPTED).read(PRESENCE % "In Main Menu")
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, board):
             self.assertFalse(halt())
             if log.session == self.original:
                 log.session = menu
@@ -287,7 +287,7 @@ class RecoveryTests(unittest.TestCase):
         fisher.failure = "stale failure"
         steps = []
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, board):
             steps.append(fisher)
             if len(steps) == 1:
                 log.session = arrived(self.lost, FIRST)

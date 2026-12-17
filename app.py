@@ -21,6 +21,7 @@ from merchant_watch import MerchantWatch
 import ocr
 import player_list
 import private_server
+import questboard
 from localization import tr
 from runtime_paths import VERSION
 
@@ -131,7 +132,9 @@ class AntiAfk:
 
 def run_macro(args, stop, log, report=say, notifier=None):
     controllers = enabled_controllers(args)
-    if not (args.fishing or controllers or args.anti_afk):
+    board = (questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests)
+             if args.quest_board or args.claim_quests else None)
+    if not (args.fishing or controllers or args.anti_afk or board):
         stop.wait()
         return 0
     if args.wait:
@@ -158,7 +161,7 @@ def run_macro(args, stop, log, report=say, notifier=None):
                       window=tr(game.desktop.game_window_label)))
             return 1
 
-    if args.fishing:
+    if args.fishing or board:
         ocr.reader()
     restarts = aura_restart_count()
     unequip_on_spawn = restarts < MAX_AURA_RESTARTS
@@ -168,11 +171,11 @@ def run_macro(args, stop, log, report=say, notifier=None):
                              unequip_on_spawn=unequip_on_spawn, before_cast=before_cast)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
-    return run_game_session(args, stop, log, report, notifier, fisher, due, restarts, anti_afk=anti_afk)
+    return run_game_session(args, stop, log, report, notifier, fisher, due, restarts, anti_afk=anti_afk, board=board)
 
 
-def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *, anti_afk=None):
-    verify_server = fisher is not None or bool(due)
+def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *, anti_afk=None, board=None):
+    verify_server = fisher is not None or bool(due) or board is not None
     target_window = game.desktop.foreground()
     if target_window is None:
         raise NotFocused(tr("Игровое окно потеряло фокус"))
@@ -215,7 +218,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
             error = failure = None
             try:
                 failure = run_game_actions(
-                    stop, log, report, notifier, fisher, due, restarts, interrupted, anti_afk=anti_afk,
+                    stop, log, report, notifier, fisher, due, restarts, interrupted, anti_afk=anti_afk, board=board,
                 )
             except (NotFocused, fishing.AuraStorageError) as exc:
                 error = exc
@@ -340,7 +343,7 @@ def wait_for_reconnect(stop, log, report, generation, expected_job, target_windo
     return None
 
 
-def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None):
+def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk=None, board=None):
     failed_spot = 0
     if restarts and not fishing.close_aura_storage(halt):
         if halt():
@@ -351,10 +354,19 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
     while not halt():
         if game.desktop.foreground() is None:
             raise NotFocused(tr("Игровое окно потеряло фокус"))
-        if (fisher is not None or due) and not game.handle_daily_rewards(halt, report):
+        board_due = board is not None and board.due()
+        if (fisher is not None or due or board_due) and not game.handle_daily_rewards(halt, report):
             if halt():
                 break
             return tr("Не удалось обработать окно ежедневной награды.")
+        if board_due and (fisher is None or not fisher.line_out):
+            board.visit(halt, report)
+            if fisher is not None:
+                # The visit moves the character. Keep the existing catch and sale counters.
+                fisher.at_spot = fisher.spawn_ready = fisher.pause = False
+            if anti_afk:
+                anti_afk.reset()
+            continue
         if fisher is not None and not fisher.at_spot:
             if not fisher.prepare_spawn(halt):
                 if halt():
@@ -408,7 +420,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             else:
                 stop.wait(0.5)
             continue
-        fisher.pause = bool(term)
+        fisher.pause = bool(term or board_due)
         progressed = fisher.step(halt, wait=2)
         if fisher.failure:
             return tr("Рыбалка остановлена: {reason}", reason=fisher.failure)
@@ -495,7 +507,11 @@ def main():
     parser = argparse.ArgumentParser(description=tr("NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc"))
     parser.add_argument("--version", action="version", version=f"NLMacro {VERSION}")
     parser.add_argument("mode", choices=("run", "stop", "monitor", "check"))
-    parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут рыбалки"))
+    parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут"))
+    parser.add_argument("--quest-board", nargs="*", choices=tuple(desktop_config.QUEST_KINDS), metavar="KIND",
+                        help=tr("принимать задания выбранных типов. Доступны {kinds}",
+                                kinds=", ".join(desktop_config.QUEST_KINDS)))
+    parser.add_argument("--claim-quests", action="store_true", help=tr("забирать награды на доске квестов"))
     parser.add_argument("--sell-every", type=int, default=25, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
     parser.add_argument("--wait", type=int, default=30, metavar="SEC", help=tr("время на переключение на окно игры"))
@@ -518,6 +534,11 @@ def main():
     watch_chat = False
     if args.desktop_config:
         config = desktop_config.load()
+        if args.quest_board is None and config["quest_board"]:
+            args.quest_board = desktop_config.quest_kinds(config)
+            if not args.quest_board:
+                parser.error(tr("Выбери хотя бы один тип задания на вкладке «Квесты»."))
+        args.claim_quests = args.claim_quests or config["quest_claim"]
         args.fishing = args.fishing and config["fishing"]
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]
         args.strange_controller = args.strange_controller and config["strange_controller"]
@@ -535,6 +556,10 @@ def main():
                 webhook = discord_notify.webhook_settings(config)
             except ValueError as error:
                 parser.error(str(error))
+    if args.quest_board is None:
+        args.quest_board = ()
+    elif not args.quest_board:
+        args.quest_board = desktop_config.DEFAULT_QUESTS
     if args.no_items:
         args.biome_randomizer = args.strange_controller = False
     if args.sell_every < 0 or args.wait < 0:
@@ -554,7 +579,8 @@ def main():
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
-    track_session = args.mode == "run" and bool(args.fishing or args.anti_afk or enabled_controllers(args))
+    track_session = args.mode == "run" and bool(
+        args.fishing or args.anti_afk or args.quest_board or args.claim_quests or enabled_controllers(args))
     log_paths = [args.log_file] if args.log_file else args.log_dir
     log = biome.BiomeLog(log_paths, track_session=track_session)
     if args.mode == "monitor":
@@ -565,7 +591,7 @@ def main():
         follow(log, stop, merchants=merchants)
         return 0
     missing = ([tool for tool in game.desktop.commands if shutil.which(tool) is None]
-               if args.mode == "check" or args.fishing or args.anti_afk or enabled_controllers(args) else [])
+               if args.mode == "check" or track_session else [])
     if missing:
         say(tr("Не найдены команды: ") + ", ".join(missing))
         return 1

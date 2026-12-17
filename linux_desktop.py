@@ -44,6 +44,7 @@ BUTTONS = {name: getattr(ecodes, "BTN_" + name.upper()) for name in ("left", "ri
 KEYS = {
     " ": ecodes.KEY_SPACE, "shift": ecodes.KEY_LEFTSHIFT, "ctrl": ecodes.KEY_LEFTCTRL,
     "esc": ecodes.KEY_ESC, "enter": ecodes.KEY_ENTER, "backspace": ecodes.KEY_BACKSPACE,
+    "left": ecodes.KEY_LEFT,
     "delete": ecodes.KEY_DELETE, "-": ecodes.KEY_MINUS, "=": ecodes.KEY_EQUAL,
     ".": ecodes.KEY_DOT, "/": ecodes.KEY_SLASH, "\\": ecodes.KEY_BACKSLASH,
     **{c: getattr(ecodes, "KEY_" + c.upper()) for c in "abcdefghijklmnopqrstuvwxyz0123456789"},

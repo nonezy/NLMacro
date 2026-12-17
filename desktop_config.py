@@ -8,6 +8,17 @@ from desktop_environment import DESKTOP_MODES
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop-beta.json"
 LANGUAGES = {"ru": "Русский", "en": "English"}
+QUEST_KINDS = {
+    "aura": "Охота за аурами",
+    "biome": "Прорыв в биоме",
+    "meditation": "Медитация",
+    "fishing": "Рыбалка",
+    "delivery": "Доставка",
+    "resonance": "Резонанс",
+    "player": "Охота на игроков",
+    "other": "Клевер и Джестер",
+}
+DEFAULT_QUESTS = ("aura", "biome", "meditation")
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
 NOTIFICATION_LABELS = {
     "notify_biome_start": "Начало биома",
@@ -23,6 +34,9 @@ DEFAULTS = {
     "desktop_mode": "auto",
     "language": "ru",
     "fishing": True,
+    "quest_board": False,
+    "quest_claim": False,
+    **{f"quest_{kind}": kind in DEFAULT_QUESTS for kind in QUEST_KINDS},
     "biome_randomizer": True,
     "strange_controller": True,
     "anti_afk": False,
@@ -37,6 +51,10 @@ DEFAULTS = {
     "merchant_chat_ocr": True,
     **dict.fromkeys(NOTIFICATION_LABELS, True),
 }
+
+
+def quest_kinds(settings):
+    return tuple(kind for kind in QUEST_KINDS if settings[f"quest_{kind}"])
 
 
 def load():

@@ -105,8 +105,10 @@ class Window:
         tabs.pack(fill="x")
         macro = ttk.Frame(tabs)
         notifications = ttk.Frame(tabs)
+        quests = ttk.Frame(tabs)
         tabs.add(macro, text=tr("Макрос"))
         tabs.add(notifications, text=tr("Уведомления"))
+        tabs.add(quests, text=tr("Квесты"))
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
@@ -132,6 +134,20 @@ class Window:
         self.language_choice.current(LANGUAGE_IDS.index(self.config["language"]))
         self.language_choice.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
+
+        board = self.section(quests, tr("Доска квестов"))
+        self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
+        self.check(board, tr("Забирать награды за все выполненные задания"), "quest_claim", 2, 0, span=4)
+        ttk.Label(board, text=tr("Макрос проверяет доску при запуске и затем раз в час. "
+                                "Если у тебя есть VIP, включи VIP-маршрут на вкладке «Макрос»."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=3, column=0, columnspan=4, sticky="w", pady=4)
+        kinds = self.section(quests, tr("Какие задания принимать"))
+        kinds.columnconfigure((0, 2), weight=1, uniform="quest_columns")
+        for i, (kind, label) in enumerate(desktop_config.QUEST_KINDS.items()):
+            self.check(kinds, tr(label), f"quest_{kind}", 1 + i // 2, 2 * (i % 2))
+        ttk.Label(kinds, text=tr("Одновременно можно взять до трёх заданий. "
+                                "Макрос не отклоняет задания и не тратит предметы на их выполнение."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=5, column=0, columnspan=4, sticky="w", pady=(8, 2))
 
         discord = ttk.Frame(notifications, style="Card.TFrame", padding=(12, 8))
         discord.pack(fill="x", pady=(0, 9))
@@ -255,6 +271,8 @@ class Window:
             settings = {key: field.get() for key, field in self.fields.items()}
             settings["desktop_mode"] = DESKTOP_MODE_IDS[self.desktop_mode.current()]
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
+            if settings["quest_board"] and not desktop_config.quest_kinds(settings):
+                raise ValueError(tr("Выбери хотя бы один тип задания на вкладке «Квесты»."))
             try:
                 settings["sell_every"] = int(settings["sell_every"])
                 if settings["sell_every"] < 0:
@@ -411,7 +429,8 @@ class Window:
         self.biome.set("—")
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
-        if any(self.fields[key].get() for key in ("fishing", "biome_randomizer", "strange_controller", "anti_afk")):
+        if any(self.fields[key].get() for key in (
+                "fishing", "biome_randomizer", "strange_controller", "anti_afk", "quest_board", "quest_claim")):
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))

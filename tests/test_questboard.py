@@ -1,0 +1,237 @@
+from threading import Event
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+import app
+import desktop_config as config
+import fishing
+import game
+from linux_desktop import Window
+import questboard as qb
+
+
+WINDOW = Window("0x1", 0, 0, 1920, 1080, "nightcap")
+OFFER = qb.Paper("Minnow Rookie", "fishing", "accept")
+ACTIVE = qb.Paper(OFFER.title, OFFER.kind, "active")
+DONE = qb.Paper("Legendary Fisher", "fishing", "claim")
+OTHER = qb.Paper("Resonance of Wind", "resonance", "accept")
+
+
+def running():
+    return False
+
+
+class RecognitionTests(unittest.TestCase):
+    def test_cli_and_profile_make_accept_and_claim_independent(self):
+        for extra, overrides, picked, claim in (
+            ([], {}, (), False),
+            (["--quest-board"], {}, config.DEFAULT_QUESTS, False),
+            (["--claim-quests"], {}, (), True),
+            (["--quest-board", "fishing", "resonance"], {}, ("fishing", "resonance"), False),
+            (["--desktop-config"], {"quest_claim": True}, (), True),
+            (["--desktop-config"], {"quest_board": True, "quest_claim": True,
+                                    "quest_aura": False}, ("biome", "meditation"), True),
+        ):
+            with (self.subTest(extra=extra, overrides=overrides),
+                  patch.object(app.sys, "argv", ["mmacro", "run", "--no-fishing", "--no-items", *extra]),
+                  patch.object(config, "load", return_value={**config.DEFAULTS, **overrides}),
+                  patch.object(app.signal, "signal"), patch.object(app, "run_instance", return_value=0) as run,
+                  patch.object(game.desktop, "commands", ()), patch.object(game.desktop, "close"),
+                  patch.object(game, "ABORT", False), patch.object(app, "say")):
+                self.assertEqual(app.main(), 0)
+                args, _, log = run.call_args.args[:3]
+                self.assertEqual(tuple(args.quest_board), picked)
+                self.assertEqual(args.claim_quests, claim)
+                self.assertEqual(log.track_session, bool(picked or claim))
+
+    def test_title_and_number_not_objective_decide_category(self):
+        for title, expected in (
+            ("Legendory Fisher", "fishing"), ("Deep-Seo Hunter", "fishing"),
+            ("RoinyBreokthrough", "biome"), ("Ployer Hunt #1", "player"),
+            ("Delivery Il", "delivery"), ("Unique Hunt", "aura"),
+            ("A symbol of luck #1", "other"), ("Meditation II", "meditation"),
+            ("Resononce of Wind", "resonance"), ("Catch 5 fish", None),
+            ("Unknown Hunt", None), ("", None),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(qb.identify(title)[0], expected)
+        self.assertNotEqual(qb.identify("Player Hunt #1"), qb.identify("Player Hunt #2"))
+        self.assertEqual(set(qb.TITLES), set(config.QUEST_KINDS))
+
+    def test_panel_requires_both_markers_label_and_correct_colour(self):
+        for header, right, left, rgb, action in (
+            ("Objects", "Dismiss", "Accept", (65, 255, 75), "accept"),
+            ("Objects", "Dismiss", "CloimRewords", (255, 220, 0), "claim"),
+            ("Objects", "Dismiss", "Claim Rewards", (140, 115, 0), "active"),
+            ("Objects", "Dismiss", "Accept", (255, 0, 0), None),
+            ("Objects", "Dismiss", "Dismiss", (65, 255, 75), None),
+            ("Rewards", "Dismiss", "Accept", (65, 255, 75), None),
+            ("Objects", "", "Accept", (65, 255, 75), None),
+        ):
+            image = np.zeros((617, 384, 3), np.uint8)
+            image[579:590, 45:105] = rgb
+            with self.subTest(left=left, rgb=rgb), patch.object(
+                qb.ocr, "read_word", side_effect=[header, right, OFFER.title, left],
+            ):
+                paper = qb.read_panel(image)
+                self.assertEqual(paper and paper.action, action)
+
+    def test_panel_is_anchored_to_client_not_desktop(self):
+        self.assertEqual(qb.panel_box(WINDOW), (1497, 231, 1881, 848))
+        window = Window("0x2", -1600, 25, 3440, 1440)
+        left, top, right, bottom = qb.panel_box(window)
+        self.assertAlmostEqual((right - left) / (bottom - top), .623, places=2)
+        self.assertEqual((top, bottom), (313, 1177))
+        self.assertEqual(right, 1771)
+
+    def test_prompt_needs_quest_board_and_see_quests(self):
+        with patch.object(game, "grab"), patch.object(game, "client_box"), patch.object(
+            qb.ocr, "read_lines", side_effect=[["Quest Board"], ["See Quests"], ["Quest Board", "SeeQuests"]]
+        ):
+            self.assertFalse(qb.board_prompt())
+            self.assertFalse(qb.board_prompt())
+            self.assertTrue(qb.board_prompt())
+
+    def test_badge_ignores_red_scenery(self):
+        red = np.full((20, 20, 3), (255, 40, 60), np.uint8)
+        dot = np.zeros_like(red)
+        dot[3:13, 7:17] = red[3:13, 7:17]
+        with patch.object(qb, "quests_button", return_value=(10, 543, 58, 591)), patch.object(
+            game, "grab", side_effect=[red, dot]
+        ):
+            self.assertFalse(qb.badge())
+            self.assertTrue(qb.badge())
+
+    def test_vip_and_free_walk_have_balanced_keys_and_one_jump(self):
+        for vip, last in ((True, 8.35), (False, 10.3625)):
+            route = qb.board_route(vip)
+            self.assertAlmostEqual(route[-1][0], last)
+            self.assertEqual([key for _, what, key in route if what == "down"], list("dsws "))
+            self.assertEqual(sorted(key for _, what, key in route if what == "up"), sorted("dsws "))
+            self.assertAlmostEqual(route[-2][0] - route[-3][0], .15)
+
+
+class BoardTests(unittest.TestCase):
+    def setUp(self):
+        self.say = Mock()
+        self.enterContext(patch.object(fishing, "nap", return_value=True))
+        self.enterContext(patch.object(game.desktop, "foreground", return_value=WINDOW))
+        self.move = self.enterContext(patch.object(game, "move_to"))
+        self.click = self.enterContext(patch.object(game.desktop, "click_at", return_value=True))
+
+    def test_changed_title_showing_claim_or_stop_during_hover_blocks_click(self):
+        for paper in (OTHER, ACTIVE, None):
+            with patch.object(qb, "read_paper", return_value=paper):
+                self.assertFalse(qb.press(WINDOW, OFFER, running, self.say))
+        stop = Event()
+        self.move.side_effect = lambda *a, **k: stop.set()
+        self.assertFalse(qb.press(WINDOW, OFFER, stop.is_set, self.say))
+        self.assertFalse(qb.press(WINDOW, ACTIVE, running, self.say))
+        self.click.assert_not_called()
+
+    def test_accept_requires_same_title_and_changed_button(self):
+        for after in (ACTIVE, OTHER, OFFER, None):
+            with patch.object(qb, "read_paper", return_value=OFFER), patch.object(qb, "wait_paper", return_value=after):
+                self.assertEqual(qb.press(WINDOW, OFFER, running, self.say), after == ACTIVE)
+            self.click.assert_called_once_with(1599, 814)
+            self.click.reset_mock()
+
+    def test_claim_needs_the_paper_to_leave(self):
+        with patch.object(qb, "read_paper", return_value=DONE), patch.object(qb, "wait_paper", return_value=DONE):
+            self.assertFalse(qb.press(WINDOW, DONE, running, self.say))
+
+    def test_claim_before_accept_and_ignore_unselected_and_dim(self):
+        # A finished paper disappears immediately. No arrow click after a claim.
+        pages = [DONE, OTHER, OFFER, OTHER, OTHER, OFFER]
+        with patch.object(qb, "wait_paper", side_effect=pages), patch.object(
+            qb, "next_page", return_value=True
+        ) as arrow, patch.object(qb, "press", return_value=True) as press:
+            self.assertTrue(qb.review(WINDOW, running, self.say, {"fishing"}, True))
+            self.assertEqual([call.args[1] for call in press.call_args_list], [DONE, OFFER])
+            self.assertEqual(arrow.call_count, 3)
+
+    def test_full_slots_include_unclaimed_and_unselected_quests(self):
+        pages = [OFFER, DONE, qb.Paper("Delivery I", "delivery", "active"),
+                 qb.Paper("Meditation I", "meditation", "active"), OFFER]
+        with patch.object(qb, "wait_paper", side_effect=pages), patch.object(
+            qb, "next_page", return_value=True
+        ), patch.object(qb, "press") as press:
+            self.assertTrue(qb.review(WINDOW, running, self.say, {"fishing"}, False))
+            press.assert_not_called()
+
+    def test_unreadable_or_refused_paper_never_loops(self):
+        with patch.object(qb, "wait_paper", side_effect=[None, OFFER, OFFER, OFFER]), patch.object(
+            qb, "next_page", return_value=True
+        ), patch.object(qb, "press", return_value=False) as press:
+            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
+            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
+            press.assert_called_once()
+
+    def test_new_dot_only_triggers_when_collecting(self):
+        board = qb.QuestBoard(True, (), True)
+        board.next_visit = 3600
+        board.had_badge = True
+        with patch.object(qb, "badge", side_effect=[True, False, True]) as dot, patch.object(
+            qb.time, "monotonic", side_effect=[1, 2, 31, 61, 62]
+        ):
+            self.assertEqual([board.due() for _ in range(4)], [False, False, False, True])
+            board.claim, board.next_visit = False, 3600
+            self.assertFalse(board.due())
+            self.assertEqual(dot.call_count, 3)
+
+    def test_incomplete_board_retries_later_and_unclosed_board_stops_input(self):
+        board = qb.QuestBoard(True, {"fishing"}, True)
+        with (patch.object(qb, "open_board", side_effect=[False, True]),
+              patch.object(qb, "review", return_value=True),
+              patch.object(qb, "close_board", return_value=False), patch.object(qb, "badge", return_value=True),
+              patch.object(qb.time, "monotonic", return_value=5)):
+            board.visit(running, self.say)
+            self.assertEqual(board.next_visit, 905)
+            self.assertFalse(board.due())
+            with self.assertRaises(RuntimeError):
+                board.visit(running, self.say)
+
+    def test_result_appearing_during_walk_is_checked_before_interaction(self):
+        with (patch.object(qb, "read_paper", return_value=None),
+              patch.object(fishing, "dismiss_catch_result", side_effect=[True, False, True, True]) as dismiss,
+              patch.object(fishing, "close_aura_storage", return_value=True),
+              patch.object(fishing, "respawn", return_value=True),
+              patch.object(game, "handle_daily_rewards", return_value=True),
+              patch.object(qb, "walk_to_board", return_value=True),
+              patch.object(fishing, "_until", return_value=True),
+              patch.object(qb, "wait_paper", return_value=OFFER), patch.object(game, "tap") as tap):
+            with self.assertRaises(RuntimeError):
+                qb.open_board(WINDOW, running, True, self.say)
+            tap.assert_not_called()
+            self.assertTrue(qb.open_board(WINDOW, running, True, self.say))
+            self.assertEqual(dismiss.call_count, 4)
+            tap.assert_called_once_with("e", hold=.17)
+
+    def test_visit_waits_for_fish_and_keeps_counters(self):
+        stop = Event()
+        fisher = fishing.Fisher(say=self.say)
+        fisher.at_spot = fisher.line_out = True
+        fisher.sell_pending = False
+        fisher.caught, fisher.since_sell = 10, 4
+        board = Mock()
+
+        def finish(*args, **kwargs):
+            self.assertTrue(fisher.pause)
+            return fisher.finish_catch(stop.is_set, "caught", 2)
+
+        def visit(*args):
+            self.assertFalse(fisher.line_out)
+            stop.set()
+
+        board.visit.side_effect = visit
+        with patch.object(game, "handle_daily_rewards", return_value=True), patch.object(
+            fisher, "step", side_effect=finish
+        ):
+            app.run_game_actions(stop, SimpleNamespace(current="NORMAL"), self.say, None, fisher, {}, 0,
+                                 stop.is_set, board=board)
+        self.assertFalse(fisher.at_spot or fisher.spawn_ready or fisher.sell_pending)
+        self.assertEqual((fisher.caught, fisher.since_sell), (11, 5))
+        board.visit.assert_called_once()

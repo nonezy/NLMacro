@@ -17,6 +17,37 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Квесты": "Quests",
+    "Доска квестов": "Quest Board",
+    "Автоматически принимать задания": "Automatically accept quests",
+    "Забирать награды за все выполненные задания": "Claim rewards for all completed board quests",
+    "Макрос проверяет доску при запуске и затем раз в час. Если у тебя есть VIP, включи VIP-маршрут на вкладке «Макрос».":
+        "Checks the board at startup and once an hour. If you have VIP, enable the VIP route on the Macro tab.",
+    "Какие задания принимать": "Quests to accept",
+    "Охота за аурами": "Aura Hunt",
+    "Прорыв в биоме": "Biome Breakthrough",
+    "Медитация": "Meditation",
+    "Рыбалка": "Fishing",
+    "Доставка": "Delivery",
+    "Резонанс": "Resonance",
+    "Охота на игроков": "Player Hunt",
+    "Клевер и Джестер": "Clovers and Jester",
+    "Одновременно можно взять до трёх заданий. Макрос не отклоняет задания и не тратит предметы на их выполнение.":
+        "Up to three quests can be active. NLMacro never dismisses quests or spends items on them.",
+    "Выбери хотя бы один тип задания на вкладке «Квесты».": "Select at least one quest type on the Quests tab.",
+    "принимать задания выбранных типов. Доступны {kinds}": "accept selected quest types. Choices include {kinds}",
+    "забирать награды на доске квестов": "claim rewards from the Quest Board",
+    "Задание принято — {title}.": "Accepted {title}.",
+    "Награда получена — {title}.": "Claimed the reward for {title}.",
+    "Доска не подтвердила действие с заданием «{title}».": "Could not confirm the action on {title}.",
+    "Занято мест на доске — {count} из {limit}.": "Active board quests — {count} of {limit}.",
+    "Не удалось закрыть окно перед походом к доске.": "Could not close the open window before visiting the board.",
+    "Иду к доске квестов. Попытка {attempt} из 2.": "Walking to the Quest Board. Attempt {attempt} of 2.",
+    "Не удалось подтвердить закрытие доски квестов.": "Could not verify that the Quest Board closed.",
+    "Доска проверена. Следующий визит через час.": "Checked the board. Next scheduled visit in one hour.",
+    "Не удалось проверить всю доску. Повторю через 15 минут.": "Could not check the whole board. Retrying in 15 minutes.",
+    "Не удалось распознать окно Quests.": "Could not recognize the Quests menu.",
+    "Не удалось закрыть окно Quests.": "Could not close the Quests menu.",
     "Не удалось безопасно завершить работу с хранилищем аур.": "Could not safely finish the Aura Storage operation.",
     "Не удалось безопасно закрыть Aura Storage после перезапуска.": "Could not safely close Aura Storage after restarting.",
     "Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса.":

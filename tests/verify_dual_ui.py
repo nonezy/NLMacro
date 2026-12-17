@@ -43,6 +43,19 @@ def validate(w):
     w.update()
     w.update_idletasks()
     fields = app.fields
+    tabs.select(2)
+    w.update()
+    assert not fields["quest_board"].get() and not fields["quest_claim"].get()
+    fields["quest_board"].set(True)
+    for kind in config.QUEST_KINDS:
+        fields["quest_" + kind].set(False)
+    assert not app.save() and not config.load()["quest_board"]
+    fields["quest_fishing"].set(True)
+    fields["quest_claim"].set(True)
+    assert app.save() and config.quest_kinds(config.load()) == ("fishing",)
+    assert config.load()["quest_board"] and config.load()["quest_claim"]
+    tabs.select(1)
+    w.update()
     entries = {str(c.cget("textvariable")): c for c in widgets(w) if isinstance(c, ttk.Entry)}
     for key in dn.WEBHOOK_FIELDS:
         entry = entries[str(fields[key])]
