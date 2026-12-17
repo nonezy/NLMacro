@@ -11,10 +11,8 @@ import desktop_ui
 class BiteTests(unittest.TestCase):
     def test_light_at_icon_does_not_count_when_fish_button_is_back(self):
         with patch.object(fishing, "fcentre", return_value=(10, 10)), patch.object(
-            fishing, "pixel", return_value=(251, 251, 251)
+            fishing, "read_bite", return_value=(None, False, 251)
         ), patch.object(fishing, "dipped", True), patch.object(
-            fishing, "reel_measurement", return_value=None
-        ), patch.object(fishing, "catch_bar_up", return_value=False), patch.object(
             fishing, "_button_state", return_value="fish"
         ):
             self.assertFalse(fishing.bitten(0.1, lambda: False))

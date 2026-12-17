@@ -44,6 +44,8 @@ DEFAULTS = {
     "anti_afk_interval": 60,
     "vip": False,
     "sell_every": 25,
+    "sell_on_start": True,
+    "sell_limit": 0,
     "discord": False,
     "webhook_url": "",
     "webhook_url_2": "",
@@ -73,6 +75,9 @@ def load():
             saved.setdefault(key, saved["items"])
     settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
                 for key, value in DEFAULTS.items()}
+    if "sell_limit" in saved and type(saved["sell_limit"]) is not int:
+        # A damaged limit must not silently expand to selling every fish.
+        settings["sell_limit"] = -1
     if settings["desktop_mode"] not in DESKTOP_MODES:
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
     if settings["language"] not in LANGUAGES:

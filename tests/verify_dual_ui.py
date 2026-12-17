@@ -48,6 +48,13 @@ def validate(w):
     assert not fields["memory_match"].get()
     fields["memory_match"].set(True)
     assert app.save() and config.load()["memory_match"]
+    assert fields["sell_on_start"].get() and fields["sell_limit"].get() == "0"
+    fields["sell_on_start"].set(False)
+    for bad in ("-1", "101", "1.5", "invalid"):
+        fields["sell_limit"].set(bad)
+        assert not app.save() and config.load()["sell_on_start"]
+    fields["sell_limit"].set("2")
+    assert app.save() and config.load()["sell_limit"] == 2 and not config.load()["sell_on_start"]
     tabs.select(2)
     w.update()
     assert not fields["quest_board"].get() and not fields["quest_claim"].get()

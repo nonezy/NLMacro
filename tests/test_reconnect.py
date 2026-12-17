@@ -281,7 +281,7 @@ class RecoveryTests(unittest.TestCase):
         log = SimpleNamespace(session=self.original, identity=1)
         args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None,
                                vip=False, sell_every=25)
-        fisher = app.fishing.Fisher(say=self.report)
+        fisher = app.fishing.Fisher(say=self.report, sell_on_start=False, sell_limit=2)
         fisher.caught, fisher.since_sell = 100, 7
         fisher.at_spot = fisher.line_out = True
         fisher.failure = "stale failure"
@@ -295,7 +295,8 @@ class RecoveryTests(unittest.TestCase):
                 return "stale failure"
             self.assertFalse(halt())
             self.assertFalse(fisher.at_spot or fisher.line_out)
-            self.assertTrue(fisher.sell_pending)
+            self.assertFalse(fisher.sell_pending)
+            self.assertEqual(fisher.sell_limit, 2)
             self.assertEqual((fisher.caught, fisher.since_sell, fisher.failure), (100, 7, None))
             stop.set()
             return None

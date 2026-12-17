@@ -356,11 +356,11 @@ def bitten(within, halt, idle=0):
     white = cutoff(idle)
     end = time.perf_counter() + within
     while time.perf_counter() < end and not halt():
-        level = min(pixel(icon))
+        measurement, up, level = read_bite(icon)
         peak = max(peak, level)
         if level < white:
             dipped = True
-        if reel_measurement() is not None or catch_bar_up(True):
+        if measurement is not None or up:
             return True
         if dipped and level >= white:
             # A bright scene can light the icon position after the line has
@@ -601,13 +601,19 @@ def wait_state(want, seconds, halt):
     return st
 
 
-def catch_bar_up(new=False):
-    """Catch bar showing (a long light outline line)? None if unknown. `new` also wants it still empty inside."""
+def catch_region():
     b = fbox('fishingMinigameCatchBarOuter')
     if b is None:
         return None
     pad = max(3, b[3] - b[1])                                # windowed Roblox draws it a few px off
-    v = game.grab((b[0], b[1] - pad, b[2], b[3] + pad)).min(axis=2).astype(int)
+    return b[0], b[1] - pad, b[2], b[3] + pad
+
+
+def catch_visible(rgb, new=False):
+    """Is there a long light outline? A fresh catch bar also needs an empty interior."""
+    if rgb is None:
+        return None
+    v = rgb.min(axis=2)
     on = np.flatnonzero((v >= 120).mean(axis=1) >= 0.9)
     if not on.size:
         return False
@@ -615,15 +621,43 @@ def catch_bar_up(new=False):
     return not new or bool(rows.min() < rows.max() - 40)     # darker inside than its lines
 
 
-def reel_measurement():
+def marker_region():
     bar = fbox('fishingMinigameBarOuter')
     if not bar:
         return None
     l, t, r, b = bar
     sx, sy = (r - l) / 405, (b - t) / 21
-    box = (round(l - 13 * sx), round(t - 33 * sy),
-           round(l + 415 * sx), round(t + 20 * sy))
-    return fishing_hud.reel_geometry(game.grab(box))
+    return round(l - 13 * sx), round(t - 33 * sy), round(l + 415 * sx), round(t + 20 * sy)
+
+
+def hud_crops(*boxes):
+    """Read adjacent indicators together. Keep the captured pixels local to this decision."""
+    present = [box for box in boxes if box is not None]
+    if not present:
+        return (None,) * len(boxes)
+    left, top, right, bottom = zip(*present)
+    x, y = min(left), min(top)
+    rgb = game.grab((x, y, max(right), max(bottom)))
+    return tuple(None if box is None else rgb[box[1] - y:box[3] - y, box[0] - x:box[2] - x]
+                 for box in boxes)
+
+
+def read_bite(icon=None):
+    point = (icon[0], icon[1], icon[0] + 1, icon[1] + 1) if icon is not None else None
+    marker, catch, light = hud_crops(marker_region(), catch_region(), point)
+    measured = fishing_hud.reel_geometry(marker) if marker is not None else None
+    up = catch_visible(catch, new=True) if measured is None else None
+    return measured, up, int(light.min()) if light is not None else None
+
+
+def reel_measurement():
+    box = marker_region()
+    return fishing_hud.reel_geometry(game.grab(box)) if box is not None else None
+
+
+def catch_bar_up(new=False):
+    box = catch_region()
+    return catch_visible(game.grab(box), new) if box is not None else None
 
 
 def reel_fishsol(halt, position, initial):
@@ -663,10 +697,9 @@ def reel(halt):
     up = catch_bar_up(True)
     while not up and time.perf_counter() < end and not halt():
         time.sleep(0.02)
-        initial = reel_measurement()
+        initial, up, _ = read_bite()
         if initial is not None:
             return reel_fishsol(halt, park, initial)
-        up = catch_bar_up(True)
     if not up:
         return None                              # without the reel HUD a click could hit Exit
     bar = bar_rows(bar)
@@ -677,17 +710,18 @@ def reel(halt):
     clicks, end, seen, gone = 0, start + REEL_S, False, 0
     missing, plain = None, False
     while time.perf_counter() < end and not halt():
-        up = catch_bar_up()
+        good = colour is not None and not bad_colour(colour)
+        catch, img = hud_crops(catch_region(), bar if good else None)
+        up = catch_visible(catch)
         seen = seen or bool(up)
         gone = gone + 1 if seen and up is False else 0
         if gone >= GONE_LOOKS and time.perf_counter() - start >= REEL_MIN_S:
             break                                # don't click the catch window
-        if colour is None or bad_colour(colour):
+        if not good:
             fast_click()                         # no bar colour: click slow
             clicks += 1
             time.sleep(0.15)
             continue
-        img = game.grab(bar)
         span = run_span(img, colour)
         width = None if span is None else span[0]
         missing = None if width is not None else missing or time.perf_counter()
@@ -1334,9 +1368,13 @@ def unequip_first_aura(halt, say):
 
 
 class Fisher:
-    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None):
+    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None,
+                 sell_on_start=True, sell_limit=0):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
         self.sell_every = max(0, int(sell_every or 0))
+        if type(sell_limit) is not int or not 0 <= sell_limit <= SELL_MAX:
+            raise ValueError(tr('Укажи от 0 до 100 видов рыбы за продажу.'))
+        self.sell_limit = sell_limit
         global slow, bugged
         slow, bugged = 0.0, False
         self.say = say
@@ -1356,7 +1394,7 @@ class Fisher:
         self.incomplete_sales = 0
         self.after_sell = False
         self.failure = None
-        self.sell_pending = True
+        self.sell_pending = sell_on_start
         self.unbarred = None        # cast already logged as lit with no bar
 
     def cast(self, halt, *, approach=False):
@@ -1462,7 +1500,7 @@ class Fisher:
 
         sale_complete = False
         if selling:
-            sold, sale_complete = sell(halt, say=self.say)
+            sold, sale_complete = sell(halt, times=self.sell_limit, every=self.sell_limit == 0, say=self.say)
             if halt():
                 return False
             if sale_complete:

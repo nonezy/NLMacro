@@ -1,18 +1,20 @@
-# NLMacro Beta · 0.1.5-beta.4
+# NLMacro Beta · 0.1.5-beta.5
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.4)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.5)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.4/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.5/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.4`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.5`. Настройки сохранятся.
+
+**Рыбалка.** На вкладке **Макрос** можно пропустить продажу при старте и ограничить число видов рыбы за визит. [Настройки продажи](README.md#продажа-рыбы)
 
 **Memory Match.** На вкладке **Макрос** включи **Memory Match каждые 12 ч**. Макрос сам начнёт доступную партию и использует её ходы. [Как проходит партия](README.md#memory-match)
 
@@ -33,7 +35,9 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.4/instal
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.4` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.5` at the bottom of the window. Your settings are preserved.
+
+**Fishing.** Under **Macro**, skip the initial sale or limit how many fish types to sell per visit. [Fish sales](README.en.md#fish-sales)
 
 **Memory Match.** Enable **Memory Match every 12 hours** under **Macro**. This starts an available game and uses its chances. [How it plays](README.en.md#memory-match)
 

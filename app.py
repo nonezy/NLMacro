@@ -172,6 +172,7 @@ def run_macro(args, stop, log, report=say, notifier=None):
     anti_afk = AntiAfk(args.anti_afk_interval) if args.anti_afk else None
     before_cast = anti_afk.jump_if_due if anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
+                             sell_on_start=args.sell_on_start, sell_limit=args.sell_limit,
                              unequip_on_spawn=unequip_on_spawn, before_cast=before_cast)
               if args.fishing else None)
     due = dict.fromkeys(controllers, 0.0)
@@ -250,6 +251,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                     anti_afk.reset()
                 if fisher is not None:
                     fresh = fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
+                                           sell_on_start=fisher.sell_pending, sell_limit=fisher.sell_limit,
                                            unequip_on_spawn=fisher.unequip_on_spawn,
                                            before_cast=fisher.before_cast)
                     fresh.caught, fresh.since_sell = fisher.caught, fisher.since_sell
@@ -519,6 +521,10 @@ def main():
     parser.add_argument("--memory-match", action="store_true", help=tr("играть в Memory Match каждые 12 часов"))
     parser.add_argument("--sell-every", type=int, default=25, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
+    parser.add_argument("--no-initial-sale", action="store_false", dest="sell_on_start",
+                        help=tr("пропустить продажу рыбы при запуске"))
+    parser.add_argument("--sell-limit", type=int, default=None, metavar="N",
+                        help=tr("видов рыбы за один визит к Фларгу, 0 — все"))
     parser.add_argument("--wait", type=int, default=30, metavar="SEC", help=tr("время на переключение на окно игры"))
     log_source = parser.add_mutually_exclusive_group()
     log_source.add_argument("--log-dir", type=Path, action="append", help=tr("каталог Roblox Player logs"))
@@ -549,6 +555,9 @@ def main():
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]
         args.strange_controller = args.strange_controller and config["strange_controller"]
         args.vip, args.sell_every = config["vip"], config["sell_every"]
+        args.sell_on_start = args.sell_on_start and config["sell_on_start"]
+        if args.sell_limit is None:
+            args.sell_limit = config["sell_limit"]
         args.anti_afk, args.anti_afk_interval = config["anti_afk"], config["anti_afk_interval"]
         if args.mode == "run" and config["private_server"].strip():
             try:
@@ -562,6 +571,10 @@ def main():
                 webhook = discord_notify.webhook_settings(config)
             except ValueError as error:
                 parser.error(str(error))
+    if args.sell_limit is None:
+        args.sell_limit = 0
+    if not 0 <= args.sell_limit <= fishing.SELL_MAX:
+        parser.error(tr("Укажи от 0 до 100 видов рыбы за продажу."))
     if args.quest_board is None:
         args.quest_board = ()
     elif not args.quest_board:

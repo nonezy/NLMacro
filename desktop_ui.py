@@ -122,18 +122,23 @@ class Window:
             row=4, column=1, sticky="w", padx=8)
         ttk.Label(play, text=tr("0 — продавать при полной сумке"), style="CardMuted.TLabel").grid(
             row=4, column=2, columnspan=2, sticky="w")
-        self.check(play, tr("Memory Match каждые 12 ч"), "memory_match", 5, 0, span=4)
+        self.check(play, tr("Memory Match каждые 12 ч"), "memory_match", 5, 0)
+        self.check(play, tr("Продать рыбу при старте"), "sell_on_start", 5, 2)
+        ttk.Label(play, text=tr("Видов за продажу"), style="Card.TLabel").grid(row=6, column=0, sticky="w")
+        ttk.Entry(play, textvariable=self.fields["sell_limit"], width=6).grid(row=6, column=1, sticky="w", padx=8)
+        ttk.Label(play, text=tr("0 — продать все виды рыбы"), style="CardMuted.TLabel").grid(
+            row=6, column=2, columnspan=2, sticky="w")
         ttk.Label(play, text=tr("Рабочее окружение"), style="Card.TLabel").grid(
-            row=6, column=0, sticky="w", pady=(5, 0))
+            row=7, column=0, sticky="w", pady=(5, 0))
         self.desktop_mode = ttk.Combobox(play, values=tuple(map(tr, DESKTOP_MODES.values())), state="readonly", width=16)
         self.desktop_mode.current(DESKTOP_MODE_IDS.index(self.config["desktop_mode"]))
-        self.desktop_mode.grid(row=6, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.desktop_mode.grid(row=7, column=1, columnspan=2, sticky="w", pady=(5, 0))
         ttk.Label(play, text=tr("Язык / Language"), style="Card.TLabel").grid(
-            row=7, column=0, sticky="w", pady=(5, 0))
+            row=8, column=0, sticky="w", pady=(5, 0))
         self.language_choice = ttk.Combobox(play, values=tuple(desktop_config.LANGUAGES.values()),
                                             state="readonly", width=16)
         self.language_choice.current(LANGUAGE_IDS.index(self.config["language"]))
-        self.language_choice.grid(row=7, column=1, columnspan=2, sticky="w", pady=(5, 0))
+        self.language_choice.grid(row=8, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
 
         board = self.section(quests, tr("Доска квестов"))
@@ -280,6 +285,12 @@ class Window:
                     raise ValueError
             except ValueError:
                 raise ValueError(tr("Укажи число уловов от 0 и выше.")) from None
+            try:
+                settings["sell_limit"] = int(settings["sell_limit"])
+                if not 0 <= settings["sell_limit"] <= 100:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(tr("Укажи от 0 до 100 видов рыбы за продажу.")) from None
             try:
                 settings["anti_afk_interval"] = int(settings["anti_afk_interval"])
                 if settings["anti_afk_interval"] < 1:

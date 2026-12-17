@@ -17,6 +17,12 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Продать рыбу при старте": "Sell fish on startup",
+    "Видов за продажу": "Fish types per visit",
+    "0 — продать все виды рыбы": "0 — sell all fish types",
+    "Укажи от 0 до 100 видов рыбы за продажу.": "Enter 0 to 100 fish types per visit.",
+    "пропустить продажу рыбы при запуске": "skip the initial fish sale",
+    "видов рыбы за один визит к Фларгу, 0 — все": "fish types per visit to Flarg, 0 for all",
     "играть в Memory Match каждые 12 часов": "play Memory Match every 12 hours",
     "Memory Match каждые 12 ч": "Memory Match every 12 hours",
     "На экране уже есть партия Memory Match. Заверши её перед запуском.":

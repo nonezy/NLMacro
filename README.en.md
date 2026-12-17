@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.4/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.5/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.4)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.5)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -148,6 +148,18 @@ When a selected merchant arrives, look for **Merchant arrived** in the NLMacro s
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
 
+## Fish sales
+
+Under **Macro**, enable fishing and check three settings.
+
+- **Sell fish on startup** is on by default. Turn it off to pass Flarg without opening the shop on the first trip.
+- **Catches before selling** sets the interval after the first cast. The default is 25. Set it to zero to sell only when the bag is full after that.
+- **Fish types per visit** limits each sale to 1–100 types. NLMacro sells the entire stack of each of the first types in the shop. Zero keeps the default of selling all types.
+
+This limit applies to initial and full-bag visits too. Fishing stops if the bag is still full after a confirmed sale. Reconnecting preserves the catch count and any pending sale.
+
+NLMacro checks the bite icon and both bars in a single frame. When reeling by color, it reads both bars together.
+
 ## Quest Board
 
 Both switches on the **Quests** tab are off by default. Enable either or both.
@@ -176,6 +188,7 @@ On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Con
 | `./mmacro --version` | Print the installed version |
 | `./mmacro check` | Check window capture, input setup, and OCR |
 | `./mmacro run` | Start the macro |
+| `./mmacro run --no-initial-sale --sell-every 10 --sell-limit 2` | Skip the initial sale and sell up to two fish types after ten catches or when full |
 | `./mmacro run --no-fishing --no-items --memory-match` | Visit Memory Match and play if available |
 | `./mmacro run --no-fishing --no-items --quest-board fishing meditation --claim-quests` | Accept fishing and meditation quests and collect completed rewards |
 | `./mmacro run --no-fishing --no-items` | Monitor without game input |
