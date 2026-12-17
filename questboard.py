@@ -59,19 +59,33 @@ def read_panel(rgb):
     return paper
 
 
+def _white_text(rgb, threshold=180):
+    """Keep the UI lettering when a translucent event banner crosses the board."""
+    ink = (rgb.min(axis=2) > threshold).astype(np.uint8) * 255
+    return ocr.read_word(np.repeat(ink[..., None], 3, axis=2)) if ink.any() else ""
+
+
 def _parse_panel(rgb):
     height, width = rgb.shape[:2]
 
     def crop(x0, y0, x1, y1):
         return rgb[int(y0 * height):int(y1 * height), int(x0 * width):int(x1 * width)]
 
-    if (game.fold(ocr.read_word(crop(.05, .20, .95, .33))) != game.fold("Objects")
-            or game.fold(ocr.read_word(crop(.58, .915, .90, .975))) != game.fold("Dismiss")):
+    heading = crop(.05, .20, .95, .33)
+    if (game.fold(ocr.read_word(heading)) != game.fold("Objects")
+            and game.fold(_white_text(crop(.24, .22, .76, .316), 150)) != game.fold("Objects")):
         return None
-    title = ocr.read_word(crop(.02, .04, .98, .15))
+    if game.fold(ocr.read_word(crop(.58, .915, .90, .975))) != game.fold("Dismiss"):
+        return None
+    name = crop(.02, .04, .98, .15)
+    title = ocr.read_word(name)
     if not game.fold(title):
         return None
     kind, title = identify(title)
+    if kind is None and identify(_white_text(name))[0]:
+        # A known title is still obscured during the transition. Wait for a
+        # clear frame instead of treating a fragment as a separate quest.
+        return None
     left = crop(.055, .91, .48, .98)
     label = game.fold(ocr.read_word(left))
     r, g, b = left.astype(np.int16).transpose(2, 0, 1)
@@ -96,8 +110,7 @@ def board_prompt():
 def board_exit():
     # The translucent automatic rejoin notice can run through the word Exit.
     rgb = game.grab(game.client_box((.47, .853, .53, .887)))
-    ink = (rgb.min(axis=2) > 180).astype(np.uint8) * 255
-    return game.fold(ocr.read_word(np.repeat(ink[..., None], 3, axis=2))) == "exit"
+    return game.fold(_white_text(rgb)) == "exit"
 
 
 def quests_button():
@@ -145,13 +158,13 @@ def clear_badge(window, halt):
         raise RuntimeError(tr("Не удалось закрыть окно Quests."))
 
 
-def wait_paper(window, halt, *, previous=None, timeout=4):
-    end = time.monotonic() + timeout
+def wait_paper(window, halt, *, previous=None, turned_from=None, timeout=4):
+    end = time.monotonic() + timeout * game.LIMIT
     last = None
     while not halt() and time.monotonic() < end:
         paper = read_paper(window)
         # A page turn can briefly show the old title with the next button.
-        if paper is not None and paper != previous and paper == last:
+        if paper is not None and paper != previous and paper.title != turned_from and paper == last:
             return paper
         last = paper
         if not fishing.nap(.2, halt):
@@ -170,7 +183,7 @@ def press(window, paper, halt, say):
             or game.desktop.foreground() != window or not game.desktop.click_at(*at)):
         return False
     # A notice temporarily covers the left button.
-    if not fishing.nap(1.5, halt):
+    if not fishing.wait_seconds(1.5 * game.LIMIT, halt):
         return False
     result = wait_paper(window, halt, previous=paper)
     if paper.action == "accept":
@@ -226,18 +239,33 @@ def walk_to_board(vip, halt):
 
 def next_page(window, halt):
     at = window.x + round(.709 * window.width), window.y + window.height // 2
+    # The paper turn is animated even on a fast PC. An old title can look
+    # like the start of the next lap through the board.
     return (not halt() and game.desktop.foreground() == window and board_exit()
-            and fishing.click_with_hover(at, halt, device_motion=True) and fishing.nap(1, halt))
+            and fishing.click_with_hover(at, halt, device_motion=True) and fishing.wait_seconds(game.LIMIT, halt))
+
+
+def after_turn(window, halt, title):
+    """A dropped or late arrow click cannot count as a full lap."""
+    paper = wait_paper(window, halt, turned_from=title)
+    if paper is None and title and not halt() and game.desktop.foreground() == window:
+        current = read_paper(window)
+        if current and current.title == title and next_page(window, halt):
+            paper = wait_paper(window, halt, turned_from=title)
+    return paper
 
 
 def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=None):
     """Count active papers on the board itself. The Quests menu can hide rows below the fold."""
     seen = {}
+    previous = None
     for _ in range(MAX_PAGES):
-        paper = wait_paper(window, halt)
+        paper = after_turn(window, halt, previous)
         if paper is None:
             return False
         if paper.title in seen:
+            if paper.title != next(iter(seen)) or paper != seen[paper.title]:
+                return False
             break
         if claim and paper.action == "claim":
             if not press(window, paper, halt, say):
@@ -245,10 +273,12 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
             if record:
                 record("claimed", 1, paper.title.partition(" #")[0] if paper.kind else "")
             # Claim removes the paper and shows its neighbour without an arrow press.
+            previous = None
             continue
         seen[paper.title] = paper
         if not next_page(window, halt):
             return False
+        previous = paper.title
     else:
         return False
 
@@ -258,10 +288,11 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
     if len(offers) != len(wanted):
         say(tr("Пропущено по названию — {n}.", n=len(offers) - len(wanted)))
     say(tr("Занято мест на доске — {count} из {limit}.", count=active, limit=MAX_ACTIVE))
+    previous = None
     for _ in range(len(seen)):
         if not wanted or active >= MAX_ACTIVE:
             break
-        paper = wait_paper(window, halt)
+        paper = after_turn(window, halt, previous)
         if paper is None:
             return False
         if paper in wanted:
@@ -275,6 +306,7 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
                 break
         if not next_page(window, halt):
             return False
+        previous = paper.title
     complete = active >= MAX_ACTIVE or not wanted
     if complete and on_slots:
         on_slots(active)
@@ -321,9 +353,14 @@ def close_board(window, halt):
     if not board_exit():
         return read_paper(window) is None and board_prompt()
     at = window.x + window.width // 2, window.y + round(.87 * window.height)
-    if not fishing.click_with_hover(at, halt, device_motion=True) or not fishing.nap(1, halt):
-        return False
-    return not board_exit() and read_paper(window) is None
+    for attempt in range(2):
+        if attempt and (halt() or game.desktop.foreground() != window or read_paper(window) is None or not board_exit()):
+            return False
+        if not fishing.click_with_hover(at, halt, device_motion=True) or not fishing.wait_seconds(game.LIMIT, halt):
+            return False
+        if fishing._until(lambda: not board_exit() and read_paper(window) is None, 2, halt):
+            return True
+    return False
 
 
 class QuestBoard:

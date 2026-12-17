@@ -78,6 +78,26 @@ class LaunchTests(unittest.TestCase):
         with patch("select.select", return_value=([], [], [])), self.assertRaises(RuntimeError):
             _number(-1)
 
+    def test_display_number_waits_for_the_terminating_newline(self):
+        with patch("select.select", return_value=([7], [], [])), \
+                patch("os.read", side_effect=[b"1", b"23", b"\n"]) as read:
+            self.assertEqual(_number(7), b"123")
+            self.assertEqual(read.call_count, 3)
+
+    def test_display_number_rejects_malformed_and_truncated_replies(self):
+        with patch("select.select", return_value=([7], [], [])):
+            for parts in ([b"42", b""], [b" ", b"32\n"], [b"+2\n"], [b"1\n2\n"],
+                          [b"1234", b"56\n"], [b"\n"], [b"2\r\n"]):
+                with self.subTest(parts=parts), patch("os.read", side_effect=parts), self.assertRaises(RuntimeError):
+                    _number(7)
+
+    def test_partial_display_reply_has_one_startup_deadline(self):
+        with patch("time.monotonic", side_effect=[10, 10, 17.5, 18]), \
+                patch("select.select", return_value=([7], [], [])) as wait, \
+                patch("os.read", side_effect=[b"4", b"2"]), self.assertRaises(RuntimeError):
+            _number(7)
+        self.assertEqual([call.args[-1] for call in wait.call_args_list], [8, 0.5])
+
     def test_flatpak_settings_not_routing_wayland_or_leaking_uri(self):
         self.w.launch("nightcap", "1600x900", DIRECT)
         self.assertTrue(self.w.running())

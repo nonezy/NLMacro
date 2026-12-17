@@ -165,6 +165,18 @@ class Window:
         self.language_choice.current(LANGUAGE_IDS.index(self.config["language"]))
         self.language_choice.grid(row=8, column=1, columnspan=2, sticky="w", pady=(5, 0))
         self.language_choice.bind("<<ComboboxSelected>>", self.save_language)
+        speed = ttk.Frame(play, style="Card.TFrame")
+        speed.grid(row=7, column=3, rowspan=2, sticky="w", padx=(8, 0), pady=(5, 0))
+        self.speed_label = tk.StringVar()
+        ttk.Label(speed, textvariable=self.speed_label, style="Card.TLabel").pack(anchor="w")
+        self.speed_control = tk.Scale(
+            speed, variable=self.fields["pc_speed"], orient="horizontal", length=134, width=13, sliderlength=18,
+            from_=desktop_config.PC_SPEEDS[0], to=desktop_config.PC_SPEEDS[-1], resolution=.1, showvalue=False,
+            bg=ACCENT, troughcolor=LINE, activebackground=TEXT, highlightbackground=PANEL,
+            highlightcolor=ACCENT, bd=0, sliderrelief="flat", takefocus=True)
+        self.speed_control.pack(anchor="w")
+        self.fields["pc_speed"].trace_add("write", self.refresh_speed)
+        self.refresh_speed()
 
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
@@ -383,6 +395,9 @@ class Window:
         for key in desktop_config.BIOME_HOLDS.values():
             self.fields[key].set(value)
 
+    def refresh_speed(self, *_):
+        self.speed_label.set(tr("Темп ПК · {speed}×", speed=f"{self.speed_control.get():.1f}"))
+
     def refresh_quest_filters(self, *_):
         try:
             skipped = desktop_config.skipped_quests(self.fields["quest_skip"].get())
@@ -467,6 +482,7 @@ class Window:
             settings["desktop_mode"] = DESKTOP_MODE_IDS[self.desktop_mode.current()]
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
             settings["summary_minutes"] = int(settings["summary_minutes"])
+            settings["pc_speed"] = self.speed_control.get()
             settings.update(profiles.gameplay(settings))
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)

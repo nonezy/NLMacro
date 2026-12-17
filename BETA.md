@@ -1,20 +1,22 @@
-# NLMacro Beta · 0.1.5-beta.15
+# NLMacro Beta · 0.1.5-beta.16
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.15)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.16)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.15/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.16/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.15`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.16`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
+
+Если игра медленно открывает меню, снизь [Темп ПК](README.md#темп-пк) до 0,8×.
 
 [Фоновое окно](README.md#фоновое-окно) запускает игру в отдельном Xwayland. Можно пользоваться другими окнами. **Стоп** оставляет игру открытой. Выход из NLMacro закрывает и эту игру.
 
@@ -47,9 +49,11 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.15/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.15` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.16` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
+
+If menus take time to open, try setting [PC speed](README.en.md#pc-speed) to 0.8×.
 
 [Background mode](README.en.md#background-mode) runs the game on a private Xwayland display so you can use other apps. **Stop** leaves the game open. Quitting NLMacro also closes this game.
 

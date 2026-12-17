@@ -85,7 +85,12 @@ def press(key, hold=0.05):
 
 
 def nap(seconds, halt):
-    end = time.perf_counter() + seconds * game.PACE
+    return wait_seconds(seconds * game.PACE, halt)
+
+
+def wait_seconds(seconds, halt):
+    """Wait for a fixed in-game duration, independently of menu speed."""
+    end = time.perf_counter() + seconds
     while time.perf_counter() < end:
         if halt():
             return False
@@ -123,7 +128,7 @@ def respawn(halt):
         return False
     for key, wait in (('esc', 1.25), ('r', 0.75), ('enter', RESPAWNED_S)):
         press(key)
-        if not nap(wait, halt):
+        if not wait_seconds(wait * game.LIMIT, halt):
             return False
     return True
 
@@ -960,8 +965,19 @@ def sell_page():
     if blue.mean() < .025:
         return False
     scale = 56 / len(label)
-    text = ocr.read_word(cv2.resize(label, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
-    return game.fold(text) == game.fold('Sell All')
+
+    def read(rgb):
+        image = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        return game.fold(ocr.read_word(image))
+
+    text, expected = read(label), game.fold('Sell All')
+    if text == expected:
+        return True
+    # Scenery visible through the shop can add a vertical stroke to "All".
+    # Only retry this ambiguous ending. The blue lettering must read exactly.
+    if text not in (expected[:-1], expected + expected[-1]):
+        return False
+    return read(np.where(blue[..., None], label, 0)) == expected
 
 
 def enter_sell_tab(halt, say):

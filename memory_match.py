@@ -315,7 +315,7 @@ class Board:
         else:
             return False
         # The white flash lasts about 0.7 seconds. A second card may turn back quickly.
-        if not fishing.nap(.47, self.halt):
+        if not fishing.wait_seconds(.47, self.halt):
             return False
         end = time.monotonic() + 3
         last = None
@@ -330,7 +330,7 @@ class Board:
                     self.memory.faces[i] = face
                     return True
             last = now
-            if not fishing.nap(.09, self.halt):
+            if not fishing.wait_seconds(.09, self.halt):
                 break
         return False
 

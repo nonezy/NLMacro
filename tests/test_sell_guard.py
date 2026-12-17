@@ -25,6 +25,21 @@ class SellGuardTests(TestCase):
                 read.return_value = label
                 self.assertFalse(fishing.sell_page())
 
+    def test_translucent_shop_requires_exact_blue_reread(self):
+        tile = np.full((34, 116, 3), (40, 35, 40), np.uint8)
+        tile[12:22, 23:88] = (95, 160, 255)
+        with patch.object(fishing.points, 'grab', return_value=tile), patch.object(fishing.ocr, 'read_word') as read:
+            for first in ('Sell AlIl', 'Sell Al'):
+                read.side_effect = [first, 'Sell All']
+                self.assertTrue(fishing.sell_page())
+                self.assertEqual(read.call_args.args[0][0, 0].tolist(), [0, 0, 0])
+                for second in ('Sell', first, 'Buy All', '', 'Sell All 2'):
+                    read.side_effect = [first, second]
+                    self.assertFalse(fishing.sell_page())
+            for first in ('Buy All', 'Sell', '', 'Sell All 2'):
+                read.side_effect = [first]
+                self.assertFalse(fishing.sell_page())
+
     def test_shop_already_on_sell_skips_tab_click(self):
         with (patch.object(fishing, 'sell_page', return_value=True),
               patch.object(fishing, 'click_with_hover') as clicks):

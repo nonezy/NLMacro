@@ -8,6 +8,7 @@ from desktop_environment import DESKTOP_MODES
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop-beta.json"
 LANGUAGES = {"ru": "Русский", "en": "English"}
+PC_SPEEDS = tuple(step / 10 for step in range(5, 21))
 QUEST_KINDS = {
     "aura": "Охота за аурами",
     "biome": "Прорыв в биоме",
@@ -59,6 +60,7 @@ NOTIFICATION_LABELS = {
 DEFAULTS = {
     "desktop_mode": "auto",
     "language": "ru",
+    "pc_speed": 1.0,
     "fishing": True,
     "record_stats": True,
     "memory_match": False,
@@ -129,6 +131,8 @@ def load():
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
     if settings["language"] not in LANGUAGES:
         settings["language"] = DEFAULTS["language"]
+    if settings["pc_speed"] not in PC_SPEEDS:
+        settings["pc_speed"] = DEFAULTS["pc_speed"]
     if settings["anti_afk_interval"] < 1:
         settings["anti_afk_interval"] = DEFAULTS["anti_afk_interval"]
     if settings["summary_minutes"] not in SUMMARY_MINUTES:

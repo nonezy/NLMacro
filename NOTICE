@@ -8,7 +8,8 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
   craftpath.py and memmatch.py. The shared fishing HUD capture and
   per-visit sale limit and verified fish point readings draw on fishing.py
   and stats.py. Configurable controller holds
-  follow app.py. The read-only log check draws on port/check_linux.py.
+  and per-machine PC speed controls follow app.py and game.py.
+  The read-only log check draws on port/check_linux.py.
   Profiles and presets draw on webui/actions_profiles.py. Local session
   counters, reporting periods, custom dates and biome frequency views follow
   stats.py. The live session dashboard,

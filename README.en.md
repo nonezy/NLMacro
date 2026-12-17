@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.15/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.16/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.15)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.16)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -87,11 +87,19 @@ You need Sober or Nightcap, write access to `/dev/uinput` for foreground control
 
 In the **Макрос** tab, choose **English** under **Язык / Language**, then reopen NLMacro. The saved language also applies to the command-line tools. Use `NLMACRO_LANG=en ./mmacro` for one run in English.
 
-The **Desktop environment** setting selects the capture and input backend. Hyprland 0.56 or newer requires `grim`. KDE Plasma Wayland and labwc require XWayland. Keep Sol’s RNG in the foreground while automating the game, and use the English in-game language and keyboard layout.
+The **Desktop environment** setting selects the capture and input backend. Hyprland 0.56 or newer requires `grim`. KDE Plasma Wayland and labwc require XWayland. Use English in-game and an English keyboard layout. Keep Sol’s RNG focused unless you use [background mode](#background-mode).
 
 ### Window resolutions
 
 Detection works with the Roblox **window size**. NLMacro ships 53 reference sizes, including 1280×720, 1920×1080, 2560×1440, 3840×2160, and 3440×1440. For other sizes, it scales the nearest reference and uses screen recognition to refine positions. A reference size does not mean every gameplay workflow was tested at that size. If detection is unreliable, try a 1920×1080 game window at 100% display scaling and run `./mmacro check`.
+
+### PC speed
+
+Use the **PC speed** slider under **Macro** to adjust pointer speed and waits in menus. Start at the default 1.0× and try 0.8× if menus lag. The range is 0.5× to 2.0× in 0.1 increments. Your choice applies to the next session and stays in place when you switch profiles.
+
+Movement duration, the Anti-AFK interval and visit schedules stay the same. A minimum wait gives buttons time to appear even at 2.0×.
+
+For a one-time override, run `./mmacro run --profile "Evening" --pc-speed 0.8`.
 
 ### Background mode
 
@@ -129,7 +137,7 @@ Enter Sol’s RNG, click **Start**, then switch back to the game window. Turn of
 
 ### Reconnecting
 
-On a disconnect or automatic teleport, NLMacro pauses input and waits up to two minutes for Roblox to rejoin. Keep the original window in the foreground. NLMacro checks the same client log for an accepted connection and a fresh in-game presence update. Fishing, quests, Memory Match and controllers also require one of these checks.
+On a disconnect or automatic teleport, NLMacro pauses input and waits up to two minutes for Roblox to rejoin. In foreground mode, keep the original window focused. NLMacro checks the same client log for an accepted connection and a fresh in-game presence update. Fishing, quests, Memory Match and controllers also require one of these checks.
 
 - With a valid **Private server** link configured in the app, the original JobId confirms a return to the same instance.
 - Otherwise, NLMacro expands the player list if needed and checks for a single visible player repeatedly over three seconds. If it sees another player, it skips that instance. **A solo roster cannot prove that the private server is the original one.**
@@ -250,7 +258,9 @@ Click **Exclusions**, choose a category and check any titles you want to skip. F
 
 Excluded quests stay on the board. The macro keeps active quests and can claim completed rewards regardless of exclusions. Add `--skip-quest "Minnow Rookie"` to `run --quest-board fishing` and repeat the option for more titles. Command line exclusions add to any saved in the selected profile.
 
-Check **VIP route** on the **Macro** tab. Keep the game in English and in the foreground. NLMacro walks from spawn at startup and once an hour. When reward collection is on, a new red dot on Quests also triggers a visit. Incomplete checks retry after 15 minutes. Consider enabling Anti-AFK for long sessions without fishing.
+Check **VIP route** on the **Macro** tab. Use English in-game. In foreground mode, keep the game focused. NLMacro walks from spawn at startup and once an hour. When reward collection is on, a new red dot on Quests also triggers a visit. Incomplete checks retry after 15 minutes. Consider enabling Anti-AFK for long sessions without fishing.
+
+After clicking the arrow, NLMacro waits for the quest title to change. If the same card stays visible, it checks the card and retries the arrow once. A full board check requires a return to the first card.
 
 A board visit waits for the current cast to end. Fishing resumes with the previous catch count. Acceptance requires a green **Accept** button followed by **Claim Rewards** on the same quest. NLMacro skips unknown offers, never clicks **Dismiss**, spends no items on quests and never switches servers to complete them.
 
@@ -258,7 +268,7 @@ A board visit waits for the current cast to end. Fishing resumes with the previo
 
 On the **Macro** tab, enable **Memory Match every 12 hours** and check the VIP route setting. It defaults to off. Keep the game in English. At startup NLMacro walks to the stand. If the game is on cooldown, it reads the remaining time, closes the window and checks again a minute after the timer expires.
 
-When available, the macro presses **Start Memory Match**. Each pair attempt uses one of ten in-game chances. NLMacro remembers revealed cards, compares their artwork, tint and quantity, and logs confirmed matches. Keep the game in the foreground. If you stop the macro, finish the round by hand before restarting. Leaving the game forfeits the remaining chances.
+When available, the macro presses **Start Memory Match**. Each pair attempt uses one of ten in-game chances. NLMacro remembers revealed cards, compares their artwork, tint and quantity, and logs confirmed matches. In foreground mode, keep the game focused until the round ends. If you stop the macro, finish the round by hand before restarting. Leaving the game forfeits the remaining chances.
 
 ## Diagnostics
 

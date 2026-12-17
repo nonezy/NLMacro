@@ -317,7 +317,8 @@ GLIDE_S = 0.3
 
 def glide(x, y, settle=MOVE_DELAY_S, travel=GLIDE_S):
     path = move_path(cursor(), (x, y), most=12)
-    step = travel * min(PACE, MOUSE_PACE) / len(path)
+    # move_to already scales its settle time. Apply the mouse multiplier only once.
+    step = travel * MOUSE_PACE / (PACE * len(path))
     for i, (px, py) in enumerate(path):
         last = i == len(path) - 1
         move_to(int(round(px)), int(round(py)), settle=settle if last else step * random.uniform(0.8, 1.2))

@@ -17,6 +17,8 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Темп ПК · {speed}×": "PC speed · {speed}×",
+    "темп работы с меню от 0.5 до 2.0 с шагом 0.1": "menu speed from 0.5 to 2.0 in steps of 0.1",
     "Фоновое окно": "Background",
     "Фоновое окно слишком мало для игры.": "The background window is too small for the game.",
     "Фоновое окно изменило размер. Запусти макрос ещё раз.":

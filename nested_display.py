@@ -81,10 +81,22 @@ def _authority(cookie, number=None):
 
 
 def _number(pipe):
-    if select.select([pipe], [], [], 8)[0]:
-        number = os.read(pipe, 32).strip()
-        if number.isdigit() and len(number) <= 5:
-            return number
+    # Xwayland can write the number and newline separately. Closing the pipe
+    # before the newline can abort the server during startup.
+    deadline = time.monotonic() + 8
+    line = b""
+    while len(line) <= 5:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([pipe], [], [], remaining)[0]:
+            break
+        chunk = os.read(pipe, 32)
+        if not chunk:
+            break
+        line += chunk
+        if line.endswith(b"\n") and len(line) <= 6 and line[:-1].isdigit():
+            return line[:-1]
+        if not line.isdigit():
+            break
     raise RuntimeError(tr("Не удалось открыть отдельное окно Xwayland."))
 
 

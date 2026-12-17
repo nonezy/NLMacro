@@ -79,6 +79,27 @@ class RecognitionTests(unittest.TestCase):
                 paper = qb.read_panel(image)
                 self.assertEqual(paper and paper.action, action)
 
+    def test_overlay_fallback_keeps_only_white_header_and_requires_the_other_markers(self):
+        image = np.zeros((617, 384, 3), np.uint8)
+        image[140:165, 100:188] = (230, 120, 25)
+        image[145:153, 120:140] = 224
+        image[579:590, 45:105] = (65, 255, 75)
+        for header, right, action, result in (
+                ("Objects", "Dismiss", "Accept", OTHER), ("Objects", "Other", "Accept", None),
+                ("Rewards", "Dismiss", "Accept", None), ("Objects", "Dismiss", "Exit", None)):
+            with patch.object(qb.ocr, "read_word",
+                              side_effect=["ADbiects", header, right, OTHER.title, action]) as read:
+                self.assertEqual(qb.read_panel(image), result)
+                mask = read.call_args_list[1].args[0]
+                self.assertEqual(np.count_nonzero(mask), 8 * 20 * 3)
+                self.assertEqual(set(np.unique(mask)), {0, 255})
+
+    def test_title_fragment_never_counts_as_an_extra_quest(self):
+        image = np.zeros((617, 384, 3), np.uint8)
+        image[40:60, 80:300] = 245
+        with patch.object(qb.ocr, "read_word", side_effect=["Objects", "Dismiss", "ona Mythic Hunt", "Mythic Hunt"]):
+            self.assertIsNone(qb.read_panel(image))
+
     def test_panel_is_anchored_to_client_not_desktop(self):
         self.assertEqual(qb.panel_box(WINDOW), (1497, 231, 1881, 848))
         window = Window("0x2", -1600, 25, 3440, 1440)
@@ -118,9 +139,20 @@ class BoardTests(unittest.TestCase):
     def setUp(self):
         self.say = Mock()
         self.enterContext(patch.object(fishing, "nap", return_value=True))
+        self.wait = self.enterContext(patch.object(fishing, "wait_seconds", return_value=True))
         self.enterContext(patch.object(game.desktop, "foreground", return_value=WINDOW))
         self.move = self.enterContext(patch.object(game, "move_to"))
         self.click = self.enterContext(patch.object(game.desktop, "click_at", return_value=True))
+
+    def test_fast_setting_does_not_skip_the_paper_turn_or_claim_notice(self):
+        with patch.object(game, "PACE", .6), patch.object(game, "LIMIT", 1), \
+                patch.object(qb, "board_exit", return_value=True), \
+                patch.object(qb, "read_paper", return_value=DONE), patch.object(qb, "wait_paper", return_value=OTHER):
+            self.assertTrue(qb.next_page(WINDOW, running))
+            self.wait.assert_called_with(1., running)
+            self.assertTrue(qb.press(WINDOW, DONE, running, self.say))
+            self.wait.assert_called_with(1.5, running)
+            self.assertTrue(qb.next_page(WINDOW, running))
 
     def test_changed_title_showing_claim_or_stop_during_hover_blocks_click(self):
         for paper in (OTHER, ACTIVE, None):
@@ -162,6 +194,40 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(qb.wait_paper(WINDOW, running, previous=ACTIVE), OTHER)
             self.assertEqual(read.call_count, len(samples))
 
+    def test_arrow_waits_for_a_different_title_even_when_the_button_changes(self):
+        samples = [OFFER, OFFER, ACTIVE, ACTIVE, None, OTHER, OTHER]
+        with patch.object(qb, "read_paper", side_effect=samples) as read:
+            self.assertEqual(qb.after_turn(WINDOW, running, OFFER.title), OTHER)
+            self.assertEqual(read.call_count, len(samples))
+
+    def test_lost_arrow_is_retried_only_once_while_same_quest_is_visible(self):
+        for current in (OFFER, ACTIVE, OTHER, None):
+            with patch.object(qb, "read_paper", return_value=current), \
+                    patch.object(qb, "wait_paper", return_value=None), \
+                    patch.object(qb, "next_page", return_value=True) as arrow:
+                self.assertIsNone(qb.after_turn(WINDOW, running, OFFER.title))
+                self.assertEqual(arrow.call_count, int(current in (OFFER, ACTIVE)))
+
+    def test_repeat_in_the_middle_of_the_list_never_authorizes_acceptance(self):
+        pages = [OFFER, OTHER, qb.Paper("Delivery I", "delivery", "accept"), OTHER]
+        with patch.object(qb, "wait_paper", side_effect=pages), \
+                patch.object(qb, "next_page", return_value=True), patch.object(qb, "press") as press:
+            self.assertFalse(qb.review(WINDOW, running, self.say, {"fishing"}, False))
+            press.assert_not_called()
+
+    def test_exit_waits_for_animation_and_only_retries_on_a_verified_paper(self):
+        with patch.object(qb, "board_exit", side_effect=[True, True, False]), \
+                patch.object(qb, "read_paper", return_value=None):
+            self.assertTrue(qb.close_board(WINDOW, running))
+        self.click.assert_called_once()
+        for current in (None, OTHER):
+            self.click.reset_mock()
+            with patch.object(qb, "board_exit", return_value=True), \
+                    patch.object(qb, "read_paper", return_value=current), \
+                    patch.object(fishing, "_until", return_value=False):
+                self.assertFalse(qb.close_board(WINDOW, running))
+                self.assertEqual(self.click.call_count, 2 if current else 1)
+
     def test_full_slots_include_unclaimed_and_unselected_quests(self):
         pages = [OFFER, DONE, qb.Paper("Delivery I", "delivery", "active"),
                  qb.Paper("Meditation I", "meditation", "active"), OFFER]
@@ -172,7 +238,7 @@ class BoardTests(unittest.TestCase):
             press.assert_not_called()
 
     def test_unreadable_or_refused_paper_never_loops(self):
-        with patch.object(qb, "wait_paper", side_effect=[None, OFFER, OFFER, OFFER]), patch.object(
+        with patch.object(qb, "wait_paper", side_effect=[None, OFFER, OTHER, OFFER, OFFER]), patch.object(
             qb, "next_page", return_value=True
         ), patch.object(qb, "press", return_value=False) as press:
             record = Mock()

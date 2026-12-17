@@ -543,6 +543,9 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
         except BlockingIOError:
             say(tr("Макрос уже запущен."))
             return 1
+        game.set_pace(1 / args.pc_speed)
+        if args.pc_speed != 1:
+            say(tr("Темп ПК · {speed}×", speed=f"{args.pc_speed:.1f}"))
         sock_path.unlink(missing_ok=True)
         listener.bind(str(sock_path))
         listener.settimeout(0.5)
@@ -630,6 +633,8 @@ def main():
     parser.add_argument("--sell-limit", type=int, default=None, metavar="N",
                         help=tr("видов рыбы за один визит к Фларгу, 0 — все"))
     parser.add_argument("--wait", type=int, metavar="SEC", help=tr("время на переключение на окно игры"))
+    parser.add_argument("--pc-speed", type=float, choices=desktop_config.PC_SPEEDS, metavar="X",
+                        help=tr("темп работы с меню от 0.5 до 2.0 с шагом 0.1"))
     log_source = parser.add_mutually_exclusive_group()
     log_source.add_argument("--log-dir", type=Path, action="append", help=tr("каталог Roblox Player logs"))
     log_source.add_argument("--log-file", type=Path, help=tr("журнал Sober, Nightcap или Roblox Player"))
@@ -667,7 +672,10 @@ def main():
             print(tr("Не удалось прочитать статистику."), file=sys.stderr)
             return 1
         return 0
-    args.record_stats = args.mode == "run" and not args.no_stats and desktop_config.load()["record_stats"]
+    device = desktop_config.load() if args.mode == "run" else desktop_config.DEFAULTS
+    args.record_stats = args.mode == "run" and not args.no_stats and device["record_stats"]
+    if args.pc_speed is None:
+        args.pc_speed = device["pc_speed"]
     if args.wait is None:
         args.wait = 0 if args.mode == "diagnostics" else 30
     if args.mode == "diagnostics":
@@ -684,7 +692,7 @@ def main():
     events = set(desktop_config.MERCHANT_NOTICES.values())
     watch_chat = False
     if args.desktop_config or args.profile is not None:
-        config = desktop_config.load() if args.desktop_config else desktop_config.DEFAULTS.copy()
+        config = device.copy() if args.desktop_config else desktop_config.DEFAULTS.copy()
         if args.profile is not None:
             import profiles
             try:

@@ -111,6 +111,12 @@ def validate(w):
     session.refresh()
     tabs.select(0)
     w.update()
+    assert app.speed_control.get() == 1
+    for speed in (*config.PC_SPEEDS, 0.8):
+        app.speed_control.set(speed)
+        w.update()
+        assert app.speed_label.get() == tr("Темп ПК · {speed}×", speed=f"{speed:.1f}"), app.speed_label.get()
+        assert app.save() and config.load()["pc_speed"] == speed
     assert not fields["memory_match"].get()
     fields["memory_match"].set(True)
     assert app.save() and config.load()["memory_match"]
@@ -183,6 +189,7 @@ def validate(w):
     buttons[tr("Квесты")].invoke()
     assert fields["quest_board"].get() and not fields["quest_claim"].get()
     fields["hold_sand_storm"].set(False)
+    app.speed_control.set(1.4)
     fields["quest_skip"].set("")
     fields["sell_limit"].set("33")
     app.profile_choice.set("Вечер")
@@ -194,6 +201,7 @@ def validate(w):
     buttons[tr("Загрузить")].invoke()
     assert fields["hold_sand_storm"].get() and fields["sell_limit"].get() == "2"
     assert fields["quest_claim"].get() and fields["memory_match"].get()
+    assert app.speed_control.get() == 1.4
     assert config.skipped_quests(fields["quest_skip"].get()) == {"Hell Breakthrough", "River Angler"}
     assert fields["proxy_port"].get() == "9988" and fields["webhook_url"].get() == ONE
     assert config.CONFIG.read_bytes() == before and not app.child
