@@ -2,12 +2,14 @@
 from dataclasses import dataclass
 import time
 
+import cv2
 import numpy as np
 
 import fishing
 import game
 import ocr
 import points
+from desktop_config import QUEST_TITLES as TITLES
 from localization import tr
 
 
@@ -17,18 +19,6 @@ VISIT_INTERVAL = 60 * 60
 RETRY_INTERVAL = 15 * 60
 BADGE_INTERVAL = 30
 
-TITLES = {
-    "aura": [f"{tier} Hunt" for tier in ("Basic", "Epic", "Unique", "Legendary", "Mythic")],
-    "biome": [f"{name} Breakthrough" for name in (
-        "Windy", "Snowy", "Rainy", "Sandstorm", "Hell", "Starfall", "Corruption", "Null", "Heaven")],
-    "meditation": ["Meditation I", "Meditation II"],
-    "fishing": ["River Angler", "Minnow Rookie", "Deep-Sea Hunter", "Legendary Fisher"],
-    "delivery": [f"Delivery {level}" for level in ("I", "II", "III", "IV", "V")],
-    "resonance": [f"Resonance of {name}" for name in (
-        "Wind", "Frost", "Sea", "Sand", "Flame", "Star", "Darkness", "Corruption")],
-    "player": ["Player Hunt"],
-    "other": ["A symbol of luck", "Finding a person"],
-}
 KNOWN = {game.fold(name): (kind, name) for kind, names in TITLES.items() for name in names}
 
 
@@ -57,6 +47,19 @@ def panel_box(window):
 
 def read_panel(rgb):
     """Read both buttons and the title from one frame of the right-hand panel."""
+    height, width = rgb.shape[:2]
+    if not width or not height:
+        return None
+    if width > 384:
+        # A large decorative initial O can be mistaken for part of the frame at 4K.
+        rgb = cv2.resize(rgb, (384, 617), interpolation=cv2.INTER_AREA)
+    paper = _parse_panel(rgb)
+    if paper is None and width < 384:
+        return _parse_panel(cv2.resize(rgb, (384, 617), interpolation=cv2.INTER_CUBIC))
+    return paper
+
+
+def _parse_panel(rgb):
     height, width = rgb.shape[:2]
 
     def crop(x0, y0, x1, y1):
@@ -138,7 +141,7 @@ def clear_badge(window, halt):
             raise RuntimeError(tr("Не удалось распознать окно Quests."))
         return
     if (game.desktop.foreground() != window or not fishing.click_with_hover(at, halt, device_motion=True)
-            or not fishing.nap(.8, halt) or shown()) and not halt():
+            or not fishing.nap(.8, halt) or not fishing._until(lambda: not shown(), 2, halt)) and not halt():
         raise RuntimeError(tr("Не удалось закрыть окно Quests."))
 
 
@@ -224,7 +227,7 @@ def next_page(window, halt):
             and fishing.click_with_hover(at, halt, device_motion=True) and fishing.nap(1, halt))
 
 
-def review(window, halt, say, picked, claim, record=None):
+def review(window, halt, say, picked, claim, record=None, *, skip=()):
     """Count active papers on the board itself. The Quests menu can hide rows below the fold."""
     seen = {}
     for _ in range(MAX_PAGES):
@@ -247,7 +250,10 @@ def review(window, halt, say, picked, claim, record=None):
         return False
 
     active = sum(p.action != "accept" for p in seen.values())
-    wanted = {p for p in seen.values() if p.action == "accept" and p.kind in picked}
+    offers = {p for p in seen.values() if p.action == "accept" and p.kind in picked}
+    wanted = {p for p in offers if p.title.partition(" #")[0] not in skip}
+    if len(offers) != len(wanted):
+        say(tr("Пропущено по названию — {n}.", n=len(offers) - len(wanted)))
     say(tr("Занято мест на доске — {count} из {limit}.", count=active, limit=MAX_ACTIVE))
     for _ in range(len(seen)):
         if not wanted or active >= MAX_ACTIVE:
@@ -315,10 +321,11 @@ def close_board(window, halt):
 
 
 class QuestBoard:
-    def __init__(self, vip, picked, claim, *, record=None):
+    def __init__(self, vip, picked, claim, *, record=None, skip=()):
         self.vip = vip
         self.record = record
         self.picked = frozenset(picked)
+        self.skip = frozenset(skip)
         self.claim = claim
         self.next_visit = 0.0
         self.check_badge_at = 0.0
@@ -338,7 +345,7 @@ class QuestBoard:
         window = game.desktop.require_foreground()
         complete = False
         if open_board(window, halt, self.vip, say):
-            complete = review(window, halt, say, self.picked, self.claim, self.record)
+            complete = review(window, halt, say, self.picked, self.claim, self.record, skip=self.skip)
             if not halt() and not close_board(window, halt):
                 raise RuntimeError(tr("Не удалось подтвердить закрытие доски квестов."))
             if self.claim and complete and not halt():

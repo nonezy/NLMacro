@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.10/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.11/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.10)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.11)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -206,6 +206,10 @@ Both switches on the **Quests** tab are off by default. Enable either or both.
 
 - **Automatically accept quests** fills up to three slots. Aura Hunt, Biome Breakthrough and Meditation are preselected. Check **Fishing** here to include fishing quests.
 - **Claim rewards for all completed board quests** only presses a lit yellow **Claim Rewards** button. The type filter only applies to new quests.
+
+Click **Exclusions**, choose a category and check any titles you want to skip. For example, enable **Fishing** and exclude **Minnow Rookie** to accept the other fishing quests. Numbers after `#` are ignored, while **Delivery IV** and **Delivery V** are distinct. **Reset all** clears exclusions across all categories. Click **Apply**, then save your settings or profile. Older profiles start with no exclusions.
+
+Excluded quests stay on the board. The macro keeps active quests and can claim completed rewards regardless of exclusions. Add `--skip-quest "Minnow Rookie"` to `run --quest-board fishing` and repeat the option for more titles. Command line exclusions add to any saved in the selected profile.
 
 Check **VIP route** on the **Macro** tab. Keep the game in English and in the foreground. NLMacro walks from spawn at startup and once an hour. When reward collection is on, a new red dot on Quests also triggers a visit. Incomplete checks retry after 15 minutes. Consider enabling Anti-AFK for long sessions without fishing.
 

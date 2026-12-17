@@ -18,6 +18,19 @@ QUEST_KINDS = {
     "player": "Охота на игроков",
     "other": "Клевер и Джестер",
 }
+QUEST_TITLES = {
+    "aura": [f"{tier} Hunt" for tier in ("Basic", "Epic", "Unique", "Legendary", "Mythic")],
+    "biome": [f"{name} Breakthrough" for name in (
+        "Windy", "Snowy", "Rainy", "Sandstorm", "Hell", "Starfall", "Corruption", "Null", "Heaven")],
+    "meditation": ["Meditation I", "Meditation II"],
+    "fishing": ["River Angler", "Minnow Rookie", "Deep-Sea Hunter", "Legendary Fisher"],
+    "delivery": [f"Delivery {level}" for level in ("I", "II", "III", "IV", "V")],
+    "resonance": [f"Resonance of {name}" for name in (
+        "Wind", "Frost", "Sea", "Sand", "Flame", "Star", "Darkness", "Corruption")],
+    "player": ["Player Hunt"],
+    "other": ["A symbol of luck", "Finding a person"],
+}
+QUEST_NAMES = tuple(title for names in QUEST_TITLES.values() for title in names)
 DEFAULT_QUESTS = ("aura", "biome", "meditation")
 BIOME_HOLDS = {
     name: "hold_" + name.lower().replace(" ", "_")
@@ -43,6 +56,7 @@ DEFAULTS = {
     "memory_match": False,
     "quest_board": False,
     "quest_claim": False,
+    "quest_skip": "",
     **{f"quest_{kind}": kind in DEFAULT_QUESTS for kind in QUEST_KINDS},
     "biome_randomizer": True,
     "strange_controller": True,
@@ -67,6 +81,16 @@ def quest_kinds(settings):
     return tuple(kind for kind in QUEST_KINDS if settings[f"quest_{kind}"])
 
 
+def skipped_quests(value):
+    """Canonical board titles only, so a filter typo can't silently enable a quest."""
+    if not isinstance(value, str):
+        raise ValueError
+    names = {name.strip() for name in value.split(",") if name.strip()}
+    if names.difference(QUEST_NAMES):
+        raise ValueError
+    return names
+
+
 def held_biomes(settings):
     return tuple(name for name, key in BIOME_HOLDS.items() if settings[key])
 
@@ -89,6 +113,8 @@ def load():
     if "sell_limit" in saved and type(saved["sell_limit"]) is not int:
         # A damaged limit must not silently expand to selling every fish.
         settings["sell_limit"] = -1
+    if "quest_skip" in saved and not isinstance(saved["quest_skip"], str):
+        settings["quest_skip"] = "?"
     if settings["desktop_mode"] not in DESKTOP_MODES:
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
     if settings["language"] not in LANGUAGES:

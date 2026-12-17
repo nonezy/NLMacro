@@ -3,7 +3,7 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
 - MMacro 1.2.4 by ManasAarohi1 and contributors is the upstream source for
   game automation, screen recognition, and calibration data:
   https://github.com/ManasAarohi1/MMacro/tree/df6393c6a8e591130d927d3c64eca3a8b3d7fd6c
-- Quest Board and Memory Match routes, layouts, quest types, acceptance
+- Quest Board and Memory Match routes, layouts, quest types, title filters, acceptance
   checks and card recognition are adapted from questboard.py, app.py,
   craftpath.py and memmatch.py. The shared fishing HUD capture and
   per-visit sale limit and verified fish point readings draw on fishing.py

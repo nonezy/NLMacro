@@ -17,6 +17,20 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Исключения · {n}": "Exclusions · {n}",
+    "Проверь исключения": "Check exclusions",
+    "Исключения для квестов": "Quest exclusions",
+    "Всего исключений — {n}": "Excluded titles — {n}",
+    "Какие задания пропускать": "Quests to skip",
+    "Отметь названия, которые не хочешь брать. Задания останутся на доске. Сбор наград за выполненные задания не изменится.":
+        "Check the titles you want to skip. These quests stay on the board. Completed quests still qualify for reward collection.",
+    "Сбросить все": "Reset all",
+    "Применить": "Apply",
+    "Отмена": "Cancel",
+    "Фильтр повреждён. Проверь все типы перед применением.": "Filter damaged. Review every category before applying.",
+    "Проверь исключения на вкладке «Квесты».": "Check exclusions on the Quests tab.",
+    "пропускать задание по названию. Можно повторять": "skip this quest title. May be repeated",
+    "Пропущено по названию — {n}.": "Skipped by title — {n}.",
     "Выручка у Flarg — {gain} FP.": "Earned {gain} FP at Flarg.",
     "Не удалось подтвердить выручку у Flarg.": "Could not verify the fish points gain at Flarg.",
     "Выручка у Flarg, FP": "Earned at Flarg, FP",

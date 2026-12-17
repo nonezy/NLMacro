@@ -148,7 +148,8 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
     if args.memory_match:
         visits.append(memory_match.MemoryMatch(args.vip, record=record))
     if args.quest_board or args.claim_quests:
-        visits.append(questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests, record=record))
+        visits.append(questboard.QuestBoard(args.vip, args.quest_board, args.claim_quests,
+                                            record=record, skip=args.skip_quest))
     if not (args.fishing or controllers or args.anti_afk or visits):
         stop.wait()
         return 0
@@ -563,6 +564,8 @@ def main():
                         help=tr("принимать задания выбранных типов. Доступны {kinds}",
                                 kinds=", ".join(desktop_config.QUEST_KINDS)))
     parser.add_argument("--claim-quests", action="store_true", help=tr("забирать награды на доске квестов"))
+    parser.add_argument("--skip-quest", action="append", default=[], choices=desktop_config.QUEST_NAMES,
+                        metavar="TITLE", help=tr("пропускать задание по названию. Можно повторять"))
     parser.add_argument("--memory-match", action="store_true", help=tr("играть в Memory Match каждые 12 часов"))
     parser.add_argument("--sell-every", type=int, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
@@ -624,6 +627,11 @@ def main():
             if not args.quest_board:
                 parser.error(tr("Выбери хотя бы один тип задания на вкладке «Квесты»."))
         args.claim_quests = args.claim_quests or config["quest_claim"]
+        if args.quest_board is not None:
+            try:
+                args.skip_quest.extend(desktop_config.skipped_quests(config["quest_skip"]))
+            except ValueError:
+                parser.error(tr("Проверь исключения на вкладке «Квесты»."))
         args.memory_match = args.memory_match or config["memory_match"]
         args.fishing = args.fishing and config["fishing"]
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]

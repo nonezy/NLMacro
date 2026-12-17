@@ -9,7 +9,7 @@ MAX_PROFILES = 30
 SWITCHES = ("fishing", "memory_match", "quest_board", "quest_claim",
             "biome_randomizer", "strange_controller", "anti_afk")
 KEYS = (*SWITCHES, "anti_afk_interval", "vip", "sell_every", "sell_limit", "sell_on_start",
-        *config.BIOME_HOLDS.values(), *("quest_" + kind for kind in config.QUEST_KINDS))
+        *config.BIOME_HOLDS.values(), *("quest_" + kind for kind in config.QUEST_KINDS), "quest_skip")
 PRESETS = {
     "Наблюдение": (),
     "Anti-AFK": ("anti_afk",),
@@ -43,6 +43,10 @@ def gameplay(fields):
         raise ValueError(tr("Проверь настройки профиля."))
     if data["quest_board"] and not config.quest_kinds(data):
         raise ValueError(tr("Выбери хотя бы один тип задания на вкладке «Квесты»."))
+    try:
+        config.skipped_quests(data["quest_skip"])
+    except ValueError:
+        raise ValueError(tr("Проверь исключения на вкладке «Квесты».")) from None
     return data
 
 
@@ -64,6 +68,9 @@ def read():
         if not isinstance(stored, dict) or len(stored) > MAX_PROFILES:
             raise ValueError
         for name, data in stored.items():
+            if isinstance(data, dict) and data.keys() == set(KEYS) - {"quest_skip"}:
+                # The original profile format (beta.8 to beta.10) had no title filter.
+                data["quest_skip"] = ""
             if name_for(name) != name or not isinstance(data, dict) or data.keys() != set(KEYS):
                 raise ValueError
             if any(type(data[key]) is not type(config.DEFAULTS[key]) for key in KEYS):

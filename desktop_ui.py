@@ -159,9 +159,14 @@ class Window:
         kinds.columnconfigure((0, 2), weight=1, uniform="quest_columns")
         for i, (kind, label) in enumerate(desktop_config.QUEST_KINDS.items()):
             self.check(kinds, tr(label), f"quest_{kind}", 1 + i // 2, 2 * (i % 2))
+        self.filter_status = tk.StringVar()
+        self.filter_button = ttk.Button(kinds, textvariable=self.filter_status, command=self.edit_quest_filters)
+        self.filter_button.grid(row=0, column=2, columnspan=2, sticky="e", pady=(0, 3))
+        self.fields["quest_skip"].trace_add("write", self.refresh_quest_filters)
+        self.refresh_quest_filters()
         ttk.Label(kinds, text=tr("Одновременно можно взять до трёх заданий. "
                                 "Макрос не отклоняет задания и не тратит предметы на их выполнение."),
-                  style="CardMuted.TLabel", wraplength=535).grid(row=5, column=0, columnspan=4, sticky="w", pady=(8, 2))
+                  style="CardMuted.TLabel", wraplength=535).grid(row=5, column=0, columnspan=4, sticky="w", pady=(5, 0))
 
         holds = self.section(biomes, tr("Когда приостановить контроллеры"))
         holds.columnconfigure((0, 2), weight=1, uniform="biome_columns")
@@ -313,6 +318,18 @@ class Window:
     def set_holds(self, value):
         for key in desktop_config.BIOME_HOLDS.values():
             self.fields[key].set(value)
+
+    def refresh_quest_filters(self, *_):
+        try:
+            skipped = desktop_config.skipped_quests(self.fields["quest_skip"].get())
+            self.filter_status.set(tr("Исключения · {n}", n=len(skipped)))
+        except ValueError:
+            self.filter_status.set(tr("Проверь исключения"))
+
+    def edit_quest_filters(self):
+        from quest_filters import QuestFilters
+
+        self.quest_filters = QuestFilters(self.root, self.fields)
 
     def save_language(self, _event):
         settings = desktop_config.load()

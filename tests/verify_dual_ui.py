@@ -70,6 +70,30 @@ def validate(w):
     fields["quest_claim"].set(True)
     assert app.save() and config.quest_kinds(config.load()) == ("fishing",)
     assert config.load()["quest_board"] and config.load()["quest_claim"]
+    assert app.filter_button.winfo_ismapped() and not fields["quest_skip"].get()
+    app.filter_button.invoke()
+    dialog = app.quest_filters
+    w.update()
+    assert dialog.order[dialog.kind.current()] == "fishing"
+    buttons = {str(c.cget("text")): c for c in widgets(dialog) if isinstance(c, ttk.Checkbutton)}
+    assert set(buttons) == set(config.QUEST_NAMES)
+    buttons["River Angler"].invoke()
+    assert dialog.status.get() == tr("Всего исключений — {n}", n=1)
+    dialog.kind.current(dialog.order.index("biome"))
+    dialog.kind.event_generate("<<ComboboxSelected>>")
+    w.update()
+    buttons["Hell Breakthrough"].invoke()
+    assert not fields["quest_skip"].get()
+    dialog.apply()
+    assert app.filter_status.get() == tr("Исключения · {n}", n=2)
+    assert app.save() and config.skipped_quests(config.load()["quest_skip"]) == {"Hell Breakthrough", "River Angler"}
+    app.filter_button.invoke()
+    dialog = app.quest_filters
+    dialog.reset()
+    assert not any(v.get() for v in dialog.choices.values())
+    dialog.destroy()
+    assert fields["quest_skip"].get() == config.load()["quest_skip"]
+    assert fields["quest_claim"].get() and fields["quest_board"].get()
     tabs.select(3)
     w.update()
     buttons = {str(c.cget("text")): c for c in widgets(w) if isinstance(c, ttk.Button) and c.winfo_ismapped()}
@@ -97,6 +121,7 @@ def validate(w):
     buttons[tr("Квесты")].invoke()
     assert fields["quest_board"].get() and not fields["quest_claim"].get()
     fields["hold_sand_storm"].set(False)
+    fields["quest_skip"].set("")
     fields["sell_limit"].set("33")
     app.profile_choice.set("Вечер")
     with patch("desktop_ui.messagebox.askyesno", return_value=False) as confirm:
@@ -107,6 +132,7 @@ def validate(w):
     buttons[tr("Загрузить")].invoke()
     assert fields["hold_sand_storm"].get() and fields["sell_limit"].get() == "2"
     assert fields["quest_claim"].get() and fields["memory_match"].get()
+    assert config.skipped_quests(fields["quest_skip"].get()) == {"Hell Breakthrough", "River Angler"}
     assert fields["proxy_port"].get() == "9988" and fields["webhook_url"].get() == ONE
     assert config.CONFIG.read_bytes() == before and not app.child
     with patch("desktop_ui.messagebox.askyesno", return_value=True):
