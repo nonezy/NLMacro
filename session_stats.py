@@ -2,7 +2,7 @@
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
 import sqlite3
@@ -16,7 +16,8 @@ from localization import tr
 FILENAME = "stats-beta.sqlite3"
 READ_ERRORS = (OSError, sqlite3.Error, TypeError, ValueError, OverflowError)
 PERIODS = {"last": "Последний сеанс", "hour": "Последний час", "today": "Сегодня",
-           "week": "За 7 дней", "month": "За 30 дней", "all": "За всё время"}
+           "week": "За 7 дней", "month": "За 30 дней", "all": "За всё время", "custom": "Выбрать даты"}
+BIOME_ORDERS = {"seen": "Сначала частые", "least": "Сначала редкие", "missing": "Не встречались"}
 COUNTERS = {"caught", "failed", "sold", "board", "accepted", "claimed", "memory", "br", "sc", "rejoin",
             "points", "unpriced", "uncertain"}
 LIMITS = {"points": (1, 999_999_999_999), "memory": (0, 10)}
@@ -116,6 +117,14 @@ class Summary:
     merchants: Counter = field(default_factory=Counter)
     recent: list = field(default_factory=list)
 
+    def biome_rows(self, order="seen"):
+        if order not in BIOME_ORDERS:
+            raise ValueError(order)
+        if order == "missing":
+            return [(name, 0) for name in sorted(KNOWN_BIOMES - self.biomes.keys())] if self.runs else []
+        sign = 1 if order == "least" else -1
+        return sorted(self.biomes.items(), key=lambda row: (sign * row[1], row[0]))
+
     def metrics(self):
         n = self.counts
         hours, remainder = divmod(int(self.seconds), 3600)
@@ -148,9 +157,39 @@ class Summary:
         )
 
 
-def summary(period="last", *, file=None, now=None):
+class DateRangeError(ValueError):
+    pass
+
+
+def date_bounds(since, until):
+    """Include both local dates. The next local midnight can be 23 or 25 hours away."""
+    try:
+        days = []
+        for value in (since, until):
+            if not isinstance(value, str):
+                raise ValueError
+            day = date.fromisoformat(value.strip())
+            if day.isoformat() != value.strip():
+                raise ValueError
+            days.append(day)
+        first, last = days
+        start = datetime.combine(first, datetime.min.time()).timestamp()
+        stop = (datetime.combine(last + timedelta(days=1), datetime.min.time()).timestamp()
+                if last < date.max else float("inf"))
+    except (ValueError, OverflowError, OSError):
+        raise DateRangeError(tr("Укажи обе даты в формате ГГГГ-ММ-ДД.")) from None
+    if first > last:
+        raise DateRangeError(tr("Дата начала позже даты окончания."))
+    return start, stop
+
+
+def summary(period="last", *, file=None, now=None, since=None, until=None):
     if period not in PERIODS:
         raise ValueError(period)
+    if period == "custom":
+        start, stop = date_bounds(since, until)
+    elif since is not None or until is not None:
+        raise DateRangeError(tr("Выбери дни или готовый период."))
     result = Summary()
     file = path() if file is None else file
     if not file.exists():
@@ -158,23 +197,32 @@ def summary(period="last", *, file=None, now=None):
     now = time.time() if now is None else now
     bounds = {"hour": now - 3600, "week": now - 7 * 86400, "month": now - 30 * 86400,
               "today": datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()}
-    start = bounds.get(period, 0)
+    if period != "custom":
+        start, stop = bounds.get(period, 0), float("inf")
+    if start > now:
+        return result
+    upper = min(now, stop)
     with closing(sqlite3.connect(file.resolve().as_uri() + "?mode=ro", uri=True, timeout=.2)) as db:
         db.execute("BEGIN")
         last = db.execute("SELECT max(id) FROM runs").fetchone()[0]
         if last is None:
             return result
-        where, values = (("run=? AND at<=?", (last, now)) if period == "last" else ("at BETWEEN ? AND ?", (start, now)))
+        if period == "last":
+            where, values = "run=? AND at<=?", (last, now)
+        elif period == "custom":
+            where, values = "at>=? AND at<? AND at<=?", (start, stop, now)
+        else:
+            where, values = "at BETWEEN ? AND ?", (start, now)
         for run, began, end, finished in db.execute(
                 "SELECT id,started,updated,finished FROM runs WHERE started<=? AND updated>=?",
-                (now, start - 2 * PULSE)):
-            if period == "last" and run != last:
+                (upper, start - 2 * PULSE)):
+            if began >= stop or (period == "last" and run != last):
                 continue
             if run == last and not finished and now - end <= 2 * PULSE:
                 end = now
             if end >= start:
                 result.runs += 1
-                result.seconds += max(0, min(now, end) - max(start, began))
+                result.seconds += max(0, min(upper, end) - max(start, began))
         for kind, label, n, events in db.execute(
                 f"SELECT kind,label,sum(n),count(*) FROM events WHERE {where} GROUP BY kind,label", values):
             if kind in COUNTERS:
@@ -191,9 +239,12 @@ def summary(period="last", *, file=None, now=None):
     return result
 
 
-def display(result):
+def display(result, order="seen"):
     lines = [f"{name}  {value}" for name, value in (*result.metrics(), *result.details())]
+    rows = result.biome_rows(order)
+    if rows:
+        title = tr("Биомы") if order == "seen" else tr(BIOME_ORDERS[order])
+        lines.append(title + " · " + ", ".join(f"{k} ×{v}" if v else k for k, v in rows))
     if result.biomes:
-        lines.append(tr("Биомы") + " · " + ", ".join(f"{k} ×{v}" for k, v in result.biomes.most_common()))
         lines.append(tr("Последние биомы") + " · " + " ← ".join(result.recent))
     return "\n".join(lines)

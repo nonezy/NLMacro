@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.14/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.15/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.14)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.15)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -181,6 +181,15 @@ If the catch result was unreadable, it counts as an **Unconfirmed catch**. Lost 
 This panel works even with local recording off. FP readings require recording. Values stay visible after stopping until you start a new session. In foreground mode, keep the game focused.
 
 ## Statistics
+
+Open **Statistics → Custom dates**, fill in both **YYYY-MM-DD** fields, then press Enter or **Refresh**. Both local dates are inclusive. Use the same date twice for a single day. For sessions that cross midnight, the report includes only time and events inside the selected range.
+
+In **Biomes**, choose **Most frequent first**, **Least frequent first** or **Not seen**. The last view lists known biomes without sightings during the selected period. It stays empty when there are no recorded sessions.
+
+```sh
+./mmacro stats --from 2026-12-01 --to 2026-12-14 --biomes least
+./mmacro stats --period month --biomes missing
+```
 
 For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. Turning off statistics also skips the points check.
 

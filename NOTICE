@@ -10,7 +10,8 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
   and stats.py. Configurable controller holds
   follow app.py. The read-only log check draws on port/check_linux.py.
   Profiles and presets draw on webui/actions_profiles.py. Local session
-  counters and reporting periods follow stats.py. The live session dashboard,
+  counters, reporting periods, custom dates and biome frequency views follow
+  stats.py. The live session dashboard,
   optional game alerts and periodic Discord summaries draw on app.py.
   Background mode and private server URIs follow the single-client
   workflow in bgmode_linux.py and game.py in the same

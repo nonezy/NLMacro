@@ -609,8 +609,11 @@ def main():
     parser = argparse.ArgumentParser(description=tr("NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc"))
     parser.add_argument("--version", action="version", version=f"NLMacro {VERSION}")
     parser.add_argument("mode", choices=("run", "stop", "monitor", "check", "diagnostics", "stats"))
-    parser.add_argument("--period", choices=tuple(session_stats.PERIODS), default="last",
+    parser.add_argument("--period", choices=tuple(session_stats.PERIODS),
                         help=tr("период статистики"))
+    parser.add_argument("--from", dest="since", metavar="YYYY-MM-DD", help=tr("первый день статистики"))
+    parser.add_argument("--to", dest="until", metavar="YYYY-MM-DD", help=tr("последний день статистики"))
+    parser.add_argument("--biomes", choices=tuple(session_stats.BIOME_ORDERS), help=tr("список биомов в статистике"))
     parser.add_argument("--no-stats", action="store_true", help=tr("не записывать статистику этого сеанса"))
     parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут"))
     parser.add_argument("--quest-board", nargs="*", choices=tuple(desktop_config.QUEST_KINDS), metavar="KIND",
@@ -649,9 +652,17 @@ def main():
         return 1
     if args.profile is not None and args.mode != "run":
         parser.error(tr("Профиль можно указать только для run."))
+    dated = args.since is not None or args.until is not None
+    if args.mode != "stats" and (dated or args.biomes is not None or args.period is not None):
+        parser.error(tr("Даты и список биомов доступны в команде stats."))
     if args.mode == "stats":
         try:
-            print(session_stats.display(session_stats.summary(args.period)))
+            period = args.period or ("custom" if dated else "last")
+            result = session_stats.summary(period, since=args.since, until=args.until)
+            print(session_stats.display(result, args.biomes or "seen"))
+        except session_stats.DateRangeError as exc:
+            print(exc, file=sys.stderr)
+            return 2
         except session_stats.READ_ERRORS:
             print(tr("Не удалось прочитать статистику."), file=sys.stderr)
             return 1

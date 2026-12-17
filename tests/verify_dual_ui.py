@@ -355,6 +355,24 @@ def validate(w):
         stats.period.event_generate("<<ComboboxSelected>>")
         w.update()
         assert stats.recent.get() == "WINDY" and len(stats.table.get_children()) == 1
+    assert stats.dates.winfo_ismapped()
+    stats.order.current(2)
+    stats.order.event_generate("<<ComboboxSelected>>")
+    w.update()
+    missing = {stats.table.item(key, "values")[0] for key in stats.table.get_children()}
+    assert missing == session_stats.KNOWN_BIOMES - {"WINDY"}
+    stats.order.current(1)
+    stats.order.event_generate("<<ComboboxSelected>>")
+    w.update()
+    assert len(stats.table.get_children()) == 1
+    stats.since.set("2026-02-31")
+    stats.refresh()
+    assert stats.notice.get() == tr("Укажи обе даты в формате ГГГГ-ММ-ДД.")
+    assert stats.metrics[1].get() == "—" and not stats.table.get_children()
+    stats.period.current(0)
+    stats.refresh()
+    w.update()
+    assert not stats.dates.winfo_ismapped() and stats.metrics[1].get() == "7"
     with patch.object(session_stats, "summary", side_effect=OSError):
         stats.refresh()
         assert stats.metrics[1].get() == "—" and not stats.table.get_children()
