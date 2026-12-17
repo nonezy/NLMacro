@@ -53,6 +53,7 @@ PY
 cp -- "$project"/*.py "$project/packaging/__main__.py" "$work/modules/"
 "$python" -m zipapp "$work/modules" -o "$appdir/usr/lib/nlmacro.pyz"
 install -m 755 "$project/packaging/AppRun" "$appdir/AppRun"
+install -m 755 "$project/packaging/nlmacro-beta" "$resources/nlmacro-beta"
 install -m 644 "$project/packaging/nlmacro.desktop" "$appdir/nlmacro.desktop"
 install -m 644 "$project/mmacro.png" "$appdir/nlmacro.png"
 ln -s nlmacro.png "$appdir/.DirIcon"

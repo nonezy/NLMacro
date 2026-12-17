@@ -15,11 +15,13 @@ PLAYER_LOG_SOURCES = {
     "sober": _SOBER / "appData/logs",
     "nightcap": _NIGHTCAP / "data/mocktail/android/data/files/appData/logs",
 }
-LOG_SOURCES = (
-    _SOBER / "sober_logs/latest.log",
-    PLAYER_LOG_SOURCES["sober"],
-    _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
-    PLAYER_LOG_SOURCES["nightcap"],
+WRAPPER_LOG_SOURCES = {
+    "sober": _SOBER / "sober_logs/latest.log",
+    "nightcap": _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
+}
+LOG_SOURCES = tuple(
+    source for client in ("sober", "nightcap")
+    for source in (WRAPPER_LOG_SOURCES[client], PLAYER_LOG_SOURCES[client])
 )
 PROTECTED = {
     "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
@@ -73,6 +75,22 @@ def candidate_logs(path):
         yield path
 
 
+def newest_log(sources):
+    """Return the configured source and newest matching file. Prefer earlier sources on ties."""
+    candidates = []
+    for priority, source in enumerate(sources):
+        try:
+            for path in candidate_logs(source):
+                if path.is_file():
+                    candidates.append((path.stat().st_mtime_ns, -priority, path, source))
+        except OSError:
+            continue
+    if not candidates:
+        return None, None
+    _, _, path, source = max(candidates)
+    return source, path
+
+
 class BiomeLog:
     def __init__(self, paths=None, *, track_session=False):
         self.track_session = track_session
@@ -88,21 +106,12 @@ class BiomeLog:
             self.session = self.session.disconnected()
 
     def poll(self, merchants=None):
-        candidates = []
-        for priority, source in enumerate(self.paths):
-            try:
-                for path in candidate_logs(source):
-                    if path.is_file():
-                        candidates.append((path.stat().st_mtime_ns, -priority, path))
-            except OSError:
-                continue
-        if not candidates:
+        _, path = newest_log(self.paths)
+        if path is None:
             self.current = None
             self.reset_session()
             self.path, self.identity, self.offset = None, None, 0
             return self.current
-        # The Sober wrapper wins ties when it mirrors the Roblox Player log.
-        _, _, path = max(candidates)
         try:
             with path.open("rb") as source:
                 st = os.fstat(source.fileno())

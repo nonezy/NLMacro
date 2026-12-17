@@ -17,6 +17,27 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Диагностика": "Diagnostics",
+    "Проверка использует сохранённое окружение. В отчёт входят только сведения об окне, доступе к вводу и счётчики журналов.":
+        "Uses the saved desktop mode. The report includes window details, input access and log counts only.",
+    "Проверить ещё раз": "Check again",
+    "Скопировать отчёт": "Copy report",
+    "Скопировано": "Copied",
+    "Переключись в игру в течение 5 секунд. Проверка не нажимает клавиши.":
+        "Switch to the game within 5 seconds. This check sends no input.",
+    "Не удалось выполнить диагностику. Повтори проверку.": "Diagnostics failed. Please try again.",
+    "нет прав на запись": "no write access",
+    "журнал не найден": "log not found",
+    "нет доступа к журналу": "log unavailable",
+    "другой источник": "custom source",
+    "{source} · {age} с назад\nBiome RPC {rpc} · Join {joins} · Merchant {merchants}":
+        "{source} · {age} s ago\nBiome RPC {rpc} · Join {joins} · Merchant {merchants}",
+    "Окно игры недоступно. Проверь рабочее окружение.": "Game window unavailable. Check your desktop mode.",
+    "Активное окно · {client} · {width}×{height}": "Active window · {client} · {width}×{height}",
+    "В игре · ": "In game · ",
+    "Наблюдение · ": "Monitoring · ",
+    "Переключись в Sober или Nightcap и повтори проверку.": "Switch to Sober or Nightcap and check again.",
+    "Счётчики учитывают последние 2 МиБ каждого журнала.": "Counts cover the last 2 MiB of each log.",
     "Биомы": "Biomes",
     "Когда приостановить контроллеры": "When to pause controllers",
     "Отметь биомы, в которых макрос должен отложить Biome Randomizer и Strange Controller. Рыбалка и квесты продолжатся.":

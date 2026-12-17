@@ -9,17 +9,21 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.6/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.7/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.6)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.7)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
 ```sh
 sha256sum -c NLMacro-Beta-x86_64.AppImage.sha256 &&
 chmod +x NLMacro-Beta-x86_64.AppImage &&
-./NLMacro-Beta-x86_64.AppImage --appimage-extract-and-run --install
+(
+    work=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$work"' EXIT
+    TMPDIR="$work" ./NLMacro-Beta-x86_64.AppImage --appimage-extract-and-run --install
+)
 ```
 
 Python, Tkinter, OpenCV, OCR models and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
@@ -185,6 +189,16 @@ On the **Macro** tab, enable **Memory Match every 12 hours** and check the VIP r
 
 When available, the macro presses **Start Memory Match**. Each pair attempt uses one of ten in-game chances. NLMacro remembers revealed cards, compares their artwork, tint and quantity, and logs confirmed matches. Keep the game in the foreground. If you stop the macro, finish the round by hand before restarting. Leaving the game forfeits the remaining chances.
 
+## Diagnostics
+
+Save your desktop mode. Click **Diagnostics** in NLMacro and switch to the game within five seconds. Return to NLMacro to view the result. **Copy report** copies only the check result to your clipboard. You choose where to share it.
+
+The report lists the version, desktop mode, access to `/dev/uinput`, game client and window size. **In game** shows the active client’s Player log. **Monitoring** shows the newest available log, including wrapper logs. These sources can differ.
+
+Log age is in seconds. **Biome RPC**, **Join** and **Merchant** count biome updates, Sol’s RNG joins and merchant announcements in the last 2 MiB of each log. Only complete lines up to 64 KiB count. Early events may fall outside this sample. The same event can appear in both logs.
+
+Run `./mmacro diagnostics --wait 5` for the same report. Omit `--wait` for an immediate check. Diagnostics takes no screenshots, sends no input and omits chat text, file paths, links, window titles and server identifiers.
+
 ## Terminal commands
 
 On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Controller**, **Memory Match** and **Anti-AFK** each have their own switch. Turn them and both actions on the **Quests** tab off to monitor biomes and receive configured alerts without game input.
@@ -194,6 +208,7 @@ On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Con
 | Command | Action |
 |---|---|
 | `./mmacro --version` | Print the installed version |
+| `./mmacro diagnostics` | Report the active client and log counts |
 | `./mmacro check` | Check window capture, input setup, and OCR |
 | `./mmacro run` | Start the macro |
 | `./mmacro run --no-initial-sale --sell-every 10 --sell-limit 2` | Skip the initial sale and sell up to two fish types after ten catches or when full |

@@ -529,7 +529,7 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
 def main():
     parser = argparse.ArgumentParser(description=tr("NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc"))
     parser.add_argument("--version", action="version", version=f"NLMacro {VERSION}")
-    parser.add_argument("mode", choices=("run", "stop", "monitor", "check"))
+    parser.add_argument("mode", choices=("run", "stop", "monitor", "check", "diagnostics"))
     parser.add_argument("--vip", action="store_true", help=tr("VIP-маршрут"))
     parser.add_argument("--quest-board", nargs="*", choices=tuple(desktop_config.QUEST_KINDS), metavar="KIND",
                         help=tr("принимать задания выбранных типов. Доступны {kinds}",
@@ -542,7 +542,7 @@ def main():
                         help=tr("пропустить продажу рыбы при запуске"))
     parser.add_argument("--sell-limit", type=int, default=None, metavar="N",
                         help=tr("видов рыбы за один визит к Фларгу, 0 — все"))
-    parser.add_argument("--wait", type=int, default=30, metavar="SEC", help=tr("время на переключение на окно игры"))
+    parser.add_argument("--wait", type=int, metavar="SEC", help=tr("время на переключение на окно игры"))
     log_source = parser.add_mutually_exclusive_group()
     log_source.add_argument("--log-dir", type=Path, action="append", help=tr("каталог Roblox Player logs"))
     log_source.add_argument("--log-file", type=Path, help=tr("журнал Sober, Nightcap или Roblox Player"))
@@ -558,6 +558,14 @@ def main():
     parser.add_argument("--no-fishing", action="store_false", dest="fishing", help=tr("отключить рыбалку и продажу"))
     parser.add_argument("--desktop-config", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.wait is None:
+        args.wait = 0 if args.mode == "diagnostics" else 30
+    if args.mode == "diagnostics":
+        from diagnostics import report
+        if args.wait < 0:
+            parser.error(tr("--sell-every и --wait должны быть неотрицательными"))
+        print(report(args.wait, paths=[args.log_file] if args.log_file else args.log_dir))
+        return 0
     args.private_server = ""
     args.anti_afk = False
     args.anti_afk_interval = desktop_config.DEFAULTS["anti_afk_interval"]

@@ -1,18 +1,20 @@
-# NLMacro Beta · 0.1.5-beta.6
+# NLMacro Beta · 0.1.5-beta.7
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.6)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.7)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.6/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.7/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.6`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.7`. Настройки сохранятся.
+
+Нажми **Диагностика** и переключись в игру в течение пяти секунд. [Как читать отчёт](README.md#диагностика)
 
 На вкладке **Биомы** выбери, когда приостанавливать Biome Randomizer и Strange Controller. [Защита биомов](README.md#защита-биомов)
 
@@ -37,7 +39,9 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.6/instal
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.6` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.7` at the bottom of the window. Your settings are preserved.
+
+Click **Diagnostics** and switch to the game within five seconds. [Reading the report](README.en.md#diagnostics)
 
 Under **Biomes**, choose when to pause Biome Randomizer and Strange Controller. [Biome protection](README.en.md#biome-protection)
 
@@ -60,14 +64,23 @@ If the command fails, try the [manual installation](README.en.md#appimage-for-li
 
 ## Stop
 
+Для beta.7 и новее используй установленный скрипт. Он убирает свою временную распаковку после выхода.
+
+From beta.7 on, use the installed launcher. It removes its own temporary extraction on exit.
+
 ```sh
-"${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" --appimage-extract-and-run stop
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta"
+if [ -x "$dir/nlmacro-beta" ]; then
+    "$dir/nlmacro-beta" stop
+else
+    "$dir/NLMacro-Beta-x86_64.AppImage" --appimage-extract-and-run stop
+fi
 ```
 
 ## Doctor
 
 ```sh
-"${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" --appimage-extract-and-run --doctor
+"${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta/nlmacro-beta" --doctor
 ```
 
 ## Удаление / Uninstall
@@ -78,6 +91,6 @@ Close the beta first. These commands remove its files and menu entry and keep yo
 
 ```sh
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png"
+rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png" "$data/nlmacro-beta/nlmacro-beta"
 rmdir -- "$data/nlmacro-beta"
 ```

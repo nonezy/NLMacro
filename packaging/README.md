@@ -18,4 +18,9 @@ Run the app's own Tk window against a temporary profile and a simulated Nightcap
 
 ```sh
 xvfb-run -a python3 tests/verify_appimage_session.py ./NLMacro-Beta-x86_64.AppImage
+python3 tests/verify_installed.py ./NLMacro-Beta-x86_64.AppImage
 ```
+
+The second check installs into a temporary home. It verifies private extraction cleanup on
+success and failure, runs diagnostics alongside a monitor-only session and stops that session
+through the installed launcher. Each installed process owns its extraction for its lifetime.

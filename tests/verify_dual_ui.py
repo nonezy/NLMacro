@@ -1,6 +1,7 @@
 """Tk checks with an isolated profile, no network requests and no game session."""
 
 import os
+import subprocess
 import time
 import tkinter as tk
 from pathlib import Path
@@ -13,6 +14,7 @@ import desktop_config as config
 import discord_notify as dn
 from desktop_ui import Window
 from localization import language, tr
+from runtime_paths import VERSION
 
 ONE = "https://discord.com/api/webhooks/1000001/fixture_one"
 TWO = "https://discord.com/api/webhooks/2000002/fixture_two"
@@ -135,6 +137,28 @@ def validate(w):
     fields["webhook_url_2"].set("")
     assert app.test_buttons[2].instate(["disabled"])
     assert app.save() and len(dn.webhook_settings(config.load())) == 1
+    expected = f"NLMacro v{VERSION} · XWayland\nNightcap Player · 9\nBiome RPC 2 · Join 1 · Merchant 0"
+    results = [subprocess.CompletedProcess([], 0, stdout=expected),
+               subprocess.TimeoutExpired(["diagnostics"], 15, stderr=INVITE),
+               subprocess.CompletedProcess([], 0, stdout=ONE)]
+    with patch.object(subprocess, "run", side_effect=results) as run:
+        button = next(c for c in widgets(w) if isinstance(c, ttk.Button) and c.cget("text") == tr("Диагностика"))
+        assert button.winfo_ismapped()
+        button.invoke()
+        assert app.diagnostic_copy.instate(["disabled"])
+        tick_until(w, lambda: app.diagnostic_copy.instate(["!disabled"]))
+        assert app.diagnostic_text.get() == expected
+        assert run.call_args.args[0][-3:] == ["diagnostics", "--wait", "5"]
+        assert run.call_args.kwargs["stderr"] == subprocess.DEVNULL
+        with patch.object(w, "clipboard_clear"), patch.object(w, "clipboard_append") as copy:
+            app.diagnostic_copy.invoke()
+            copy.assert_called_once_with(expected)
+        for _ in range(2):
+            app.diagnostic_refresh.invoke()
+            tick_until(w, lambda: app.diagnostic_refresh.instate(["!disabled"]))
+            assert app.diagnostic_copy.instate(["disabled"])
+            assert app.diagnostic_text.get() == tr("Не удалось выполнить диагностику. Повтори проверку.")
+        app.diagnostic_window.destroy()
     print(
         "Verified UI",
         language(),

@@ -1,6 +1,7 @@
 """Verify which process the desktop window owns in each installation mode."""
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +28,20 @@ class LauncherTests(unittest.TestCase):
         for mode in ("nightcap", "sober"):
             self.assertEqual(paths.launcher_command(mode, "--proxy", "2080"),
                              [self.image, "--appimage-extract-and-run", mode, "--proxy", "2080"])
+
+    def test_installed_launchers_use_private_extractions_and_keep_runner_attached(self):
+        root = Path(self.enterContext(TemporaryDirectory())) / "data with spaces"
+        folder = root / "nlmacro-beta"
+        folder.mkdir(parents=True)
+        runner = folder / "nlmacro-beta"
+        image = str(folder / "NLMacro-Beta-x86_64.AppImage")
+        with patch.dict(os.environ, XDG_DATA_HOME=str(root), APPIMAGE=image):
+            self.assertEqual(paths.launcher_command("sober"), [image, "--appimage-extract-and-run", "sober"])
+            runner.touch()
+            self.assertEqual(paths.launcher_command("nightcap"), [str(runner), "nightcap"])
+            self.assertEqual(paths.launcher_options(), ())
+            for mode in ("run", "diagnostics"):
+                self.assertEqual(paths.launcher_command(mode), [str(self.bundle / "AppRun"), mode])
 
     def test_unpacked_directory(self):
         os.environ.pop("APPIMAGE")

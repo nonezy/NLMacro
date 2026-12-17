@@ -28,6 +28,7 @@ class Window:
     def __init__(self, root):
         self.root = root
         self.child = None
+        self.diagnostic_window = None
         self.messages = Queue()
         self.closing = False
         self.stop_requested = False
@@ -237,6 +238,7 @@ class Window:
         self.sober_button.pack(side="left")
         self.nightcap_button = ttk.Button(clients, text=tr("Открыть Nightcap"), command=self.open_nightcap)
         self.nightcap_button.pack(side="left", padx=7)
+        ttk.Button(clients, text=tr("Диагностика"), command=self.show_diagnostics).pack(side="right")
         proxy = ttk.Frame(shell)
         proxy.pack(fill="x", pady=(1, 6))
         ttk.Label(proxy, text=tr("Порт SOCKS5")).pack(side="left")
@@ -445,6 +447,52 @@ class Window:
         direct.configure(state=state)
         self.proxy_buttons[launcher_mode].configure(state=state)
 
+    def show_diagnostics(self):
+        if self.diagnostic_window and self.diagnostic_window.winfo_exists():
+            self.diagnostic_window.lift()
+            return
+        dialog = self.diagnostic_window = tk.Toplevel(self.root)
+        dialog.title(tr("Диагностика"))
+        dialog.configure(bg=BG)
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        self.diagnostic_text = tk.StringVar()
+        ttk.Label(frame, textvariable=self.diagnostic_text, style="Card.TLabel", padding=12, wraplength=485,
+                  width=58, anchor="nw", justify="left").pack(fill="both", expand=True)
+        ttk.Label(frame, text=tr("Проверка использует сохранённое окружение. В отчёт входят только "
+                                 "сведения об окне, доступе к вводу и счётчики журналов."),
+                  style="Version.TLabel", wraplength=485).pack(anchor="w", pady=10)
+        self.diagnostic_refresh = ttk.Button(frame, text=tr("Проверить ещё раз"), command=self.check_diagnostics)
+        self.diagnostic_refresh.pack(side="left")
+
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.diagnostic_text.get())
+            self.diagnostic_copy.configure(text=tr("Скопировано"))
+
+        self.diagnostic_copy = ttk.Button(frame, text=tr("Скопировать отчёт"), command=copy)
+        self.diagnostic_copy.pack(side="right")
+        self.check_diagnostics()
+
+    def check_diagnostics(self):
+        dialog = self.diagnostic_window
+        self.diagnostic_refresh.configure(state="disabled")
+        self.diagnostic_copy.configure(state="disabled", text=tr("Скопировать отчёт"))
+        self.diagnostic_text.set(tr("Переключись в игру в течение 5 секунд. Проверка не нажимает клавиши."))
+
+        def check():
+            try:
+                result = subprocess.run(
+                    launcher_command("diagnostics", "--wait", "5"), env=self.launch_env,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    encoding="utf-8", timeout=15, check=True,
+                ).stdout.strip()
+            except (OSError, UnicodeError, subprocess.SubprocessError):
+                result = ""
+            self.messages.put(("diagnostics", (dialog, result)))
+
+        Thread(target=check, daemon=True).start()
+
     def start(self):
         if self.child is not None or not self.save():
             return
@@ -533,6 +581,16 @@ class Window:
                 break
             if kind == "log":
                 self.log_line(value)
+            elif kind == "diagnostics":
+                dialog, result = value
+                if dialog is not self.diagnostic_window or not dialog.winfo_exists():
+                    continue
+                self.diagnostic_refresh.configure(state="normal")
+                if result.startswith(f"NLMacro v{VERSION} · "):
+                    self.diagnostic_text.set(result)
+                    self.diagnostic_copy.configure(state="normal")
+                else:
+                    self.diagnostic_text.set(tr("Не удалось выполнить диагностику. Повтори проверку."))
             elif kind == "test":
                 number, ticket, error = value
                 if self.test_ids[number] is not ticket:

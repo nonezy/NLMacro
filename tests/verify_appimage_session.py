@@ -73,6 +73,14 @@ def verify():
         stopped(child)
         assert child.returncode == 0
 
+        window.show_diagnostics()
+        wait_for(lambda: window.diagnostic_refresh.instate(["!disabled"]), "Diagnostics did not finish")
+        report = window.diagnostic_text.get()
+        assert window.diagnostic_copy.instate(["!disabled"])
+        assert "Nightcap wrapper" in report and "Biome RPC 2" in report, report
+        assert str(home) not in report and "STARFALL" not in report
+        window.diagnostic_window.destroy()
+
         window.start_button.invoke()
         child = window.child
         window.stop_button.invoke()
@@ -82,7 +90,7 @@ def verify():
         window.close()
         wait_for(lambda: destroyed, "Closing the window left an active session")
         assert child.poll() == 0 and not control.exists()
-        print("Verified packaged Start, biome updates, Stop, immediate Stop, restart and close.")
+        print("Verified packaged Start, biome updates, Stop, diagnostics, immediate Stop, restart and close.")
     finally:
         # A broken AppImage runtime can orphan the runner. Only address this test's socket.
         if control.exists():
