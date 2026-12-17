@@ -29,6 +29,14 @@ class ProfileTests(unittest.TestCase):
         for value in ("SECRET", "9876", "webhook", "notify_", "discord", "private_server", "desktop_mode", "language"):
             self.assertNotIn(value, path.read_text())
 
+    def test_legacy_aura_default_and_disabled_roundtrip(self):
+        old = profiles.gameplay(self.settings)
+        del old["unequip_once"]
+        profiles.path().write_text(json.dumps({"old": old}))
+        self.assertTrue(profiles.read()["old"]["unequip_once"])
+        profiles.save("new", dict(self.settings, unequip_once=False))
+        self.assertFalse(profiles.read()["new"]["unequip_once"])
+
     def test_name_is_data_never_a_file_path(self):
         for bad in (None, " ", "a" * 31, "two\nlines", "hidden\x00"):
             with self.assertRaises(ValueError):

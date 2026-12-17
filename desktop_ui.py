@@ -179,6 +179,8 @@ class Window:
         self.fields["pc_speed"].trace_add("write", self.refresh_speed)
         self.refresh_speed()
 
+        self.check(play, tr("Снимать ауру один раз за сеанс"), "unequip_once", 9, 0, span=4)
+
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
         self.check(board, tr("Забирать награды за все выполненные задания"), "quest_claim", 2, 0, span=4)

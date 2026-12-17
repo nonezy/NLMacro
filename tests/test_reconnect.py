@@ -304,11 +304,13 @@ class RecoveryTests(unittest.TestCase):
         def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
             steps.append(fisher)
             if len(steps) == 1:
+                fisher.unequip_on_spawn = False
                 log.session = arrived(self.lost, FIRST)
                 self.assertTrue(halt())
                 return "stale failure"
             self.assertFalse(halt())
             self.assertFalse(fisher.at_spot or fisher.line_out)
+            self.assertFalse(fisher.unequip_on_spawn)
             self.assertFalse(fisher.sell_pending)
             self.assertEqual(fisher.sell_limit, 2)
             self.assertTrue(fisher.track_points)

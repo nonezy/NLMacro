@@ -225,6 +225,8 @@ ENGLISH = {
     "(неизвестный)": "(unknown)",
     "приостановить оба контроллера в выбранном биоме. Можно повторять для {names}":
         "pause both controllers in this biome. Repeat for any of {names}",
+    "Снимать ауру один раз за сеанс": "Unequip aura once per session",
+    "не снимать ауру перед рыбалкой": "keep the equipped aura when fishing",
     "Продать рыбу при старте": "Sell fish on startup",
     "Видов за продажу": "Fish types per visit",
     "0 — продать все виды рыбы": "0 — sell all fish types",

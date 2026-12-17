@@ -8,6 +8,29 @@ import fishing
 import desktop_ui
 
 
+class AuraSessionTests(unittest.TestCase):
+    def test_respawn_and_new_session(self):
+        with (patch.object(fishing, "result_state", return_value=None),
+              patch.object(fishing, "respawn", return_value=True),
+              patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+              patch.object(fishing, "unequip_first_aura", return_value=True) as remove):
+            for enabled, count in [(True, 1), (False, 1), (True, 2)]:
+                fisher = fishing.Fisher(unequip_on_spawn=enabled, say=Mock())
+                for _ in range(3):
+                    fisher.spawn_ready = False
+                    self.assertTrue(fisher.prepare_spawn(lambda: False))
+                self.assertEqual(remove.call_count, count)
+
+    def test_interruption_during_toggle_consumes_attempt(self):
+        with (patch.object(fishing, "result_state", return_value=None),
+              patch.object(fishing, "respawn", return_value=True),
+              patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+              patch.object(fishing, "unequip_first_aura", return_value=False) as remove):
+            fisher = fishing.Fisher(say=Mock())
+            self.assertFalse(fisher.prepare_spawn(lambda: remove.called))
+            self.assertFalse(fisher.unequip_on_spawn)
+
+
 class BiteTests(unittest.TestCase):
     def test_light_at_icon_does_not_count_when_fish_button_is_back(self):
         with patch.object(fishing, "fcentre", return_value=(10, 10)), patch.object(

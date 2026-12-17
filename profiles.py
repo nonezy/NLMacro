@@ -8,7 +8,7 @@ from localization import tr
 MAX_PROFILES = 30
 SWITCHES = ("fishing", "memory_match", "quest_board", "quest_claim",
             "biome_randomizer", "strange_controller", "anti_afk")
-KEYS = (*SWITCHES, "anti_afk_interval", "vip", "sell_every", "sell_limit", "sell_on_start",
+KEYS = (*SWITCHES, "anti_afk_interval", "vip", "sell_every", "sell_limit", "sell_on_start", "unequip_once",
         *config.BIOME_HOLDS.values(), *("quest_" + kind for kind in config.QUEST_KINDS), "quest_skip")
 PRESETS = {
     "Наблюдение": (),
@@ -68,6 +68,9 @@ def read():
         if not isinstance(stored, dict) or len(stored) > MAX_PROFILES:
             raise ValueError
         for name, data in stored.items():
+            if isinstance(data, dict):
+                # Before beta.20, aura removal was always enabled.
+                data.setdefault("unequip_once", config.DEFAULTS["unequip_once"])
             if isinstance(data, dict) and data.keys() == set(KEYS) - {"quest_skip"}:
                 # The original profile format (beta.8 to beta.10) had no title filter.
                 data["quest_skip"] = ""

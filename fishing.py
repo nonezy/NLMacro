@@ -1576,11 +1576,15 @@ class Fisher:
             if self.spawn_ready and not game.handle_daily_rewards(halt, self.say):
                 self.spawn_ready = False
                 return False
-            if self.spawn_ready and self.unequip_on_spawn and not unequip_first_aura(halt, self.say):
-                self.spawn_ready = False
-                if not halt():
-                    raise AuraStorageError(tr('Не удалось безопасно завершить работу с хранилищем аур.'))
-                return False
+            if self.spawn_ready and self.unequip_on_spawn:
+                # Consume before input: a disconnect can interrupt confirmation
+                # after the toggle. Rejoining must never equip the aura again.
+                self.unequip_on_spawn = False
+                if not unequip_first_aura(halt, self.say):
+                    self.spawn_ready = False
+                    if not halt():
+                        raise AuraStorageError(tr('Не удалось безопасно завершить работу с хранилищем аур.'))
+                    return False
         return self.spawn_ready and not halt()
 
     def to_spot(self, halt, selling=True):

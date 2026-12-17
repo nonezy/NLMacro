@@ -79,6 +79,7 @@ DEFAULTS = {
     "vip": False,
     "sell_every": 25,
     "sell_on_start": True,
+    "unequip_once": True,
     "sell_limit": 0,
     "discord": False,
     "webhook_url": "",

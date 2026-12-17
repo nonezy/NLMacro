@@ -200,7 +200,7 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
     if args.fishing or visits:
         ocr.reader()
     restarts = aura_restart_count()
-    unequip_on_spawn = restarts < MAX_AURA_RESTARTS
+    unequip_on_spawn = args.unequip_once and not restarts
     anti_afk = AntiAfk(args.anti_afk_interval) if args.anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
                              sell_on_start=args.sell_on_start, sell_limit=args.sell_limit,
@@ -418,7 +418,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         if halt():
             return None
         raise fishing.AuraStorageError(tr("Не удалось безопасно закрыть Aura Storage после перезапуска."))
-    if fisher is not None and not fisher.unequip_on_spawn:
+    if restarts and fisher is not None and not fisher.unequip_on_spawn:
         report(tr("Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса."))
     while not halt():
         if game.desktop.foreground() is None:
@@ -652,6 +652,8 @@ def main():
     parser.add_argument("--memory-match", action="store_true", help=tr("играть в Memory Match каждые 12 часов"))
     parser.add_argument("--sell-every", type=int, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
+    parser.add_argument("--keep-aura", action="store_false", dest="unequip_once",
+                        help=tr("не снимать ауру перед рыбалкой"))
     parser.add_argument("--no-initial-sale", action="store_false", dest="sell_on_start",
                         help=tr("пропустить продажу рыбы при запуске"))
     parser.add_argument("--sell-limit", type=int, default=None, metavar="N",
@@ -741,6 +743,7 @@ def main():
         args.vip = args.vip or config["vip"]
         if args.sell_every is None:
             args.sell_every = config["sell_every"]
+        args.unequip_once = args.unequip_once and config["unequip_once"]
         args.sell_on_start = args.sell_on_start and config["sell_on_start"]
         if args.sell_limit is None:
             args.sell_limit = config["sell_limit"]
