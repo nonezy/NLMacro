@@ -152,9 +152,15 @@ class BoardTests(unittest.TestCase):
             record = Mock()
             self.assertTrue(qb.review(WINDOW, running, self.say, {"fishing"}, True, record))
             self.assertEqual([call.args for call in record.call_args_list],
-                             [("claimed", 1, "fishing"), ("accepted", 1, "fishing")])
+                             [("claimed", 1, "Legendary Fisher"), ("accepted", 1, "Minnow Rookie")])
             self.assertEqual([call.args[1] for call in press.call_args_list], [DONE, OFFER])
             self.assertEqual(arrow.call_count, 3)
+
+    def test_wait_ignores_mixed_title_and_button_during_page_turn(self):
+        samples = [ACTIVE, OFFER, OTHER, None, OTHER, OTHER]
+        with patch.object(qb, "read_paper", side_effect=samples) as read, patch.object(fishing, "nap", return_value=True):
+            self.assertEqual(qb.wait_paper(WINDOW, running, previous=ACTIVE), OTHER)
+            self.assertEqual(read.call_count, len(samples))
 
     def test_full_slots_include_unclaimed_and_unselected_quests(self):
         pages = [OFFER, DONE, qb.Paper("Delivery I", "delivery", "active"),

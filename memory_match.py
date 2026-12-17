@@ -207,6 +207,14 @@ class Board:
     def state(self):
         return dialog_state(game.grab(self.dialog))
 
+    def wait_closed(self, visible):
+        """A slow client can still show the old window after a successful click."""
+        def gone():
+            return (not self.halt() and not visible() and fishing.nap(.16, self.halt)
+                    and not visible())
+
+        return fishing.nap(.8, self.halt) and bool(fishing._until(gone, 2.5, self.halt))
+
     def grid(self):
         # All 20 cards must refer to the same frame, including on slow Wayland desktops.
         x, y = self.cards[0][:2]
@@ -314,9 +322,7 @@ class Board:
                         turn=turn, pairs=len(self.memory.done) // 2))
         if not fishing._until(self.finished, 10, self.halt):
             return False
-        if not self.click(middle(self.close), self.finished) or not fishing.nap(.8, self.halt) or self.finished():
-            return False
-        return True
+        return self.click(middle(self.close), self.finished) and self.wait_closed(self.finished)
 
 
 class MemoryMatch:
@@ -368,7 +374,7 @@ class MemoryMatch:
             raise RuntimeError(tr("Не удалось распознать окно Memory Match. Проверь игру."))
         if state > 0:
             at = round(right - .08 * (bottom - y)), round(y + .06 * (bottom - y))
-            if not (board.click(at, lambda: bool(board.state())) and fishing.nap(.8, halt) and board.state() is None):
+            if not (board.click(at, lambda: bool(board.state())) and board.wait_closed(lambda: board.state() is not None)):
                 if not halt():
                     raise RuntimeError(tr("Не удалось закрыть окно Memory Match."))
                 return

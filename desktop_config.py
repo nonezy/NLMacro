@@ -38,6 +38,13 @@ BIOME_HOLDS = {
                  "CORRUPTION", "NULL", "HEAVEN")
 }
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
+ACTIVITY_LABELS = {
+    "notify_quests": "Принятые задания и собранные награды",
+    "notify_memory": "Результат Memory Match",
+    "notify_rejoin": "Успешное возвращение в игру",
+    "notify_summary": "Итоги сеанса при остановке",
+}
+SUMMARY_MINUTES = (0, 15, 30, 60, 120)
 NOTIFICATION_LABELS = {
     "notify_biome_start": "Начало биома",
     "notify_biome_end": "Окончание биома",
@@ -47,6 +54,7 @@ NOTIFICATION_LABELS = {
     "notify_br": "Успешное использование Biome Randomizer",
     "notify_sc": "Успешное использование Strange Controller",
     "notify_status": "Запуск и остановка макроса",
+    **ACTIVITY_LABELS,
 }
 DEFAULTS = {
     "desktop_mode": "auto",
@@ -74,6 +82,8 @@ DEFAULTS = {
     "proxy_port": "2080",
     "merchant_chat_ocr": True,
     **dict.fromkeys(NOTIFICATION_LABELS, True),
+    **dict.fromkeys(ACTIVITY_LABELS, False),
+    "summary_minutes": 0,
 }
 
 
@@ -121,6 +131,8 @@ def load():
         settings["language"] = DEFAULTS["language"]
     if settings["anti_afk_interval"] < 1:
         settings["anti_afk_interval"] = DEFAULTS["anti_afk_interval"]
+    if settings["summary_minutes"] not in SUMMARY_MINUTES:
+        settings["summary_minutes"] = 0
     return settings
 
 

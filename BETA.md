@@ -1,18 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.11
+# NLMacro Beta · 0.1.5-beta.12
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.11)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.12)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.11/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.12/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.11`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.12`. Настройки сохранятся.
 
 Открой [Статистику](README.md#статистика), чтобы увидеть выручку у Flarg в очках рыбалки и итоги за сеанс или период. В этом окне можно отключить запись.
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.11/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.11` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.12` at the bottom of the window. Your settings are preserved.
 
 Open [Statistics](README.en.md#statistics) to check fish points earned at Flarg, review a session or time period and control local recording.
 

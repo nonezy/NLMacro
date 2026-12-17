@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.11/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.12/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.11)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.12)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -127,6 +127,10 @@ If the log file changes or the wait expires, the session stops. After verificati
 On the **Notifications** tab, enable **Send to Discord** and enter one or two distinct webhook URLs. Click **Check** next to each URL to verify access without posting a message. Choose your events, save the settings and restart the macro session. Clear a field to remove that destination.
 
 Both webhooks receive the selected events independently. **Webhook 1** includes the optional private server link when a biome starts or a merchant arrives. **Webhook 2** receives the same events without the link, even when the first field is empty. Controller alerts require a confirmed biome change after use.
+
+Open **Game events and reports** to choose notifications for quest acceptance and rewards, Memory Match results, or successful rejoins. Enable **Session summary on stop** to receive a final report. For optional progress updates, select 15, 30, 60 or 120 minutes. Each report covers the whole current session. All these options are off by default.
+
+These new messages only include confirmed events, known quest names and numeric totals. Both webhooks receive them without the server link. Reports work with local recording off. Turn on recording to include FP earned. Forcing the process to quit can prevent the final report from reaching Discord.
 
 The beta reads your stable settings until the first save. It then uses `desktop-beta.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/mmacro-linux`. Keep this file private because it contains your webhook URLs and server link.
 

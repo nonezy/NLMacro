@@ -147,10 +147,13 @@ def clear_badge(window, halt):
 
 def wait_paper(window, halt, *, previous=None, timeout=4):
     end = time.monotonic() + timeout
+    last = None
     while not halt() and time.monotonic() < end:
         paper = read_paper(window)
-        if paper is not None and paper != previous:
+        # A page turn can briefly show the old title with the next button.
+        if paper is not None and paper != previous and paper == last:
             return paper
+        last = paper
         if not fishing.nap(.2, halt):
             break
     return None
@@ -240,7 +243,7 @@ def review(window, halt, say, picked, claim, record=None, *, skip=()):
             if not press(window, paper, halt, say):
                 return False
             if record:
-                record("claimed", 1, paper.kind)
+                record("claimed", 1, paper.title.partition(" #")[0] if paper.kind else "")
             # Claim removes the paper and shows its neighbour without an arrow press.
             continue
         seen[paper.title] = paper
@@ -265,7 +268,7 @@ def review(window, halt, say, picked, claim, record=None, *, skip=()):
             if not press(window, paper, halt, say):
                 return False
             if record:
-                record("accepted", 1, paper.kind)
+                record("accepted", 1, paper.title.partition(" #")[0])
             wanted.remove(paper)
             active += 1
             if not wanted or active >= MAX_ACTIVE:

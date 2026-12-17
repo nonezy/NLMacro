@@ -143,6 +143,32 @@ def validate(w):
         assert not profiles.read()
     tabs.select(1)
     w.update()
+    assert app.reports_button.winfo_ismapped()
+    assert not any(fields[k].get() for k in config.ACTIVITY_LABELS)
+    app.reports_button.invoke()
+    dialog = app.activity_dialog
+    w.update()
+    assert dialog.interval.instate(["disabled"])
+    dialog.choices["notify_summary"].set(True)
+    assert dialog.interval.instate(["readonly", "!disabled"])
+    dialog.interval.current(1)
+    dialog.destroy()
+    assert not fields["notify_summary"].get() and fields["summary_minutes"].get() == "0"
+    app.reports_button.invoke()
+    dialog = app.activity_dialog
+    for choice in dialog.choices.values():
+        choice.set(True)
+    dialog.interval.current(2)
+    dialog.apply()
+    assert app.save() and config.load()["summary_minutes"] == 30
+    assert all(config.load()[k] for k in config.ACTIVITY_LABELS)
+    app.reports_button.invoke()
+    dialog = app.activity_dialog
+    assert dialog.interval.current() == 2 and dialog.choices["notify_quests"].get()
+    dialog.choices["notify_summary"].set(False)
+    assert dialog.interval.instate(["disabled"])
+    dialog.apply()
+    assert app.save() and not config.load()["notify_summary"]
     entries = {str(c.cget("textvariable")): c for c in widgets(w) if isinstance(c, ttk.Entry)}
     for key in dn.WEBHOOK_FIELDS:
         entry = entries[str(fields[key])]

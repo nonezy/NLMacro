@@ -10,7 +10,7 @@ from threading import Lock
 import time
 
 from biome_names import KNOWN_BIOMES
-from desktop_config import MERCHANT_NOTICES
+from desktop_config import MERCHANT_NOTICES, QUEST_NAMES
 from localization import tr
 
 FILENAME = "stats-beta.sqlite3"
@@ -37,6 +37,7 @@ class Recorder:
     def __init__(self, file, report):
         self.lock = Lock()
         self.report = report
+        self.on_event = ignore
         self.db = None
         if file is None:
             return
@@ -77,9 +78,11 @@ class Recorder:
         if kind in LABELS:
             if label not in LABELS[kind]:
                 return
-        else:
+        elif kind not in ("claimed", "accepted") or label not in QUEST_NAMES:
             label = ""
-        self._write((kind, n, label))
+        # Only known game labels can reach the optional, live event consumer.
+        self.on_event(kind, n, label)
+        self._write((kind, n, label if kind in LABELS else ""))
 
     def heartbeat(self):
         self._write()

@@ -233,6 +233,8 @@ class Window:
         ttk.Entry(discord, textvariable=self.fields["private_server"]).grid(
             row=3, column=1, columnspan=2, sticky="ew", pady=3)
         events = self.section(notifications, tr("События"))
+        self.reports_button = ttk.Button(events, text=tr("Игровые события и отчёты"), command=self.edit_activity)
+        self.reports_button.grid(row=0, column=1, columnspan=3, sticky="e")
         event_rows = (
             ("notify_biome_start", "notify_biome_end"),
             ("notify_mari", "notify_rin"),
@@ -331,6 +333,11 @@ class Window:
 
         self.quest_filters = QuestFilters(self.root, self.fields)
 
+    def edit_activity(self):
+        from activity_notices import ActivityNotices
+
+        self.activity_dialog = ActivityNotices(self.root, self.fields)
+
     def save_language(self, _event):
         settings = desktop_config.load()
         selected = LANGUAGE_IDS[self.language_choice.current()]
@@ -397,6 +404,7 @@ class Window:
             settings = {key: field.get() for key, field in self.fields.items()}
             settings["desktop_mode"] = DESKTOP_MODE_IDS[self.desktop_mode.current()]
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
+            settings["summary_minutes"] = int(settings["summary_minutes"])
             settings.update(profiles.gameplay(settings))
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)

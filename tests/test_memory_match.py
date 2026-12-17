@@ -173,13 +173,33 @@ class SolverTests(TestCase):
     def test_timer_skips_round_and_delays_next_walk(self):
         task = mm.MemoryMatch(True)
         with (patch.object(game.desktop, "require_foreground", return_value=W), patch.object(fishing, "nap", return_value=True),
-              patch.object(mm.time, "monotonic", return_value=10), patch.object(mm.Board, "state", side_effect=[180,180,None]),
+              patch.object(mm.time, "monotonic", return_value=10),
+              patch.object(mm.Board, "state", side_effect=[180, 180, 180, None, 180, None, None]),
               patch.object(mm.Board, "click", return_value=True) as click, patch.object(mm.Board, "play") as play):
             task.visit(running, Mock())
             play.assert_not_called()
+            click.assert_called_once()
             self.assertEqual(click.call_args.args[0], (1233, 456))
             self.assertEqual(task.next_visit, 250)
             self.assertFalse(task.due())
+
+    def test_close_rechecks_until_stable_and_does_not_click_again(self):
+        board = mm.Board(W, running, Mock())
+        visible = Mock(side_effect=[True, False, True, False, False])
+        with patch.object(fishing, "nap", return_value=True), patch.object(board, "click") as click:
+            self.assertTrue(board.wait_closed(visible))
+            self.assertEqual(visible.call_count, 5)
+            click.assert_not_called()
+
+    def test_close_stops_during_delay_or_when_the_dialog_stays_on_screen(self):
+        board = mm.Board(W, running, Mock())
+        visible = Mock(return_value=True)
+        with patch.object(fishing, "nap", return_value=False):
+            self.assertFalse(board.wait_closed(visible))
+            visible.assert_not_called()
+        with patch.object(fishing, "nap", return_value=True), patch.object(fishing.time, "perf_counter",
+                                                                          side_effect=[0, .1, 200]):
+            self.assertFalse(board.wait_closed(visible))
 
     def test_existing_round_must_not_respawn(self):
         board = Mock()
@@ -200,7 +220,7 @@ class SolverTests(TestCase):
         with (patch.object(board, "ready", return_value=True),
               patch.object(board, "flip", side_effect=flip) as flip_card,
               patch.object(board, "verdict", side_effect=[True] * 9 + [False]),
-              patch.object(board, "finished", side_effect=[False] * 10 + [True, False]),
+              patch.object(board, "finished", side_effect=[False] * 10 + [True, False, False]),
               patch.object(board, "click", return_value=True) as click,
               patch.object(fishing, "nap", return_value=True)):
             self.assertTrue(board.play())

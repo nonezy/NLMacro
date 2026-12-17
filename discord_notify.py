@@ -1,17 +1,18 @@
 """Deliver macro events independently to the configured Discord webhooks."""
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 from queue import Full, Queue
 import re
-from threading import Thread
+from threading import Lock, Thread
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
-from desktop_config import MERCHANT_NOTICES
+from desktop_config import MERCHANT_NOTICES, QUEST_NAMES, SUMMARY_MINUTES
 from private_server import server_link as server_link
 from localization import tr
 
@@ -102,6 +103,26 @@ def status_payload(starting):
     if starting:
         return embed_message("✅ Monitoring Started", GREEN, "Biome monitoring is now active")
     return embed_message("🛑 Monitoring Stopped", RED, "Biome monitoring has been stopped")
+
+
+def summary_payload(seconds, counts, final):
+    hours, seconds = divmod(int(seconds), 3600)
+    minutes, seconds = divmod(seconds, 60)
+    c = counts
+    lines = [f"Run time · {hours:02}:{minutes:02}:{seconds:02}",
+             f"Biomes · {c['biome']}   Merchants · {c['merchant']}"]
+    if c['caught'] or c['failed'] or c['sold']:
+        lines.append(f"Caught · {c['caught']}   Lost · {c['failed']}   Groups sold · {c['sold']}")
+    if c['points'] or c['unpriced']:
+        points = f"{c['points']:,}" if c["points"] else "—"
+        lines.append(f"Confirmed FP · {points}   Sales without a reading · {c['unpriced']}")
+    if c['board'] or c['claimed'] or c['accepted']:
+        lines.append(f"Board visits · {c['board']}   Accepted · {c['accepted']}   Rewards · {c['claimed']}")
+    if c['rounds']:
+        lines.append(f"Memory Match games · {c['rounds']}   Pairs · {c['memory']}")
+    if c['br'] or c['sc'] or c['rejoin']:
+        lines.append(f"BR · {c['br']}   SC · {c['sc']}   Rejoins · {c['rejoin']}")
+    return embed_message("Session summary" if final else "Session update", BLUE, "\n".join(lines))
 
 
 def biome_payload(name, private_server, *, ended=False):
@@ -203,8 +224,14 @@ class _Delivery:
 
 
 class Notifier:
-    def __init__(self, hooks, log, *, events):
+    def __init__(self, hooks, log, *, events, summary_minutes=0):
         self.events = frozenset(events)
+        self.started = time.monotonic()
+        self.period = 60 * summary_minutes if summary_minutes in SUMMARY_MINUTES else 0
+        self.next_report = self.started + self.period
+        self.counts = Counter()
+        self.finished = False
+        self.lock = Lock()
         self.channels = [_Delivery(hook, log) for hook in hooks]
 
     def _emit(self, event, payload):
@@ -213,7 +240,36 @@ class Notifier:
                 channel.enqueue(payload(channel.hook.private_server))
 
     def emit_status(self, starting):
+        if not starting:
+            self.poll_summary(final=True)
         self._emit("notify_status", lambda _: status_payload(starting))
+
+    def record_activity(self, kind, n, label):
+        """Receive validated game events in memory, even with local recording off."""
+        if "notify_summary" in self.events:
+            with self.lock:
+                self.counts[kind] += n
+                if kind == "memory":
+                    self.counts["rounds"] += 1
+        if kind in ("accepted", "claimed"):
+            title = "Quest accepted" if kind == "accepted" else "Quest rewards claimed"
+            description = label if label in QUEST_NAMES else ""
+            self._emit("notify_quests", lambda _: embed_message(title, GREEN, description))
+        elif kind == "memory":
+            self._emit("notify_memory", lambda _: embed_message("Memory Match complete", GREEN, f"Pairs · {n}"))
+        elif kind == "rejoin":
+            self._emit("notify_rejoin", lambda _: embed_message("Rejoined the game", GREEN))
+
+    def poll_summary(self, *, final=False):
+        if "notify_summary" not in self.events or (not final and not self.period):
+            return
+        now = time.monotonic()
+        with self.lock:
+            if self.finished or (not final and now < self.next_report):
+                return
+            self.finished = final
+            self.next_report = now + self.period
+            self._emit("notify_summary", lambda _: summary_payload(now - self.started, self.counts, final))
 
     def emit_biome(self, name, *, ended=False):
         event = "notify_biome_end" if ended else "notify_biome_start"

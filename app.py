@@ -38,11 +38,13 @@ AURA_RESTART_ENV = "NLMACRO_AURA_RESTARTS"
 MAX_AURA_RESTARTS = 3
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "mmacro-linux"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or STATE_DIR) / "mmacro-linux"
+_OUTPUT_LOCK = threading.Lock()
 
 
 def say(message):
     line = f"{datetime.now():%H:%M:%S} {message}"
-    print(line, flush=True)
+    with _OUTPUT_LOCK:
+        print(line, flush=True)
     try:
         STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (STATE_DIR / "mmacro.log").open("a", encoding="utf-8") as log:
@@ -70,6 +72,8 @@ def follow(log, stop, notifier=None, merchants=None, stats=None):
         if stats and time.monotonic() >= heartbeat:
             stats.heartbeat()
             heartbeat = time.monotonic() + session_stats.PULSE
+        if notifier:
+            notifier.poll_summary()
         stop.wait(0.5)
 
 
@@ -515,11 +519,13 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
                     notifier.emit_merchant(name)
 
             if webhook:
-                notifier = discord_notify.Notifier(webhook, say, events=events)
+                notifier = discord_notify.Notifier(webhook, say, events=events, summary_minutes=args.summary_minutes)
+                stats.on_event = notifier.record_activity
                 notifier.emit_status(starting=True)
             merchant_names = {name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events}
-            if merchant_names or args.record_stats:
-                merchants = MerchantWatch(desktop_config.MERCHANT_NOTICES if args.record_stats else merchant_names,
+            count_all = args.record_stats or (notifier and "notify_summary" in events)
+            if merchant_names or count_all:
+                merchants = MerchantWatch(desktop_config.MERCHANT_NOTICES if count_all else merchant_names,
                                           announce_merchant)
                 if merchant_names and notifier and watch_chat:
                     chat_watcher = threading.Thread(target=merchants.follow_chat, args=(stop, say), daemon=True)
@@ -611,6 +617,7 @@ def main():
     args.private_server = ""
     args.anti_afk = False
     args.anti_afk_interval = desktop_config.DEFAULTS["anti_afk_interval"]
+    args.summary_minutes = 0
     webhook = None
     events = set(desktop_config.MERCHANT_NOTICES.values())
     watch_chat = False
@@ -651,6 +658,7 @@ def main():
                 args.private_server = ""
         events = {key for key in desktop_config.NOTIFICATION_LABELS if config[key]}
         watch_chat = config["merchant_chat_ocr"]
+        args.summary_minutes = config["summary_minutes"]
         if config["discord"]:
             try:
                 webhook = discord_notify.webhook_settings(config)

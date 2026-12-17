@@ -17,7 +17,7 @@ import discord_notify as dn
 FIRST = "https://discord.com/api/webhooks/1000001/fixture_one"
 SECOND = "https://discord.com/api/v10/webhooks/2000002/fixture_two"
 INVITE = "https://www.roblox.com/share?code=LOCAL_TEST_FIXTURE&type=Server"
-ALL = tuple(config.NOTIFICATION_LABELS)
+DEFAULT_EVENTS = tuple(key for key in config.NOTIFICATION_LABELS if config.DEFAULTS[key])
 
 
 def settings(**overrides):
@@ -120,7 +120,7 @@ class SettingsTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.TestCase):
-    def run_events(self, *, enabled=ALL, **cfg):
+    def run_events(self, *, enabled=DEFAULT_EVENTS, **cfg):
         saved = defaultdict(list)
         logs = []
 
@@ -192,7 +192,7 @@ class DeliveryTests(unittest.TestCase):
                 return "HTTP 404"
 
         with patch.object(dn, "send", send):
-            n = dn.Notifier(targets(), logs.append, events=ALL)
+            n = dn.Notifier(targets(), logs.append, events=DEFAULT_EVENTS)
             n.emit_status(True)
             n.emit_status(False)
             n.close()
@@ -215,7 +215,7 @@ class DeliveryTests(unittest.TestCase):
 
         logs = []
         with patch.object(dn, "send", send):
-            n = dn.Notifier(targets(), logs.append, events=ALL)
+            n = dn.Notifier(targets(), logs.append, events=DEFAULT_EVENTS)
             try:
                 n.emit_status(True)
                 self.assertTrue(started.wait(1))
@@ -287,15 +287,24 @@ class LocalReceiverTests(unittest.TestCase):
                 self.assertEqual(len(bucket), 1)
                 self.assertEqual(bucket[0][0], "GET")
                 self.assertNotIn("?", bucket[0][1])
-            n = dn.Notifier(hooks, logs.append, events=ALL)
+            n = dn.Notifier(hooks, logs.append, events=config.NOTIFICATION_LABELS)
             n.emit_biome("RAINY")
+            n.record_activity("accepted", 1, "Minnow Rookie")
+            n.record_activity("claimed", 1, "River Angler")
+            n.record_activity("memory", 4, "")
+            n.record_activity("rejoin", 1, "")
             n.emit_status(False)
             n.close()
         first, second = received[one.server_port], received[two.server_port]
-        self.assertEqual(len(first), 4)
-        self.assertEqual(len(second), 3)
+        self.assertEqual(len(first), 9)
+        self.assertEqual(len(second), 8)
         self.assertEqual(first[1][2], first[2][2])
-        self.assertEqual(len(logs), 4)
+        self.assertEqual(len(logs), 14)
+        self.assertNotIn(INVITE, str(first[3:]))
+        for batch in (first[3:], second[2:]):
+            self.assertEqual([x[2]["embeds"][0]["title"] for x in batch],
+                             ["Quest accepted", "Quest rewards claimed", "Memory Match complete",
+                              "Rejoined the game", "Session summary", "🛑 Monitoring Stopped"])
         for row in first[1:] + second[1:]:
             self.assertEqual(row[0], "POST")
             self.assertIn("?wait=true", row[1])

@@ -17,6 +17,19 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Игровые события и отчёты": "Game events and reports",
+    "Принятые задания и собранные награды": "Quests accepted and rewards claimed",
+    "Результат Memory Match": "Memory Match results",
+    "Успешное возвращение в игру": "Successful rejoins",
+    "Итоги сеанса при остановке": "Session summary on stop",
+    "Промежуточный отчёт": "Progress updates",
+    "Выкл.": "Off",
+    "Каждые {n} мин": "Every {n} min",
+    "При включённом Discord выбранные события получат оба настроенных вебхука. "
+    "Ссылка на сервер в эти сообщения не попадёт.":
+        "When Discord is on, both configured webhooks receive the selected events. These messages omit the server link.",
+    "В отчёте — время работы и счётчики за текущий сеанс. Они работают и без записи статистики на диск. Для FP нужна запись.":
+        "The report includes run time and counts from this session, even with local recording off. FP requires recording.",
     "Исключения · {n}": "Exclusions · {n}",
     "Проверь исключения": "Check exclusions",
     "Исключения для квестов": "Quest exclusions",
