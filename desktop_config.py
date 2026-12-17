@@ -40,6 +40,8 @@ BIOME_HOLDS = {
 }
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
 ACTIVITY_LABELS = {
+    "notify_stages": "Этапы работы макроса",
+    "capture_stages": "Снимки этапов на диске (без автоудаления)",
     "notify_quests": "Принятые задания и собранные награды",
     "notify_memory": "Результат Memory Match",
     "notify_rejoin": "Успешное возвращение в игру",
@@ -54,6 +56,7 @@ NOTIFICATION_LABELS = {
     "notify_jester": "Прибытие Джестера (Jester)",
     "notify_br": "Успешное использование Biome Randomizer",
     "notify_sc": "Успешное использование Strange Controller",
+    "notify_crash": "Краш-лог без личных данных",
     "notify_status": "Запуск и остановка макроса",
     **ACTIVITY_LABELS,
 }

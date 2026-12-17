@@ -17,7 +17,7 @@ class ActivityNotices(tk.Toplevel):
         content.pack(fill="both", expand=True)
         ttk.Label(content, text=tr("Игровые события и отчёты"), style="Status.TLabel").pack(anchor="w")
         ttk.Label(content, text=tr("При включённом Discord выбранные события получат оба настроенных вебхука. "
-                                   "Ссылка на сервер в эти сообщения не попадёт."),
+                                   "Ссылка на сервер не отправляется. Снимки остаются на диске."),
                   style="Version.TLabel", wraplength=420).pack(anchor="w", pady=(5, 12))
         card = ttk.Frame(content, padding=12, style="Card.TFrame")
         card.pack(fill="x")

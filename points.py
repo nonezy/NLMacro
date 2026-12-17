@@ -166,6 +166,10 @@ def box(name):
     """(left, top, right, bottom) on screen, where sight found its window; None with no Roblox window."""
     b = rule_box(name)
     by, w = seen_by(name), game.roblox_window()
+    # Nightcap 1920x1052: the cached Sell tab scale moves X outside the shop.
+    if (name.startswith('fishingShop') and w is not None
+            and tuple(game.client_rect(w)[2:]) == (1920, 1052)):
+        return b
     at = _spots().get(_key(w), {}).get(by) if b is not None and by and w is not None else None
     if at is None:
         return b

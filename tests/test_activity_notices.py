@@ -210,3 +210,45 @@ class Reports(unittest.TestCase):
         self.assertIn("Caught · 7", entries[-2]["description"])
         self.assertNotIn("FP", entries[-2]["description"])
         self.assertFalse((app.STATE_DIR / session_stats.FILENAME).exists())
+
+    def simulate_failure(self, error, *, cancel=False, enabled=True):
+        from threading import Event
+        from types import SimpleNamespace
+        stop = Event()
+
+        def run(*args, **kwargs):
+            if cancel:
+                stop.set()
+            raise error
+
+        with (patch.object(app, "RUNTIME", self.root / "runtime"),
+              patch.object(app, "say"), patch.object(app, "control"),
+              patch.object(app, "follow"), patch.object(app, "run_macro", side_effect=run)):
+            return app.run_instance(SimpleNamespace(pc_speed=1, record_stats=False, summary_minutes=0),
+                                    stop, None, dn.webhook_settings(ENABLED),
+                                    {"notify_crash"} if enabled else set())
+
+    def test_crash_is_sanitized_and_delivered_once_per_hook(self):
+        with self.assertRaises(ValueError):
+            self.simulate_failure(ValueError("secret " + INVITE + ONE))
+        entries = self.embeds()
+        self.assertEqual(len(entries), 1)
+        self.assertIn("ValueError", entries[0]["description"])
+        self.assertIn("app.py:", entries[0]["description"])
+        for secret in ("secret", "/home/", INVITE, ONE, TWO):
+            self.assertNotIn(secret, str(entries))
+
+    def test_focus_stop_and_disabled_skip_crash(self):
+        self.simulate_failure(app.NotFocused("focus"))
+        self.simulate_failure(RuntimeError("stop"), cancel=True)
+        self.simulate_failure(RuntimeError("disabled"), enabled=False)
+        self.assertFalse(self.sent)
+
+    def test_runtime_failure_and_signals(self):
+        import signal
+        import crash_report
+        self.assertEqual(self.simulate_failure(RuntimeError("secret")), 1)
+        self.assertEqual(len(self.embeds()), 1)
+        self.assertEqual(crash_report.fatal_signal(-signal.SIGSEGV), "SIGSEGV")
+        for code in (0, 1, -signal.SIGTERM, -signal.SIGINT):
+            self.assertIsNone(crash_report.fatal_signal(code))

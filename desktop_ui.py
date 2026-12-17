@@ -14,6 +14,7 @@ import desktop_config
 from background_ui import Background
 from desktop_environment import DESKTOP_MODES
 import discord_notify
+import crash_report
 import profiles
 import live_session
 from biome_names import base_biome
@@ -270,6 +271,7 @@ class Window:
             ("notify_jester", "notify_status"),
             ("notify_br",),
             ("notify_sc",),
+            ("notify_crash",),
         )
         for row, keys in enumerate(event_rows, 1):
             for col, key in enumerate(keys):
@@ -278,8 +280,8 @@ class Window:
         ttk.Label(events, text=tr("Обнаружение торговцев проверено только в Nightcap.\n"
                                   "В Sober распознавание открытого чата через OCR экспериментальное."),
                   style="CardMuted.TLabel", justify="left", wraplength=520).grid(
-            row=6, column=0, columnspan=4, sticky="w", pady=(3, 0))
-        self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 7, 0, span=4)
+            row=7, column=0, columnspan=4, sticky="w", pady=(3, 0))
+        self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 8, 0, span=4)
 
         actions = ttk.Frame(shell)
         actions.pack(fill="x", pady=(2, 5), before=settings)
@@ -712,12 +714,25 @@ class Window:
         self.stop_button.configure(state="normal")
         self.background.refresh()
         child = self.child
+        config = desktop_config.load()
+        hooks = ()
+        if config["discord"] and config["notify_crash"]:
+            try:
+                hooks = discord_notify.webhook_settings(config)
+            except ValueError:
+                pass
 
         def collect():
             with child.stdout as stream:
                 for line in stream:
                     self.messages.put(("log", line.rstrip()))
-            self.messages.put(("exit", child.wait()))
+            code = child.wait()
+            fatal = crash_report.fatal_signal(code)
+            report = fatal and not self.stop_requested
+            self.messages.put(("exit", code))
+            if report:
+                for hook in hooks:
+                    discord_notify.send(hook.endpoint, crash_report.payload(fatal))
 
         Thread(target=collect, daemon=True).start()
 

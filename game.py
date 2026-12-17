@@ -560,10 +560,12 @@ def item_pass(biome_now, say=print, terms=(BR, SC)):
     paced(SETTLE_S)
     used, unseen = [], True
     if open_by_click('inventory', stopped) and not stopped() and select_items(stopped):
+        say("Инвентарь · предметы открыты")
         unseen = False
         for term in terms:
             if stopped():
                 break
+            say(f"Поиск предмета · {term}")
             slot = search_item(term, say, stopped, paced)        # reopens Inventory if Use shut it
             if slot is not None and not stopped() and press_use(slot, term, say, biome_now):
                 used.append(term)

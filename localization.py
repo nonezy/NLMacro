@@ -17,6 +17,9 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Этапы работы макроса": "Macro stages",
+    "Снимки этапов на диске (без автоудаления)": "Local stage screenshots (no automatic deletion)",
+    "Краш-лог без личных данных": "Crash report (type and stack frames)",
     "Темп ПК · {speed}×": "PC speed · {speed}×",
     "темп работы с меню от 0.5 до 2.0 с шагом 0.1": "menu speed from 0.5 to 2.0 in steps of 0.1",
     "Фоновое окно": "Background",
@@ -94,8 +97,8 @@ ENGLISH = {
     "Выкл.": "Off",
     "Каждые {n} мин": "Every {n} min",
     "При включённом Discord выбранные события получат оба настроенных вебхука. "
-    "Ссылка на сервер в эти сообщения не попадёт.":
-        "When Discord is on, both configured webhooks receive the selected events. These messages omit the server link.",
+    "Ссылка на сервер не отправляется. Снимки остаются на диске.":
+        "When Discord is on, both configured webhooks receive the selected events. These messages omit the server link. Screenshots stay on disk.",
     "В отчёте — время работы и счётчики за текущий сеанс. Они работают и без записи статистики на диск. Для FP нужна запись.":
         "The report includes run time and counts from this session, even with local recording off. FP requires recording.",
     "Исключения · {n}": "Exclusions · {n}",

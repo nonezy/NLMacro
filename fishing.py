@@ -7,6 +7,7 @@ import numpy as np
 
 import game
 import fish_points
+import local_stages
 import fishing_hud
 import labels
 import ocr
@@ -697,6 +698,7 @@ def reel(halt):
         return 0
     initial = reel_measurement()
     if initial is not None:
+        local_stages.emit("Поклёвка · вываживание")
         return reel_fishsol(halt, park, initial)
     game.glide(*park)
     end = time.perf_counter() + BAR_SHOWS_S
@@ -705,9 +707,11 @@ def reel(halt):
         time.sleep(0.02)
         initial, up, _ = read_bite()
         if initial is not None:
+            local_stages.emit("Поклёвка · вываживание")
             return reel_fishsol(halt, park, initial)
     if not up:
         return None                              # without the reel HUD a click could hit Exit
+    local_stages.emit("Поклёвка · вываживание")
     bar = bar_rows(bar)
     colour = sample(bar, halt)
     bar = bar_rows(bar)
@@ -787,6 +791,7 @@ def close_catch(halt, say):
         st = window_state()
     if st not in RESULT_STATES:
         return 'lost' if st == 'fish' else 'pending'
+    local_stages.emit("Окно результата рыбалки · " + str(st))
     if not dismiss_catch_result(halt):
         return False if halt() else 'blocked'
     return 'caught' if st == 'catch' else st
@@ -1170,6 +1175,7 @@ def sell(halt, times=1, say=print, every=True, *, income=None):
         return 0, False
     if not open_sell_dialogue(halt, say):
         return 0, False
+    say("Flarg · магазин открыт")
     before = fish_points.steady(halt, nap) if income else None
     done, complete = sell_groups(halt, times, say, every)
     if income and done and not halt():
@@ -1186,6 +1192,7 @@ def sell(halt, times=1, say=print, every=True, *, income=None):
 def sell_groups(halt, times, say, every):
     if not enter_sell_tab(halt, say):
         return 0, False
+    say("Flarg · вкладка продажи открыта")
     done = 0
     while done < (SELL_MAX if every else max(1, times)):
         if not game.handle_daily_rewards(halt, say):
@@ -1200,6 +1207,7 @@ def sell_groups(halt, times, say, every):
         if not sell_all(halt, say):
             return done, False
         done += 1
+        say(f"Flarg · продажа группы {done}")
     return done, not every
 
 
@@ -1618,6 +1626,7 @@ class Fisher:
                 if not halt():
                     self.failure = tr('Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.')
                 return False
+            self.say("Flarg · магазин закрыт")
         if not close_flarg_dialogue(halt, self.say):
             if not halt():
                 self.failure = tr('Не удалось закрыть диалог. Персонаж оставлен у Captain Flarg.')

@@ -241,6 +241,10 @@ class Notifier:
             for channel in self.channels:
                 channel.enqueue(payload(channel.hook.private_server))
 
+    def emit_crash(self, error):
+        import crash_report
+        self._emit("notify_crash", lambda _: crash_report.payload(crash_report.describe(error)))
+
     def emit_status(self, starting):
         if not starting:
             self.poll_summary(final=True)

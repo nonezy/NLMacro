@@ -176,6 +176,7 @@ def press(window, paper, halt, say):
     """Only the left action button is actionable. Verify it again after hovering."""
     if paper.action not in ("accept", "claim") or halt():
         return False
+    say(("Принимаю квест · " if paper.action == "accept" else "Забираю награду · ") + paper.title)
     x0, y0, x1, y1 = panel_box(window)
     at = round(x0 + .265 * (x1 - x0)), round(y0 + .945 * (y1 - y0))
     game.move_to(*at, settle=.24, device_motion=True)
@@ -267,6 +268,7 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
             if paper.title != next(iter(seen)) or paper != seen[paper.title]:
                 return False
             break
+        say(f"Квест · {paper.title} · {paper.action}")
         if claim and paper.action == "claim":
             if not press(window, paper, halt, say):
                 return False
@@ -391,6 +393,7 @@ class QuestBoard:
         window = game.desktop.require_foreground()
         complete = False
         if open_board(window, halt, self.vip, say):
+            say("Доска квестов открыта")
             complete = review(window, halt, say, self.picked, self.claim, self.record, skip=self.skip,
                               on_slots=self.on_slots)
             if not halt() and not close_board(window, halt):

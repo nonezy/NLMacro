@@ -15,6 +15,8 @@ from Xlib import error as xerror
 import biome
 import desktop_config
 import discord_notify
+import local_stages
+import crash_report
 import fishing
 import game
 import live_session
@@ -51,6 +53,7 @@ def progress(kind, value):
 
 
 def say(message):
+    local_stages.emit(message)
     line = f"{datetime.now():%H:%M:%S} {message}"
     with _OUTPUT_LOCK:
         print(line, flush=True)
@@ -148,6 +151,7 @@ class AntiAfk:
         now = time.monotonic_ns()
         if now >= self.deadline and not halt():
             game.tap(" ", hold=0.1)
+            local_stages.emit("Anti-AFK · прыжок")
             self.deadline = now + self.interval
 
     def wait(self, stop):
@@ -390,6 +394,8 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
 
     def show(key, value):
         if _DESKTOP_PROGRESS and displayed.get(key) != value:
+            if key == "stage":
+                local_stages.emit("Этап · " + str(value))
             displayed[key] = value
             progress(key, value)
 
@@ -566,6 +572,11 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
                 notifier = discord_notify.Notifier(webhook, say, events=events, summary_minutes=args.summary_minutes)
                 notifier.emit_status(starting=True)
 
+            if "capture_stages" in events or (notifier and "notify_stages" in events):
+                local_stages.current = local_stages.Monitor(
+                    STATE_DIR, notifier, getattr(game.desktop, "_target", None), "capture_stages" in events)
+                local_stages.emit("Session started")
+
             def on_event(kind, n, label):
                 progress(kind, n)
                 if notifier:
@@ -585,11 +596,17 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
             )
             watcher.start()
             return run_macro(args, stop, log, notifier=notifier, record=stats.record)
-        except fishing.AuraStorageError:
+        except fishing.AuraStorageError as error:
             if stop.wait(2):
                 return 0
+            if notifier and aura_restart_count() >= MAX_AURA_RESTARTS:
+                notifier.emit_crash(error)
             raise
-        except (NotFocused, OSError, RuntimeError) as error:
+        except Exception as error:
+            if not stop.is_set() and notifier and not isinstance(error, NotFocused):
+                notifier.emit_crash(error)
+            if not isinstance(error, (NotFocused, OSError, RuntimeError)):
+                raise
             if stop.is_set():
                 return 0
             say(tr("Ошибка NLMacro: {error}", error=error))
@@ -601,6 +618,10 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
             if chat_watcher:
                 chat_watcher.join()
             thread.join()
+            if local_stages.current:
+                monitor, local_stages.current = local_stages.current, None
+                monitor.event("Session stopped")
+                monitor.close()
             stats.close()
             sock_path.unlink(missing_ok=True)
             if notifier:
