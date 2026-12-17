@@ -1,16 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.1
+# NLMacro Beta · 0.1.5-beta.2
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.1)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.2)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.1/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.2/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
+
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.2`. Настройки сохранятся.
 
 ## Установка
 
@@ -27,6 +29,8 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.1/instal
 
 ## English
 
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.2` at the bottom of the window. Your settings are preserved.
+
 You need `curl` and `sha256sum`. The command at the top downloads this version of the AppImage, checks its SHA-256 and adds **NLMacro Beta** to your application menu. Run it again to reinstall the same version. Your stable installation stays in place.
 
 1. Open **NLMacro Beta**. To switch to English, select **Макрос → Язык / Language → English** and reopen the app. Gameplay requires Nightcap or Sober via Flatpak and write access to `/dev/uinput`. See [device permissions](README.en.md#device-permissions).
@@ -37,6 +41,12 @@ You need `curl` and `sha256sum`. The command at the top downloads this version o
 The beta reads your stable settings until the first save, then uses its own `desktop-beta.json`. Keep your webhook URLs, server link and settings files private.
 
 If the command fails, try the [manual installation](README.en.md#appimage-for-linux-x86-64). Use [the diagnostic command](#doctor) to check your client, permissions and system tools. SOCKS5 also requires access to `/dev/net/tun`.
+
+## Stop
+
+```sh
+"${XDG_DATA_HOME:-$HOME/.local/share}/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" --appimage-extract-and-run stop
+```
 
 ## Doctor
 

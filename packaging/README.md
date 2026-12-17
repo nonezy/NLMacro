@@ -11,3 +11,11 @@ sha256sum NLMacro-Beta-x86_64.AppImage > NLMacro-Beta-x86_64.AppImage.sha256
 The script packages a pinned Python dependency set, headless OpenCV, Tcl/Tk, RapidOCR models, the NLMacro sources as a Python zipapp, and tun2proxy. NLMacro ships under GPL-3.0 with the upstream notices. The Python runtime and wheels retain their bundled license files, and tun2proxy's MIT notice is included with its executable.
 
 For a new beta tag, update the version in the app and documentation before building. Pin the version and the SHA-256 of the final AppImage in `install.sh` before tagging. The installer lives outside the AppImage. Publish the exact file you hashed along with its checksum and installer.
+
+## Check the packaged session
+
+Run the app's own Tk window against a temporary profile and a simulated Nightcap log. This tests the packaged runner, including Stop, immediate cancellation, restart and window close. It requires Xvfb and xauth and sends no game input or Discord messages.
+
+```sh
+xvfb-run -a python3 tests/verify_appimage_session.py ./NLMacro-Beta-x86_64.AppImage
+```

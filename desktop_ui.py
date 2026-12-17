@@ -2,6 +2,7 @@
 import os
 from queue import Empty, Queue
 import re
+import signal
 import subprocess
 import sys
 from threading import Thread
@@ -29,6 +30,7 @@ class Window:
         self.child = None
         self.messages = Queue()
         self.closing = False
+        self.stop_requested = False
         self.last_error = None
         self.config = desktop_config.load()
         self.launch_env = {**os.environ, "NLMACRO_LANG": language()}
@@ -428,6 +430,7 @@ class Window:
 
     def stop(self):
         if self.child is not None and self.child.poll() is None:
+            self.stop_requested = True
             try:
                 self.child.terminate()
             except ProcessLookupError:
@@ -497,10 +500,13 @@ class Window:
                 self.set_proxy_buttons(value, "normal")
             elif kind == "exit":
                 self.child = None
+                # Stop can arrive before the runner installs its signal handler.
+                stopped = value == 0 or (self.stop_requested and value == -signal.SIGTERM)
+                self.stop_requested = False
                 if self.closing:
                     self.root.destroy()
                     return
-                self.status.set(tr("Остановлен") if value == 0 else tr("Сеанс завершился с ошибкой"))
+                self.status.set(tr("Остановлен") if stopped else tr("Сеанс завершился с ошибкой"))
                 self.feedback.set(self.last_error or tr("Последние события доступны в журнале."))
                 self.start_button.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
