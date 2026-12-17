@@ -227,6 +227,8 @@ ENGLISH = {
         "pause both controllers in this biome. Repeat for any of {names}",
     "Снимать ауру один раз за сеанс": "Unequip aura once per session",
     "не снимать ауру перед рыбалкой": "keep the equipped aura when fishing",
+    "Раскладка": "Keyboard layout",
+    "раскладка клавиатуры для поиска предметов": "keyboard layout for item searches",
     "Продать рыбу при старте": "Sell fish on startup",
     "Видов за продажу": "Fish types per visit",
     "0 — продать все виды рыбы": "0 — sell all fish types",

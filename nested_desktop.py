@@ -161,6 +161,10 @@ class NestedDesktop(XWaylandDesktop):
             self.held.discard((press, code))
         self._display.sync()
 
+    def text_key(self, character):
+        # The private X server resolves symbols via keysym_to_keycode itself.
+        return character
+
     def key(self, key, pressed):
         if key not in KEYS:
             raise KeyError(key)

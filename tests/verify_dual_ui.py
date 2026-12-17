@@ -122,6 +122,8 @@ def validate(w):
     assert app.save() and config.load()["memory_match"]
     assert fields["sell_on_start"].get() and fields["sell_limit"].get() == "0"
     assert fields["unequip_once"].get()
+    assert app.keyboard_choice.get() == "QWERTY"
+    app.keyboard_choice.set("QWERTZ")
     fields["unequip_once"].set(False)
     fields["sell_on_start"].set(False)
     for bad in ("-1", "101", "1.5", "invalid"):
@@ -130,6 +132,7 @@ def validate(w):
     fields["sell_limit"].set("2")
     assert app.save() and config.load()["sell_limit"] == 2 and not config.load()["sell_on_start"]
     assert not config.load()["unequip_once"]
+    assert config.load()["keyboard_layout"] == "QWERTZ"
     tabs.select(2)
     w.update()
     assert not fields["quest_board"].get() and not fields["quest_claim"].get()

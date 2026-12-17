@@ -652,6 +652,8 @@ def main():
     parser.add_argument("--memory-match", action="store_true", help=tr("играть в Memory Match каждые 12 часов"))
     parser.add_argument("--sell-every", type=int, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
+    parser.add_argument("--keyboard-layout", type=str.upper, choices=desktop_config.KEYBOARD_LAYOUTS,
+                        help=tr("раскладка клавиатуры для поиска предметов"))
     parser.add_argument("--keep-aura", action="store_false", dest="unequip_once",
                         help=tr("не снимать ауру перед рыбалкой"))
     parser.add_argument("--no-initial-sale", action="store_false", dest="sell_on_start",
@@ -699,6 +701,8 @@ def main():
             return 1
         return 0
     device = desktop_config.load() if args.mode == "run" else desktop_config.DEFAULTS
+    if args.mode == "run":
+        game.desktop.keyboard_layout = args.keyboard_layout or device["keyboard_layout"]
     args.record_stats = args.mode == "run" and not args.no_stats and device["record_stats"]
     if args.pc_speed is None:
         args.pc_speed = device["pc_speed"]

@@ -179,7 +179,13 @@ class Window:
         self.fields["pc_speed"].trace_add("write", self.refresh_speed)
         self.refresh_speed()
 
-        self.check(play, tr("Снимать ауру один раз за сеанс"), "unequip_once", 9, 0, span=4)
+        self.check(play, tr("Снимать ауру один раз за сеанс"), "unequip_once", 9, 0)
+        keyboard = ttk.Frame(play, style="Card.TFrame")
+        keyboard.grid(row=9, column=2, columnspan=2, sticky="w", pady=(5, 0))
+        ttk.Label(keyboard, text=tr("Раскладка"), style="Card.TLabel").pack(side="left")
+        self.keyboard_choice = ttk.Combobox(keyboard, textvariable=self.fields["keyboard_layout"],
+                                            values=desktop_config.KEYBOARD_LAYOUTS, state="readonly", width=10)
+        self.keyboard_choice.pack(side="left", padx=(8, 0))
 
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
@@ -713,6 +719,7 @@ class Window:
         for control in self.profile_controls:
             control.configure(state="disabled")
         self.desktop_mode.configure(state="disabled")
+        self.keyboard_choice.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.background.refresh()
         child = self.child
@@ -845,6 +852,7 @@ class Window:
                 for control in self.profile_controls:
                     control.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
+                self.keyboard_choice.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
         self.background.tick()
         if self.closing and self.child is None and not self.background.host and not self.background.busy:

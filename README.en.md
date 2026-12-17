@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.20/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.21/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.20)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.21)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -237,6 +237,7 @@ Repeat the command-line option for each biome, for example `./mmacro run --hold-
 
 Under **Macro**, enable fishing and check three settings.
 
+- **Macro → Keyboard layout**. If the search box shows `Biome Randomiyer`, select **QWERTZ** and save. The default is QWERTY. This only affects foreground item searches. Use `--keyboard-layout QWERTZ` for one run.
 - **Unequip aura once per session** is on by default. The macro tries once when preparing to fish, including across respawns and reconnects. Uncheck it or use `--keep-aura` to skip this step.
 - **Sell fish on startup** is on by default. Turn it off to pass Flarg without opening the shop on the first trip.
 - **Catches before selling** sets the interval after the first cast. The default is 25. Set it to zero to sell only when the bag is full after that.

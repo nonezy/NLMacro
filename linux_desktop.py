@@ -75,6 +75,7 @@ def window_from(info):
 
 
 class Desktop:
+    keyboard_layout = "QWERTY"
     window_type = Window
     commands = ("hyprctl", "grim")
     game_window_label = "Sober или Nightcap"
@@ -172,6 +173,12 @@ class Desktop:
             self.held.add(code)
         else:
             self.held.discard(code)
+
+    def text_key(self, character):
+        """Map inventory text to physical evdev keys, never movement or hotkeys."""
+        if self.keyboard_layout == "QWERTZ":
+            return {"y": "z", "z": "y"}.get(character, character)
+        return character
 
     def key(self, key, pressed):
         self._press(KEYS[key], pressed)

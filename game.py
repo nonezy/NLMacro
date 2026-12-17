@@ -187,7 +187,7 @@ def type_term(term, clear=True):
         for _ in range(28):
             tap('backspace', 0.012, 0.012)
     for character in term.lower():
-        tap(character)
+        tap(desktop.text_key(character))
 
 
 def _mouse(flags, data=0, dx=0, dy=0):
