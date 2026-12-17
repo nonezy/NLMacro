@@ -17,6 +17,33 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Профили": "Profiles",
+    "Наблюдение": "Monitor",
+    "Быстрый выбор": "Quick presets",
+    "Свои профили": "Saved profiles",
+    "Загрузить": "Load",
+    "Сохранить": "Save",
+    "Удалить": "Delete",
+    "Выбери профиль из списка или введи новое название.": "Select a saved profile or type a new name.",
+    "Наблюдение не требует игрового ввода. Другие режимы включают Anti-AFK. Контроллеры и сбор наград включай отдельно.":
+        "Monitor sends no game input. Other presets enable Anti-AFK. Enable controllers and reward collection separately.",
+    "Профиль хранит игровые настройки. Язык, окружение, прокси и уведомления остаются общими. Чтобы применить выбор, сохрани настройки или запусти макрос.":
+        "Profiles store gameplay settings. Language, desktop mode, proxy and notifications stay shared. Save settings or start the macro to apply your selection.",
+    "Проверь настройки профиля.": "Check the profile settings.",
+    "Введи название профиля от 1 до 30 символов.": "Enter a profile name with 1 to 30 characters.",
+    "Файл профилей повреждён. Проверь profiles-beta.json.": "Invalid profiles file. Check profiles-beta.json.",
+    "Можно сохранить до 30 профилей.": "You can save up to 30 profiles.",
+    "Выбери сохранённый профиль.": "Choose a saved profile.",
+    "Не удалось прочитать профили.": "Could not read the profiles.",
+    "Не удалось обновить профили.": "Could not update the profiles.",
+    "Выбран режим «{name}». Проверь настройки перед запуском.": "Selected “{name}”. Review settings before starting.",
+    "Заменить профиль «{name}»?": "Replace profile “{name}”?",
+    "Удалить профиль «{name}»?": "Delete profile “{name}”?",
+    "Профиль «{name}» сохранён.": "Saved profile “{name}”.",
+    "Профиль «{name}» удалён.": "Deleted profile “{name}”.",
+    "Загружен профиль «{name}». Проверь настройки перед запуском.": "Loaded “{name}”. Review settings before starting.",
+    "запустить с сохранённым игровым профилем": "run with a saved gameplay profile",
+    "Профиль можно указать только для run.": "Use a profile with run only.",
     "Диагностика": "Diagnostics",
     "Проверка использует сохранённое окружение. В отчёт входят только сведения об окне, доступе к вводу и счётчики журналов.":
         "Uses the saved desktop mode. The report includes window details, input access and log counts only.",

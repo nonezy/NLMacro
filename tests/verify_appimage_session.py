@@ -57,6 +57,7 @@ def verify():
         window.start_button.invoke()
         wait_for(lambda: control.exists() and window.biome.get() == name,
                  "The packaged session did not read the simulated Nightcap log")
+        assert all(c.instate(["disabled"]) for c in window.profile_controls)
         return window.child
 
     def stopped(child):
@@ -64,6 +65,7 @@ def verify():
         assert child.poll() is not None and not control.exists()
         assert window.status.get() == tr("Остановлен")
         assert window.start_button.instate(["!disabled"]) and window.stop_button.instate(["disabled"])
+        assert all(c.instate(["!disabled"]) for c in window.profile_controls)
 
     try:
         child = start("RAINY")

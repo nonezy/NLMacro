@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import desktop_config as config
 import discord_notify as dn
+import profiles
 from desktop_ui import Window
 from localization import language, tr
 from runtime_paths import VERSION
@@ -78,6 +79,41 @@ def validate(w):
     fields["hold_sand_storm"].set(True)
     assert app.save() and config.held_biomes(config.load()) == ("SAND STORM",)
     assert config.load()["biome_randomizer"] and config.load()["strange_controller"]
+    tabs.select(4)
+    w.update()
+    before = config.CONFIG.read_bytes()
+    buttons = {str(c.cget("text")): c for c in app.profile_controls if isinstance(c, ttk.Button)}
+    for button in buttons.values():
+        assert button.winfo_ismapped()
+        assert button.winfo_rootx() + button.winfo_width() <= w.winfo_rootx() + w.winfo_width()
+    app.profile_choice.set("Вечер")
+    buttons[tr("Сохранить")].invoke()
+    app.refresh_profiles()
+    assert tuple(app.profile_choice.cget("values")) == ("Вечер",)
+    assert ONE not in profiles.path().read_text() and INVITE not in profiles.path().read_text()
+    buttons[tr("Наблюдение")].invoke()
+    assert not any(fields[k].get() for k in profiles.SWITCHES)
+    buttons[tr("Квесты")].invoke()
+    assert fields["quest_board"].get() and not fields["quest_claim"].get()
+    fields["hold_sand_storm"].set(False)
+    fields["sell_limit"].set("33")
+    app.profile_choice.set("Вечер")
+    with patch("desktop_ui.messagebox.askyesno", return_value=False) as confirm:
+        buttons[tr("Сохранить")].invoke()
+        buttons[tr("Удалить")].invoke()
+        assert confirm.call_count == 2
+    fields["proxy_port"].set("9988")
+    buttons[tr("Загрузить")].invoke()
+    assert fields["hold_sand_storm"].get() and fields["sell_limit"].get() == "2"
+    assert fields["quest_claim"].get() and fields["memory_match"].get()
+    assert fields["proxy_port"].get() == "9988" and fields["webhook_url"].get() == ONE
+    assert config.CONFIG.read_bytes() == before and not app.child
+    with patch("desktop_ui.messagebox.askyesno", return_value=True):
+        fields["sell_limit"].set("4")
+        buttons[tr("Сохранить")].invoke()
+        assert profiles.read()["Вечер"]["sell_limit"] == 4
+        buttons[tr("Удалить")].invoke()
+        assert not profiles.read()
     tabs.select(1)
     w.update()
     entries = {str(c.cget("textvariable")): c for c in widgets(w) if isinstance(c, ttk.Entry)}

@@ -9,10 +9,10 @@ NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.7/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.8/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.7)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.8)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -151,6 +151,22 @@ Repeat the command each time you want diagnostics in a manual launch. On KDE Pla
 When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK before clicking **Start**.
 
 In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
+
+## Profiles
+
+Under **Profiles**, choose a quick preset or enter a name and click **Save** next to it. To recall a saved profile, select it and click **Load**. Review the form and click **Save settings** or **Start** to apply it. Profile controls are disabled during a session.
+
+| Preset | Enabled actions |
+|---|---|
+| Monitor | Event monitoring only |
+| Anti-AFK | Jump at the chosen interval |
+| Fishing | Fishing, your sale rules and Anti-AFK |
+| Quests | Accept selected quest types and enable Anti-AFK |
+| Memory Match | Check the timer, play available games and enable Anti-AFK |
+
+Quick presets disable both controllers and automatic quest reward collection. They preserve quest types, VIP route, biome protection and limits. Save your own combination to keep reward collection on. You can save up to 30 profiles with names up to 30 characters in `profiles-beta.json` next to `desktop-beta.json`. Language, desktop mode, webhooks, server link, proxy and notification settings stay shared.
+
+Run `./mmacro run --profile "Evening"` with your own profile name. The command uses gameplay settings only and sends no Discord messages. You can add overrides such as `--no-items` or `--sell-limit 2`.
 
 ## Biome protection
 

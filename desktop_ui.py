@@ -7,12 +7,13 @@ import subprocess
 import sys
 from threading import Thread
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 import desktop_config
 from desktop_environment import DESKTOP_MODES
 import discord_notify
+import profiles
 from sober_proxy import parse_port
 from localization import language, tr
 from runtime_paths import VERSION, launcher_command, resource
@@ -66,7 +67,8 @@ class Window:
         style.map("TCheckbutton", background=[("active", PANEL)], indicatorcolor=[("selected", "#858af6")])
         style.configure("TEntry", fieldbackground=BG, foreground=TEXT, insertcolor=TEXT,
                         bordercolor=LINE, lightcolor=LINE, darkcolor=LINE, padding=6)
-        style.configure("TCombobox", background=LINE, arrowcolor=TEXT, padding=4)
+        style.configure("TCombobox", background=LINE, foreground=TEXT, fieldbackground=BG, insertcolor=TEXT,
+                        arrowcolor=TEXT, padding=4)
         style.map("TCombobox", fieldbackground=[("readonly", BG)], foreground=[("readonly", TEXT)])
         style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 5))
         style.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(12, 6), font=(FONT, 10))
@@ -108,10 +110,12 @@ class Window:
         notifications = ttk.Frame(tabs)
         quests = ttk.Frame(tabs)
         biomes = ttk.Frame(tabs)
+        presets = ttk.Frame(tabs)
         tabs.add(macro, text=tr("Макрос"))
         tabs.add(notifications, text=tr("Уведомления"))
         tabs.add(quests, text=tr("Квесты"))
         tabs.add(biomes, text=tr("Биомы"))
+        tabs.add(presets, text=tr("Профили"))
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
@@ -172,6 +176,32 @@ class Window:
         ttk.Label(holds, text=tr("Редкие и неизвестные биомы всегда защищены. Когда биом сменится, "
                                  "макрос снова проверит доступные контроллеры."),
                   style="CardMuted.TLabel", wraplength=535).grid(row=8, column=0, columnspan=4, sticky="w", pady=4)
+
+        quick = self.section(presets, tr("Быстрый выбор"))
+        self.profile_controls = []
+        switches = ttk.Frame(quick, style="Card.TFrame")
+        switches.grid(row=1, column=0, columnspan=4, sticky="w", pady=4)
+        for label in profiles.PRESETS:
+            button = ttk.Button(switches, text=tr(label), width=-1, command=lambda k=label: self.apply_preset(k))
+            button.pack(side="left", padx=(0, 5))
+            self.profile_controls.append(button)
+        ttk.Label(quick, text=tr("Наблюдение не требует игрового ввода. Другие режимы включают Anti-AFK. "
+                                "Контроллеры и сбор наград включай отдельно."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=2, column=0, columnspan=4, sticky="w", pady=4)
+        personal = self.section(presets, tr("Свои профили"))
+        personal.columnconfigure(0, weight=1)
+        ttk.Label(personal, text=tr("Выбери профиль из списка или введи новое название."),
+                  style="Card.TLabel").grid(row=1, column=0, columnspan=4, sticky="w", pady=(1, 5))
+        self.profile_choice = ttk.Combobox(personal, width=17, postcommand=self.refresh_profiles)
+        self.profile_choice.grid(row=2, column=0, sticky="ew", padx=(0, 6), pady=4)
+        self.profile_controls.append(self.profile_choice)
+        for index, (text, action) in enumerate((("Загрузить", "load"), ("Сохранить", "save"), ("Удалить", "delete")), 1):
+            button = ttk.Button(personal, text=tr(text), width=-1, command=lambda a=action: self.edit_profile(a))
+            button.grid(row=2, column=index, padx=(0, 5))
+            self.profile_controls.append(button)
+        ttk.Label(personal, text=tr("Профиль хранит игровые настройки. Язык, окружение, прокси и уведомления "
+                                    "остаются общими. Чтобы применить выбор, сохрани настройки или запусти макрос."),
+                  style="CardMuted.TLabel", wraplength=535).grid(row=3, column=0, columnspan=4, sticky="w", pady=6)
 
         discord = ttk.Frame(notifications, style="Card.TFrame", padding=(12, 8))
         discord.pack(fill="x", pady=(0, 9))
@@ -295,31 +325,60 @@ class Window:
                   else "Настройки языка сохранены. Переоткрой NLMacro.")
         self.feedback.set(notice)
 
+    def refresh_profiles(self):
+        names = []
+        try:
+            names = sorted(profiles.read(), key=str.casefold)
+        except (OSError, ValueError) as error:
+            self.feedback.set(str(error) if isinstance(error, ValueError) else tr("Не удалось прочитать профили."))
+        self.profile_choice.configure(values=names)
+
+    def apply_preset(self, label):
+        if self.child is not None:
+            return
+        for key, value in profiles.preset(label).items():
+            self.fields[key].set(value)
+        self.profile_choice.set("")
+        self.feedback.set(tr("Выбран режим «{name}». Проверь настройки перед запуском.", name=tr(label)))
+
+    def edit_profile(self, action):
+        if self.child is not None:
+            return
+        try:
+            name = profiles.name_for(self.profile_choice.get())
+            if action == "save":
+                fields = {k: self.fields[k].get() for k in profiles.KEYS}
+                try:
+                    profiles.save(name, fields)
+                except FileExistsError:
+                    if not messagebox.askyesno(tr("Профили"), tr("Заменить профиль «{name}»?", name=name),
+                                               parent=self.root, default=messagebox.NO):
+                        return
+                    profiles.save(name, fields, overwrite=True)
+                self.profile_choice.set(name)
+                self.feedback.set(tr("Профиль «{name}» сохранён.", name=name))
+            else:
+                stored = profiles.read()
+                if name not in stored:
+                    raise ValueError(tr("Выбери сохранённый профиль."))
+                if action == "load":
+                    for key, value in stored[name].items():
+                        self.fields[key].set(value)
+                    self.feedback.set(tr("Загружен профиль «{name}». Проверь настройки перед запуском.", name=name))
+                elif action == "delete" and messagebox.askyesno(
+                        tr("Профили"), tr("Удалить профиль «{name}»?", name=name), parent=self.root, default=messagebox.NO):
+                    profiles.delete(name)
+                    self.profile_choice.set("")
+                    self.feedback.set(tr("Профиль «{name}» удалён.", name=name))
+        except (OSError, ValueError) as error:
+            self.feedback.set(str(error) if isinstance(error, ValueError) else tr("Не удалось обновить профили."))
+
     def save(self):
         try:
             settings = {key: field.get() for key, field in self.fields.items()}
             settings["desktop_mode"] = DESKTOP_MODE_IDS[self.desktop_mode.current()]
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
-            if settings["quest_board"] and not desktop_config.quest_kinds(settings):
-                raise ValueError(tr("Выбери хотя бы один тип задания на вкладке «Квесты»."))
-            try:
-                settings["sell_every"] = int(settings["sell_every"])
-                if settings["sell_every"] < 0:
-                    raise ValueError
-            except ValueError:
-                raise ValueError(tr("Укажи число уловов от 0 и выше.")) from None
-            try:
-                settings["sell_limit"] = int(settings["sell_limit"])
-                if not 0 <= settings["sell_limit"] <= 100:
-                    raise ValueError
-            except ValueError:
-                raise ValueError(tr("Укажи от 0 до 100 видов рыбы за продажу.")) from None
-            try:
-                settings["anti_afk_interval"] = int(settings["anti_afk_interval"])
-                if settings["anti_afk_interval"] < 1:
-                    raise ValueError
-            except ValueError:
-                raise ValueError(tr("Укажи интервал Anti-AFK целым числом секунд от 1.")) from None
+            settings.update(profiles.gameplay(settings))
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)
             desktop_config.save(settings)
@@ -517,6 +576,8 @@ class Window:
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))
         self.start_button.configure(state="disabled")
+        for control in self.profile_controls:
+            control.configure(state="disabled")
         self.desktop_mode.configure(state="disabled")
         self.stop_button.configure(state="normal")
         child = self.child
@@ -620,6 +681,8 @@ class Window:
                 self.status.set(tr("Остановлен") if stopped else tr("Сеанс завершился с ошибкой"))
                 self.feedback.set(self.last_error or tr("Последние события доступны в журнале."))
                 self.start_button.configure(state="normal")
+                for control in self.profile_controls:
+                    control.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
         self.root.after(90, self.poll)

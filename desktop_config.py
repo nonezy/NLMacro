@@ -101,11 +101,17 @@ def save(settings):
     interval = settings.get("anti_afk_interval", DEFAULTS["anti_afk_interval"])
     if type(interval) is not int or interval < 1:
         raise ValueError("anti_afk_interval must be a positive integer")
-    CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG.parent, delete=False) as file:
-        temporary = Path(file.name)
+    write_json(CONFIG, settings)
+
+
+def write_json(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = Path(file.name)
     try:
-        temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(CONFIG)
+        with file:
+            json.dump(data, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+        temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

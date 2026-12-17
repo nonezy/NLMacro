@@ -536,7 +536,7 @@ def main():
                                 kinds=", ".join(desktop_config.QUEST_KINDS)))
     parser.add_argument("--claim-quests", action="store_true", help=tr("забирать награды на доске квестов"))
     parser.add_argument("--memory-match", action="store_true", help=tr("играть в Memory Match каждые 12 часов"))
-    parser.add_argument("--sell-every", type=int, default=25, metavar="N",
+    parser.add_argument("--sell-every", type=int, metavar="N",
                         help=tr("продавать после N уловов или при полной сумке; 0 = только при полной сумке"))
     parser.add_argument("--no-initial-sale", action="store_false", dest="sell_on_start",
                         help=tr("пропустить продажу рыбы при запуске"))
@@ -557,7 +557,10 @@ def main():
                         help=tr("отключить Strange Controller"))
     parser.add_argument("--no-fishing", action="store_false", dest="fishing", help=tr("отключить рыбалку и продажу"))
     parser.add_argument("--desktop-config", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--profile", metavar="NAME", help=tr("запустить с сохранённым игровым профилем"))
     args = parser.parse_args()
+    if args.profile is not None and args.mode != "run":
+        parser.error(tr("Профиль можно указать только для run."))
     if args.wait is None:
         args.wait = 0 if args.mode == "diagnostics" else 30
     if args.mode == "diagnostics":
@@ -572,8 +575,14 @@ def main():
     webhook = None
     events = set(desktop_config.MERCHANT_NOTICES.values())
     watch_chat = False
-    if args.desktop_config:
-        config = desktop_config.load()
+    if args.desktop_config or args.profile is not None:
+        config = desktop_config.load() if args.desktop_config else desktop_config.DEFAULTS.copy()
+        if args.profile is not None:
+            import profiles
+            try:
+                config.update(profiles.read()[profiles.name_for(args.profile)])
+            except (OSError, KeyError, ValueError):
+                parser.error(tr("Не удалось прочитать профили."))
         if args.quest_board is None and config["quest_board"]:
             args.quest_board = desktop_config.quest_kinds(config)
             if not args.quest_board:
@@ -584,7 +593,9 @@ def main():
         args.biome_randomizer = args.biome_randomizer and config["biome_randomizer"]
         args.strange_controller = args.strange_controller and config["strange_controller"]
         args.hold_biome.extend(desktop_config.held_biomes(config))
-        args.vip, args.sell_every = config["vip"], config["sell_every"]
+        args.vip = args.vip or config["vip"]
+        if args.sell_every is None:
+            args.sell_every = config["sell_every"]
         args.sell_on_start = args.sell_on_start and config["sell_on_start"]
         if args.sell_limit is None:
             args.sell_limit = config["sell_limit"]
@@ -601,6 +612,8 @@ def main():
                 webhook = discord_notify.webhook_settings(config)
             except ValueError as error:
                 parser.error(str(error))
+    if args.sell_every is None:
+        args.sell_every = desktop_config.DEFAULTS["sell_every"]
     if args.sell_limit is None:
         args.sell_limit = 0
     if not 0 <= args.sell_limit <= fishing.SELL_MAX:

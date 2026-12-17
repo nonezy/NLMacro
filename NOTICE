@@ -7,8 +7,9 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux port.
   checks and card recognition are adapted from questboard.py, app.py,
   craftpath.py and memmatch.py. The shared fishing HUD capture and
   per-visit sale limit draw on fishing.py. Configurable controller holds
-  follow app.py. The read-only log check draws on port/check_linux.py
-  in the same MMacro Linux test build by Manas
+  follow app.py. The read-only log check draws on port/check_linux.py.
+  Profiles and presets draw on webui/actions_profiles.py in the same
+  MMacro Linux test build by Manas
   (MMacro_linux_test.zip, GPL-3.0, SHA-256
   913d006f92a1cde256e288581bca1e353f75858f21aa856208afc01a8be22d08).
 - Parham's Linux Biome Macro is a reference for Linux log discovery, biome
