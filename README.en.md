@@ -9,7 +9,7 @@
 | Build | What you can do |
 | --- | --- |
 | [Stable · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Automate fishing and sales, schedule Biome Randomizer and Strange Controller use, and track biomes and merchants. |
-| [Beta · 0.1.5-beta.26](https://github.com/nonezy/NLMacro/blob/codex/quest-board/BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
+| [Beta · 0.1.5-beta.26](https://github.com/nonezy/NLMacro/blob/beta/BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
 
 **This guide covers the stable build.** Keep the game in the foreground during automation. The beta installs separately, so you can test it without replacing the stable app.
 
