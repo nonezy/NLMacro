@@ -227,6 +227,19 @@ class FishingRouteTests(unittest.TestCase):
                                                        call(fisher.spot_route, keep_running)])
                 cast.assert_called_once_with(keep_running, approach=True)
 
+    def test_cursor_obscured_leave_requires_adjacent_sell_choice(self):
+        for label, sell, expected in (('[ Lenve ]', (985, 920), (1277, 920)),
+                                      ('[ Letve ]', (985, 920), (1277, 920)),
+                                      ('[ Lenve ]', None, None),
+                                      ('Cancel', (985, 920), None)):
+            with (self.subTest(label=label, sell=sell),
+                  patch.object(fishing.points, 'box', return_value=(568, 897, 1402, 944)),
+                  patch.object(fishing.game, 'grab', return_value=np.zeros((69, 856, 3), np.uint8)),
+                  patch.object(fishing.ocr, 'read_word', side_effect=['Tlepve l', label]),
+                  patch.object(fishing, 'sell_fish_option', return_value=sell),
+                  patch.object(fishing, 'located_text', return_value=[])):
+                self.assertEqual(fishing.dialogue_option(('leave', 'leove'), red=True), expected)
+
     def test_partial_sale_counts_confirmed_groups_in_the_ui(self):
         window = Mock()
         window.log.index.return_value = '2.0'

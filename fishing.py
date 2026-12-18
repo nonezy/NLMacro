@@ -870,6 +870,15 @@ def dialogue_option(labels, *, red=False):
         label = fishing_hud.ui_word(ocr.read_word(cv2.resize(label_crop, None, fx=2, fy=2)))
         if label in labels:
             return crop[0] + x, crop[1] + y
+    if red and 'leave' in labels:
+        # The hand cursor can cover the middle of Leave. Exclude the frame
+        # and require the neighbouring Sell Fish choice for ambiguous text.
+        dx, dy = round(width * 0.09), round(height * 0.34)
+        inner = filtered[y-dy:y+dy, x-dx:x+dx]
+        if inner.size:
+            word = fishing_hud.ui_word(ocr.read_word(cv2.resize(inner, None, fx=2, fy=2)))
+            if word in labels or (word in ('lenve', 'lemve', 'letve') and sell_fish_option() is not None):
+                return crop[0] + x, crop[1] + y
     for image in (rgb, filtered):
         for label, found_x, found_y in located_text(image, crop, scale=2):
             if label in labels:
