@@ -577,7 +577,7 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
 
             if "capture_stages" in events or (notifier and "notify_stages" in events):
                 local_stages.current = local_stages.Monitor(
-                    STATE_DIR, notifier, getattr(game.desktop, "_target", None), "capture_stages" in events)
+                    STATE_DIR, notifier, game.desktop, "capture_stages" in events)
                 local_stages.emit("Session started")
 
             def on_event(kind, n, label):

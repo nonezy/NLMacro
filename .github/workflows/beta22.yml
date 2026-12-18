@@ -1,8 +1,8 @@
-name: Publish beta.21
+name: Publish beta.22
 on:
   push:
     branches: [codex/quest-board]
-    paths: [.github/workflows/beta21.yml]
+    paths: [.github/workflows/beta22.yml]
 permissions:
   contents: write
 jobs:
@@ -16,7 +16,7 @@ jobs:
       - name: Reproduce and verify the tested package
         run: |
           mkdir -p "$RUNNER_TEMP/build"
-          bash packaging/repack_beta21.sh "$RUNNER_TEMP/build"
+          bash packaging/repack_beta22.sh "$RUNNER_TEMP/build"
           cp "$RUNNER_TEMP/build"/NLMacro-Beta-x86_64.AppImage* .
           grep -F "expected='$(cut -d' ' -f1 NLMacro-Beta-x86_64.AppImage.sha256)'" install.sh
           python3 tests/verify_installed.py ./NLMacro-Beta-x86_64.AppImage
@@ -24,6 +24,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.5-beta.21 --prerelease --target "$GITHUB_SHA" \
-            --title "NLMacro 0.1.5-beta.21" --notes-file packaging/beta21.md \
+          gh release create v0.1.5-beta.22 --prerelease --target "$GITHUB_SHA" \
+            --title "NLMacro 0.1.5-beta.22" --notes-file packaging/beta22.md \
             install.sh NLMacro-Beta-x86_64.AppImage NLMacro-Beta-x86_64.AppImage.sha256

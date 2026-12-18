@@ -41,10 +41,10 @@ def summary(text):
 
 
 class Monitor:
-    def __init__(self, base, notifier, target, capture):
+    def __init__(self, base, notifier, desktop, capture):
         self.dest = base / "beta-stages" / (datetime.now().strftime("%Y%m%d-%H%M%S-") + str(os.getpid()))
         self.notifier = notifier
-        self.target = target
+        self.desktop = desktop
         self.tasks = Queue(128) if capture else None
         if capture:
             self.thread = Thread(target=self.worker, daemon=True, name="Stage captures")
@@ -75,25 +75,27 @@ class Monitor:
             try:
                 self.dest.mkdir(parents=True, exist_ok=True, mode=0o700)
                 if desk is None:
-                    from xwayland_desktop import XWaylandDesktop
-                    desk = XWaylandDesktop()
-                    desk._target = self.target
+                    # Dedicated capture connection, same backend as game input.
+                    # The game is armed after the monitor starts.
+                    desk = type(self.desktop)()
+                desk._target = self.desktop._target
                 w = desk.foreground()
                 if not w:
                     raise LookupError()
                 from PIL import Image
                 frame = desk.grab((w.x, w.y, w.x + w.width, w.y + w.height))
-                if desk.foreground() != w:
+                if desk.foreground() != w or self.desktop._target != desk._target:
                     raise LookupError()
                 tmp = self.dest / ".frame.tmp"
                 Image.fromarray(frame).save(tmp, "JPEG", quality=90)
                 tmp.replace(self.dest / name)
             except Exception as exc:
                 name = None
-                error = type(exc).__name__
+                error = "game_not_focused_or_changed" if type(exc) is LookupError else type(exc).__name__
             try:
                 with (self.dest / "events.jsonl").open("a", encoding="utf8") as f:
-                    print(json.dumps(dict(time=when.isoformat(), stage=text, image=name, error=error),
+                    print(json.dumps(dict(time=when.isoformat(), stage=text, image=name, error=error,
+                                      backend=type(self.desktop).__name__),
                                      ensure_ascii=False), file=f)
             except OSError as exc:
                 print("[Capture] index error", exc.errno, flush=True)

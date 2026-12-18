@@ -467,22 +467,39 @@ def daily_state():
     # Look for a title bar edge before spending time on OCR. On small
     # windows one of the thin lines can vanish when rasterized.
     edge = (header.min(axis=2) > 145).mean(axis=1) > 0.65
-    if not (edge[:margin + 1].any() or edge[-margin - 1:].any()):
-        return None
+    bordered = edge[:margin + 1].any() or edge[-margin - 1:].any()
     title = header[margin + max(1, round(side * 0.06)):-margin - 1]
-    if not fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=0.9):
+    # Overlapping shop dialogs and UI scaling can obscure both thin edges.
+    # Require bright title lettering before spending time on the fallback.
+    if not bordered and (title.min(axis=2) > 145).mean() < .01:
         return None
-
+    verified = bordered and fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=.9)
     rgb = grab((left, top, right, bottom))
     if not rgb.size:
-        return 'unreadable'
+        return 'unreadable' if verified else None
     label = cv2.resize(rgb, None, fx=2, fy=2) if bottom - top < 35 else rgb
     r, g, b = (rgb[..., i].astype(int) for i in range(3))
     greenish = (g - r > 40) & (g - b > 30) & (b >= r - 5)
+    pad = rgb.shape[1] // 4
+    bright_text = (greenish & (g > 145))[:, pad:-pad].mean() > .035
+    if not verified:
+        if not bright_text and (rgb.min(axis=2) > 160).mean() < .015:
+            return None
+        words = ''.join(ocr.read_lines(header[margin:-margin]))
+        if not fuzzy_has(words, 'daily rewards', cutoff=.8):
+            return None
     word = fold(ocr.read_word(label))
+    if bright_text and word != fold('claim'):
+        center = label.shape[1] // 4
+        if fold(ocr.read_word(label[:, center:-center])) == fold('claim'):
+            word = fold('claim')
     if word in (fold('claimed'), fold('already claimed')):
         return 'claimed'
-    enabled = (greenish & (g > 200)).mean() > 0.03
+    if not verified:
+        if bright_text and word == fold('claim'):
+            return 'claim'
+        return 'unreadable'
+    enabled = bright_text or (greenish & (g > 200)).mean() > 0.03
     if word == fold('claim'):
         return 'claim' if enabled else 'claimed'
     return 'unreadable' if enabled else 'inactive'
