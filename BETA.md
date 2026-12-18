@@ -1,18 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.29.1
+# NLMacro Beta · 0.1.5-beta.30
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29.1)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.30)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29.1/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.29.1`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.30`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
 
@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29.1/ins
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.29.1` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.30` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
 
@@ -114,6 +114,22 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png" "$data/nlmacro-beta/nlmacro-beta"
 rmdir -- "$data/nlmacro-beta"
 ```
+
+## beta.30 · Исправления фонового режима
+
+**Ограничение разрешения:** тестировалось только на экране 1920×1080. Остальные разрешения в фоновом режиме могут не работать.
+
+Исправлен запуск отдельного Xwayland, когда основной дисплей использует сокет с суффиксом: выбирается другой свободный номер дисплея. Для перемещения указателя в фоновом окне используется XTEST вместо WarpPointer, который мог сбрасывать определение окна под курсором и вызывать ошибку «Указатель вышел за границы игрового окна».
+
+На ноутбуке с Caelestia исправление прошло 500 перемещений без ошибок проверки указателя. Последующий фоновый прогон за первые 15 минут прошёл Memory Match, доску квестов, оба контроллера, продажу у Flarg и 20 уловов без ошибок и предупреждений. Длительный тест продолжается. 298 автоматических тестов и проверка установки пакета прошли.
+
+## beta.30 · Background mode fixes
+
+**Resolution limitation:** tested only on a 1920×1080 display. Other resolutions in background mode may not work.
+
+Fix separate Xwayland startup when the host display uses a suffixed socket by selecting a different available display number. Use XTEST motion in the background window instead of WarpPointer, which could clear pointer hit testing and cause “The pointer moved outside the game window.”
+
+Validated 500 pointer movements on the Caelestia laptop. A subsequent background run passed Memory Match, Quest Board, both controllers, a Flarg sale and 20 catches during its first 15 minutes without errors or warnings. The longer run is still in progress. All 298 automated tests and packaged installation checks passed.
 
 ## beta.29.1 · Восстановление маршрута и обработка ошибок
 

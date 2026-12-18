@@ -141,8 +141,13 @@ class NestedDesktop(XWaylandDesktop):
         return self.require_foreground()
 
     def move(self, x, y):
-        self._require_active()
-        super().move(x, y)
+        target = self._require_active()
+        x = max(target.x + 2, min(int(x), target.x + target.width - 3))
+        y = max(target.y + 2, min(int(y), target.y + target.height - 3))
+        # Rootful Xwayland can clear the pointer's child after WarpPointer.
+        # XTEST motion preserves hit testing inside the private display.
+        xtest.fake_input(self._display, X.MotionNotify, root=self._root, x=x, y=y)
+        self._display.sync()
 
     def click_at(self, x, y):
         self._require_active()

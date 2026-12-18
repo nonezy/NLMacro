@@ -80,6 +80,16 @@ def _authority(cookie, number=None):
         struct.pack(">H", len(part)) + part for part in fields)
 
 
+def _display_start():
+    """Avoid the host name even when its socket has a compositor suffix."""
+    host = os.environ.get("DISPLAY", "").rsplit(":", 1)[-1].split(".")[0]
+    number = int(host) + 1 if host.isascii() and host.isdigit() else 1
+    while any(os.path.lexists(path) for path in (
+            f"/tmp/.X11-unix/X{number}", f"/tmp/.X11-unix/X{number}_", f"/tmp/.X{number}-lock")):
+        number += 1
+    return ":%d" % number
+
+
 def _number(pipe):
     # Xwayland can write the number and newline separately. Closing the pipe
     # before the newline can abort the server during startup.
@@ -131,7 +141,7 @@ class GameWindow:
             try:
                 try:
                     self.server = subprocess.Popen(
-                        ["Xwayland", "-displayfd", str(writer), "-nolisten", "tcp", "-auth", str(server_file),
+                        ["Xwayland", _display_start(), "-displayfd", str(writer), "-nolisten", "tcp", "-auth", str(server_file),
                          "-geometry", size, "-decorate", "-noreset"],
                         pass_fds=(writer,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL)

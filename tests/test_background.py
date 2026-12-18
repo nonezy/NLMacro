@@ -11,7 +11,7 @@ import app
 import diagnostics
 from linux_desktop import create_desktop, NotFocused, Window
 from nested_desktop import NestedDesktop, _verify
-from nested_display import CLIENT_KEY, CLIENTS, PID_KEY, GameWindow, _number, viewport, _float_on_hyprland
+from nested_display import CLIENT_KEY, CLIENTS, PID_KEY, GameWindow, _number, _display_start, viewport, _float_on_hyprland
 import private_server
 
 
@@ -50,6 +50,17 @@ class LaunchTests(unittest.TestCase):
             return self.server
         self.assertEqual(args[:2], ["flatpak", "run"])
         return self.player
+
+    def test_start_search_above_host_display(self):
+        for host, start in ((":0", ":1"), (":1.0", ":2"), (":12", ":13")):
+            with self.subTest(host=host), patch.dict(os.environ, DISPLAY=host), \
+                    patch("os.path.lexists", return_value=False):
+                self.assertEqual(_display_start(), start)
+
+    def test_skip_existing_socket_compositor_socket_and_lock(self):
+        occupied = {"/tmp/.X11-unix/X1", "/tmp/.X11-unix/X2_", "/tmp/.X3-lock"}
+        with patch.dict(os.environ, DISPLAY=":0"), patch("os.path.lexists", side_effect=occupied.__contains__):
+            self.assertEqual(_display_start(), ":4")
 
     def test_scoped_x11_and_private_cookie(self):
         env = self.w.open("sober", "1280x720")
@@ -249,6 +260,19 @@ class DisplayTests(unittest.TestCase):
         with patch.object(app.sys, "argv", ["mmacro", "run"]), patch.object(
             app.game, "desktop", NestedDesktop()), patch.object(app, "say"):
             self.assertEqual(app.main(), 1)
+
+    def test_nested_move_uses_xtest_and_keeps_coordinates_inside_game(self):
+        adapter = NestedDesktop()
+        adapter._display = Mock()
+        adapter._root = Mock()
+        target = Window("0x123", 10, 20, 1280, 720, "nightcap")
+        with patch.object(adapter, '_require_active', return_value=target), \
+                patch.object(adapter, 'require_foreground', return_value=target), \
+                patch('nested_desktop.xtest.fake_input') as send:
+            adapter.move(-100, 9999)
+            send.assert_called_once_with(adapter._display, 6, root=adapter._root, x=12, y=737)
+            adapter._root.warp_pointer.assert_not_called()
+            adapter._display.sync.assert_called_once_with()
 
     def test_no_input_before_arm_and_no_actions_on_lost_focus(self):
         adapter = NestedDesktop()
