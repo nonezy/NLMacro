@@ -696,6 +696,27 @@ after_align = None       # once after next camera squaring (daily rewards)
 align_fails = 0
 
 
+ZOOM_OUT_STEPS = 40
+
+
+def zoom_out_camera(stop):
+    """Scroll over the viewport until the game clamps the camera distance."""
+    if stop():
+        return False
+    window = take_foreground()
+    if window is None:
+        return False
+    x, y, width, height = client_rect(window)
+    move_to(x + width // 2, y + height // 2, settle=0.1)
+    # Separate wheel events work with both uinput and nested XWayland.
+    for _ in range(ZOOM_OUT_STEPS):
+        if stop() or stopped():
+            return False
+        desktop.scroll(-1)
+        _sleep(0.03)
+    return not stop() and not stopped()
+
+
 def align_camera(stop=lambda: False):
     """Open and close Collection to square the camera. False if it never opened or shut."""
     global after_align, align_fails
@@ -733,7 +754,7 @@ def align_camera(stop=lambda: False):
     if after_align and not stop():
         go, after_align = after_align, None
         go()
-    return not stop()
+    return zoom_out_camera(stop)
 
 
 TILT_STEPS, TILT_STEP = 20, 10   # camera stops at straight down
@@ -915,8 +936,9 @@ def selected_description():
     if amount is None or use is None:
         return ""
     height = use[3] - use[1]
+    # Leave room for the final "of" in "Regardless of" at small window sizes.
     box = (amount[0] - round(height * 0.87), use[3] + round(height * 0.50),
-           use[2] + round(height * 0.76), use[3] + round(height * 2.56))
+           use[2] + round(height * 0.93), use[3] + round(height * 2.83))
     crop = grab(box)
     if not crop.size:
         return ""

@@ -9,6 +9,17 @@ import points
 
 
 class ControllerUseTests(unittest.TestCase):
+    def test_description_includes_end_of_biome_effect_at_1808x1018(self):
+        boxes = {'inventoryUseAmount': (483, 532, 585, 562),
+                 'inventoryUseButton': (592, 532, 694, 562)}
+        with (patch.object(points, 'box', side_effect=boxes.get),
+              patch.object(game, 'grab', return_value=np.zeros((70, 265, 3), np.uint8)) as grab,
+              patch.object(ocr, 'read_lines', return_value=['Fully Functional', 'Regardless of'])):
+            description = game.selected_description()
+        grab.assert_called_once_with((457, 577, 722, 647))
+        self.assertTrue(game.controller_description_matches(description, game.BR))
+        self.assertFalse(game.controller_description_matches(description, game.SC))
+
     def test_use_is_not_clicked_again_when_no_biome_change_is_seen(self):
         say = Mock()
         with (

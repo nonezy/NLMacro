@@ -9,15 +9,15 @@
 | Build | What you can do |
 | --- | --- |
 | [Stable · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Automate fishing and sales, schedule Biome Randomizer and Strange Controller use, and track biomes and merchants. |
-| [Beta · 0.1.5-beta.26](BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
+| [Beta · 0.1.5-beta.28](BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
 
 **This guide covers the beta.** It installs alongside the stable app. On first launch it reads your stable settings, then saves changes separately in `desktop-beta.json`.
 
-### What to test in beta.26
+### What to test in beta.28
 
-At Captain Flarg, check whether the macro recognizes **Leave** when the cursor covers part of the button. The updated detection was tested on 1808×1018 screenshots. If a click misses, include your client, desktop environment, game window size and scaling in your report.
+Check whether the camera zooms out after Collection closes on the way to fishing, the quest board and Memory Match. If the macro skips a Biome Randomizer or Strange Controller, include the warning and game window size in your report.
 
-**Discord and privacy.** When Discord is enabled, crash reports go to both configured webhooks by default. You can turn them off. Stage notifications and local screenshots are optional. Screenshots may contain chat and stay on disk until you remove them. [Diagnostic settings](BETA.md#beta26--diagnostics)
+**Discord and privacy.** When Discord is enabled, crash reports go to both configured webhooks by default. You can turn them off. Stage notifications and local screenshots are optional. Screenshots may contain chat and stay on disk until you remove them. [Diagnostic settings](BETA.md#beta28--diagnostics)
 
 **First run** · Use the English game UI and keyboard layout. If clicks miss, try a 1920×1080 game window at 100% scaling. Run `--doctor` before troubleshooting device permissions.
 
@@ -28,10 +28,10 @@ At Captain Flarg, check whether the macro recognizes **Leave** when the cursor c
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.26/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.28/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.26)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.28)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 
@@ -141,6 +141,8 @@ In foreground mode, NLMacro recognizes parts of the game UI from window screensh
 Before a board visit, when fishing or when using controllers, NLMacro claims any available reward and closes **Daily Rewards**. If the window covered Flarg’s prompt, NLMacro checks for **Captain Flarg / Talk** again at the pier and presses **E** only to sell fish. Otherwise, it uses the prompt as a waypoint and continues to the water. An Anti-AFK-only session skips rewards.
 
 Fishing waits for the panel to return after a cutscene, rechecks **Fish** before clicking and tracks the moving close button on a catch result. Only a message about inventory space triggers a full-bag sale. At Captain Flarg, NLMacro checks the **Sell Confirm** title and the **Sell** button. A partial sale counts the groups sold and preserves the catch counter.
+
+After closing Collection, the macro zooms out before walking to the water, the quest board or Memory Match. This can reduce obstruction from aura effects.
 
 If the **Captain Flarg / Talk** prompt reappears after a failed cast or the fishing panel stays missing past the timeout, NLMacro repeats the route from spawn. The retry preserves the catch count and does not trigger a sale on its own. NLMacro allows up to two route retries before the next confirmed catch.
 
