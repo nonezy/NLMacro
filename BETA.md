@@ -1,18 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.28
+# NLMacro Beta · 0.1.5-beta.29
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.28)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.28/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.28`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.29`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
 
@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.28/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.28` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.29` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
 
@@ -114,6 +114,18 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png" "$data/nlmacro-beta/nlmacro-beta"
 rmdir -- "$data/nlmacro-beta"
 ```
+
+## beta.29 · Распознавание тусклого интерфейса
+
+Исправлено распознавание крестика результата рыбалки при сниженной яркости. Перед нажатием проверяются заголовок результата и фон кнопки. Курсор перед поиском Фларга уходит влево, вне списка игроков. Исправлены перекрытие Equip курсором и ложное распознавание цветного пола как диалога.
+
+В проверке Caelestia прозрачность немного снижала яркость захвата. Полную причину затемнения кадра сбоя пока не установили. Исправление проверено на сохранённых кадрах и закрытием окон в игре. Длительный прогон ещё нужен.
+
+## beta.29 · Dim interface recognition
+
+Fishing result close buttons can now be recognized when dim. The result title and dark button background are still required. The pointer parks clear of the player list before reading Captain Flarg. This release also fixes the pointer covering Equip and coloured scenery being mistaken for Flarg’s dialogue.
+
+Caelestia window opacity slightly reduced captured brightness in our test. The full cause of the failing frame’s dimming is still unknown. Saved-frame tests and a live window-closing check passed. A longer run is still needed.
 
 ## beta.28 · Диагностика
 

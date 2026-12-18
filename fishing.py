@@ -484,6 +484,15 @@ def result_frame_verified(close):
                                    (close[0] - x - l, close[1] - y - t))
 
 
+def result_close_visible(rgb):
+    """Allow a dim neutral X, retaining the dark background and title checks."""
+    if not rgb.size or _share(rgb, 'dark') < 0.5:
+        return False
+    pixels = rgb.astype(np.int16)
+    bright = (pixels.min(axis=2) >= 180) & (pixels.max(axis=2) - pixels.min(axis=2) <= 40)
+    return float(bright.mean()) >= 0.03
+
+
 def result_overlay():
     """Return the current result and the close target in screen coordinates."""
     head = points.box('fishingMinigameResultHeaderLabel')
@@ -509,7 +518,7 @@ def result_overlay():
     at = ((x0 + x1) // 2, (y0 + y1) // 2)
     shot = scan[y0 - start:y1 - start, x0 - scan_left:x1 - scan_left]
     frame = None
-    if shot.size and _share(shot, 'white') >= 0.03 and _share(shot, 'dark') >= 0.5:
+    if result_close_visible(shot):
         frame = result_frame_verified(at)
         if frame is not False:
             margin = (bottom - top) // 8
@@ -536,7 +545,7 @@ def result_overlay():
         panel = start + int(i)
         shift = panel - panel_top
         cross = game.grab((x0, y0 + shift, x1, y1 + shift))
-        if not cross.size or _share(cross, 'white') < 0.025 or _share(cross, 'dark') < 0.5:
+        if not result_close_visible(cross):
             continue
         title = game.grab((left, panel + px(25), x0, panel + px(65)))
         if not title.size:
@@ -809,12 +818,23 @@ def flarg_prompt_visible():
 
 def wait_flarg_prompt(halt, say):
     """Return None on interruption, False on timeout."""
-    prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+    def read_prompt():
+        if halt():
+            return None
+        # Keep clear of Talk and the player list on the right, which opens
+        # profile cards on hover and can cover the Inventory close button.
+        window = game.roblox_window()
+        if window is not None:
+            x, y, w, h = game.client_rect(window)
+            game.move_to(x + round(w * .18), y + round(h * .28), settle=.2, device_motion=True)
+        return _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+
+    prompt = read_prompt()
     if not prompt and not halt() and game.daily_state() is not None:
         # Daily Rewards can open during the walk and cover Talk at the pier.
         if not game.handle_daily_rewards(halt, say):
             return None
-        prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+        prompt = read_prompt()
     if halt():
         return None
     return prompt
@@ -834,7 +854,7 @@ def talked(halt, say=print):
         end = time.perf_counter() + TALK_WAIT_S * game.LIMIT
         skipped = False
         while not halt() and time.perf_counter() < end:
-            if points.dialogue_up() or sell_fish_option() is not None:
+            if flarg_choices_visible() or sell_fish_option() is not None:
                 return True
             if not skipped and _text('dialogueSkipDialogue') == 'skip':
                 if halt():
@@ -890,6 +910,19 @@ def sell_fish_option():
     return dialogue_option(('sellfish', 'selfish'))
 
 
+def flarg_choices_visible():
+    """Flarg has Open Shop on the left and Leave on the right."""
+    box = points.box('dialogueChoicesFrame')
+    if not box:
+        return False
+    left, top, right, bottom = box
+    green = points.choice('green')
+    red = points.choice('red')
+    third = (right - left) / 3
+    return bool(green and red and green[0] < left + third and red[0] > right - third
+                and abs(green[1] - red[1]) <= (bottom - top) / 2)
+
+
 def close_flarg_dialogue(halt, say):
     for _ in range(3):
         if halt():
@@ -898,11 +931,11 @@ def close_flarg_dialogue(halt, say):
         if at:
             if not click_with_hover(at, halt):
                 return False
-        elif not points.dialogue_up() and sell_fish_option() is None:
+        elif not flarg_choices_visible() and sell_fish_option() is None:
             return True
         if not nap(0.45, halt):
             return False
-    if not points.dialogue_up() and sell_fish_option() is None and dialogue_option(('leave', 'leove'), red=True) is None:
+    if not flarg_choices_visible() and sell_fish_option() is None and dialogue_option(('leave', 'leove'), red=True) is None:
         return True
     if not halt():
         say('WARN flarg_dialogue_still_open')
@@ -1455,10 +1488,13 @@ def unequip_first_aura(halt, say):
             target = read_target()
             if target is not None and target[0] == expected:
                 at = target[1]
-                game.move_to(*at, settle=0.24, device_motion=True)
+                # Hover inside the button, clear of the text we must re-read.
+                left, top, right, bottom = layout[AURA_EQUIP]
+                click_at = (left + (right - left) // 6, (top + bottom) // 2)
+                game.move_to(*click_at, settle=0.24, device_motion=True)
                 fresh = read_target()
                 if fresh is not None and fresh[0] == expected and max(abs(a - b) for a, b in zip(at, fresh[1])) <= 3:
-                    return not halt() and game.desktop.click_at(*at)
+                    return not halt() and game.desktop.click_at(*click_at)
             if not nap(0.2, halt):
                 return False
         return False

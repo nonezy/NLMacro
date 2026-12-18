@@ -46,6 +46,10 @@ def keep_running():
 
 
 class FishingRouteTests(unittest.TestCase):
+    def setUp(self):
+        # Route simulations must never move a real desktop pointer.
+        self.enterContext(patch.object(fishing.game, 'move_to'))
+
     def test_flarg_prompt_can_appear_on_either_side_of_the_character(self):
         window = SimpleNamespace(x=90, y=30, width=1920, height=1080)
         for x in (530, 960, 1390):
@@ -83,6 +87,7 @@ class FishingRouteTests(unittest.TestCase):
               patch.object(fishing, 'respawn', return_value=True) as respawn,
               patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
               patch.object(fishing.game, 'align_camera', return_value=True),
+              patch.object(fishing.game, 'move_to'),
               patch.object(fishing, 'walk', return_value=True) as walk,
               patch.object(fishing, 'nap', return_value=True),
               patch.object(fishing, 'talked') as talk,
@@ -345,7 +350,21 @@ class FishingRouteTests(unittest.TestCase):
             self.assertFalse(fisher.cast(keep_running))
             self.assertIsNotNone(fisher.failure)
 
-    def test_no_flarg_prompt_does_not_press_interact(self):
+    def test_flarg_moves_pointer_clear_before_reading(self):
+        with (patch.object(fishing.game, 'roblox_window', return_value=object()),
+              patch.object(fishing.game, 'client_rect', return_value=(8, 8, 3424, 1424)),
+              patch.object(fishing.game, 'move_to') as move,
+              patch.object(fishing, 'flarg_prompt_visible', side_effect=lambda: move.called)):
+            self.assertTrue(fishing.wait_flarg_prompt(keep_running, print))
+            move.assert_called_once()
+            x, y = move.call_args.args
+            self.assertLess(x, 8 + 3424 * .24)  # left of Talk and player profiles
+            self.assertGreater(x, 8 + 3424 * .06)  # clear of the sidebar
+            self.assertGreater(y, 8 + 1424 * .1)
+            self.assertLess(y, 8 + 1424 * .34)
+
+    @patch.object(fishing.game, 'roblox_window', return_value=None)
+    def test_no_flarg_prompt_does_not_press_interact(self, window):
         with (patch.object(fishing, 'sell_fish_option', return_value=None),
               patch.object(fishing, 'fishing_shop_open', return_value=False),
               patch.object(fishing, '_until', return_value=False),
@@ -356,7 +375,8 @@ class FishingRouteTests(unittest.TestCase):
             press.assert_not_called()
             rewards.assert_not_called()
 
-    def test_daily_rewards_covering_flarg_requires_a_fresh_prompt(self):
+    @patch.object(fishing.game, 'roblox_window', return_value=None)
+    def test_daily_rewards_covering_flarg_requires_a_fresh_prompt(self, window):
         for cleared, visible in ((True, True), (True, False), (False, False)):
             say = Mock()
             with (self.subTest(cleared=cleared, visible=visible),
@@ -366,7 +386,7 @@ class FishingRouteTests(unittest.TestCase):
                   patch.object(fishing.game, 'daily_state', return_value='claim'),
                   patch.object(fishing.game, 'handle_daily_rewards', return_value=cleared) as rewards,
                   patch.object(fishing, 'press') as press,
-                  patch.object(fishing.points, 'dialogue_up', return_value=True)):
+                  patch.object(fishing, 'flarg_choices_visible', return_value=True)):
                 self.assertEqual(fishing.talked(keep_running, say), visible)
                 rewards.assert_called_once_with(keep_running, say)
                 check_prompt = call(fishing.flarg_prompt_visible, fishing.TALK_WAIT_S, keep_running)
