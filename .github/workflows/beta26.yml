@@ -1,7 +1,7 @@
 name: Publish beta.26
 on:
   push:
-    branches: [codex/quest-board]
+    branches: [beta]
     paths: [.github/workflows/beta26.yml]
 permissions:
   contents: write
