@@ -56,8 +56,8 @@ def command(*args):
         return subprocess.run(args, check=True, capture_output=True, timeout=2).stdout
     except subprocess.CalledProcessError as exc:
         message = (exc.stderr or exc.stdout).decode(errors="replace").strip()
-        raise RuntimeError(tr("{command} завершился с кодом {code}: {message}",
-                              command=args[0], code=exc.returncode, message=message)) from exc
+        raise RuntimeError(tr("{command} завершился с кодом {code}: {detail}",
+                              command=args[0], code=exc.returncode, detail=message)) from exc
 
 
 def window_from(info):

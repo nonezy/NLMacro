@@ -655,8 +655,8 @@ ENGLISH = {
         "Notification could not be sent ({error}).",
     "NLMacro Beta добавлен в меню приложений. Файл ярлыка — {entry}":
         "NLMacro Beta was added to the application menu. Launcher saved to {entry}",
-    "{command} завершился с кодом {code}: {message}":
-        "{command} exited with code {code}: {message}",
+    "{command} завершился с кодом {code}: {detail}":
+        "{command} exited with code {code}: {detail}",
     "Торговцы: чтение чата недоступно ({error}).":
         "Merchants: chat recognition is unavailable ({error}).",
     "Локальный SOCKS5 на 127.0.0.1:{port} не ответил.":

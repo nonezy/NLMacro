@@ -33,7 +33,7 @@ class DiagnosticTests(unittest.TestCase):
         self.sober = self.players["sober"] / "abc_Player_TEST_SECRET.log"
         self.sources = tuple(p for k in ("sober", "nightcap") for p in (self.wrappers[k], self.players[k]))
         self.enterContext(patch.multiple(biome, PLAYER_LOG_SOURCES=self.players, WRAPPER_LOG_SOURCES=self.wrappers,
-                                         LOG_SOURCES=self.sources))
+                                         LOG_SOURCES=self.sources, _NATIVE_PLAYER=self.root / "native-player"))
         self.enterContext(patch.object(desktop_config, "load", return_value=dict(
             desktop_config.DEFAULTS, webhook_url="TEST_SECRET", private_server="TEST_SECRET", desktop_mode="kde",
         )))

@@ -9,7 +9,7 @@
 | Build | What you can do |
 | --- | --- |
 | [Stable · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Automate fishing and sales, schedule Biome Randomizer and Strange Controller use, and track biomes and merchants. |
-| [Beta · 0.1.5-beta.29](BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
+| [Beta · 0.1.5-beta.29.1](BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
 
 **This guide covers the beta.** It installs alongside the stable app. On first launch it reads your stable settings, then saves changes separately in `desktop-beta.json`.
 
@@ -28,10 +28,10 @@ Check whether the camera zooms out after Collection closes on the way to fishing
 Run this command as your regular user to add **NLMacro Beta** to your application menu.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29.1/install.sh | sh
 ```
 
-[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29)
+[Installation and setup](BETA.md#english) · [Beta release files](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29.1)
 
 For a manual install, download the AppImage and its `.sha256` file from the beta release. Run these commands in the download directory.
 

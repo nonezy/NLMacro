@@ -1661,9 +1661,13 @@ class Fisher:
             warning = 'flarg_no_dialogue' if selling else 'flarg_no_prompt'
             self.say('WARN %s attempt=%d/%d' % (warning, trip, SHOP_TRIPS))
         else:
-            self.failure = (tr('Не удалось дойти до Captain Flarg и открыть диалог.') if selling
-                            else tr('Не удалось найти подсказку Captain Flarg по пути к воде.'))
-            return False
+            # A missed approach is recoverable: the next step starts at spawn
+            # again. Keep the pending sale and catch count until sale succeeds.
+            self.at_spot = self.spawn_ready = self.line_out = False
+            self.pending_result = self.cast_at = self.unbarred = None
+            self.stage = self.dry = 0
+            self.say('WARN flarg_unreached action=restart_stage_with_reset selling=%s' % selling)
+            return not halt()
 
         sale_complete = False
         if selling:

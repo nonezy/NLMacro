@@ -317,6 +317,28 @@ class FishingRouteTests(unittest.TestCase):
             self.assertTrue(fishing.sell_all(keep_running))
         self.assertEqual([entry.args[0] for entry in click.call_args_list], [sell_all, confirm_sell])
 
+    def test_missed_flarg_restarts_stage_with_reset_and_preserves_sale(self):
+        fisher = fishing.Fisher(say=Mock(), unequip_on_spawn=False)
+        fisher.sell_pending = True
+        fisher.since_sell = 22
+        with (patch.object(fishing, 'result_state', return_value=None),
+              patch.object(fishing, 'respawn', return_value=True) as reset,
+              patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing.game, 'align_camera', return_value=True),
+              patch.object(fishing, 'walk', return_value=True),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(fishing, 'talked', return_value=False),
+              patch.object(fishing, 'sell') as sell):
+            for _ in range(2):
+                self.assertTrue(fisher.step(keep_running))
+                self.assertFalse(fisher.failure)
+                self.assertFalse(fisher.spawn_ready)
+                self.assertFalse(fisher.at_spot)
+                self.assertTrue(fisher.sell_pending)
+                self.assertEqual(fisher.since_sell, 22)
+            self.assertEqual(reset.call_count, 2 * fishing.SHOP_TRIPS)
+            sell.assert_not_called()
+
     def test_partial_sale_preserves_fish_count_and_closes_shop(self):
         record = Mock()
         fisher = fishing.Fisher(say=lambda message: None, record=record)

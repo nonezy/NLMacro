@@ -1,18 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.29
+# NLMacro Beta · 0.1.5-beta.29.1
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.29.1)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29.1/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.29`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.29.1`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
 
@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.29/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.29` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.29.1` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
 
@@ -114,6 +114,18 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png" "$data/nlmacro-beta/nlmacro-beta"
 rmdir -- "$data/nlmacro-beta"
 ```
+
+## beta.29.1 · Восстановление маршрута и обработка ошибок
+
+После трёх неудачных подходов к Captain Flarg макрос повторяет этап через reset персонажа, сохраняя очередь продажи и счётчик улова. Исправлен TypeError в обработчике ошибок системных команд: теперь сохраняется исходная причина ошибки.
+
+В прогоне предыдущей локальной 29.1 на Caelestia за 2 ч 7 мин было 179 успешных уловов и 8 продаж без крашей. Сбой подхода к Flarg в этом прогоне не возникал, поэтому восстановление проверено автоматическим тестом. Обработка ошибок команд проверена на русском и английском.
+
+## beta.29.1 · Route recovery and command errors
+
+After three missed approaches to Captain Flarg, restart the stage with a character reset while preserving the pending sale and catch count. Fix a TypeError in system command error reporting so the original failure reason is preserved.
+
+The preceding local 29.1 completed a 2 h 7 min Caelestia run with 179 catches and 8 sales without a crash. No missed approach occurred in that run; recovery is covered by an automated test. Command errors are tested in Russian and English.
 
 ## beta.29 · Распознавание тусклого интерфейса
 

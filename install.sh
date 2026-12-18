@@ -9,8 +9,8 @@ fail() {
 
 main() {
     umask 077
-    version='0.1.5-beta.29'
-    expected='67d6e75aaba1fcf86a29b86278daf93366d5facb07e032fadfd694bd41291fb0'
+    version='0.1.5-beta.29.1'
+    expected='69628af7687ce7ee2320256bb31832caefd85cfdc896e9d86090162a74e27768'
     asset='NLMacro-Beta-x86_64.AppImage'
     url="https://github.com/nonezy/NLMacro/releases/download/v$version/$asset"
 
