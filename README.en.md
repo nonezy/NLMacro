@@ -2,11 +2,24 @@
 
 [Инструкция на русском](README.md)
 
-NLMacro ports [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c) to Linux. It automates fishing and sales in Sol’s RNG, uses Biome Randomizer and Strange Controller, and can send Discord alerts for biomes, merchants, and successful controller uses.
+**NLMacro** is a free, independently developed Linux macro for **Sol’s RNG**. It works with **Sober** and **Nightcap**. Run a fishing session, automate fish sales at Captain Flarg, or use monitor-only mode to get Discord alerts while you play.
+
+## Choose a build
+
+| Build | What you can do |
+| --- | --- |
+| [Stable · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Automate fishing and sales, schedule Biome Randomizer and Strange Controller use, and track biomes and merchants. |
+| [Beta · 0.1.5-beta.26](https://github.com/nonezy/NLMacro/blob/codex/quest-board/BETA.md#english) | Try Quest Board automation, Memory Match, session statistics, and a separate Xwayland window for background play on Wayland. |
+
+**This guide covers the stable build.** Keep the game in the foreground during automation. The beta installs separately, so you can test it without replacing the stable app.
+
+**First run** · Use the English game UI and keyboard layout. If clicks miss, try a 1920×1080 game window at 100% scaling. Run `--doctor` before troubleshooting device permissions.
+
+[Device permissions](#device-permissions) · [Discord notifications](#discord-notifications) · [Terminal commands](#terminal-commands)
 
 ## AppImage for Linux x86-64
 
-Download `NLMacro-x86_64.AppImage` from [GitHub Releases](https://github.com/nonezy/NLMacro/releases):
+Download `NLMacro-x86_64.AppImage` from [GitHub Releases](https://github.com/nonezy/NLMacro/releases/latest):
 
 ```sh
 chmod +x NLMacro-x86_64.AppImage
@@ -157,4 +170,8 @@ On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Con
 
 Use `./mmacro --help` for the other command-line options. The session log is at `${XDG_STATE_HOME:-~/.local/state}/mmacro-linux/mmacro.log`.
 
-The original MMacro and this port use the GPL-3.0 license. See [LICENSE](LICENSE) and [NOTICE](NOTICE). See [packaging/README.md](packaging/README.md) to build the AppImage.
+## License and credits
+
+NLMacro is distributed under [GPL-3.0](LICENSE). It incorporates automation and recognition code from [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c). See [NOTICE](NOTICE) for contributors, source projects and attribution.
+
+See [packaging/README.md](packaging/README.md) to build the AppImage.

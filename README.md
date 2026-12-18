@@ -2,11 +2,24 @@
 
 [English instructions](README.en.md)
 
-Порт [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c) под Sober и Nightcap в Hyprland, KDE Plasma Wayland и labwc. Включает рыбалку, продажу рыбы Captain Flarg, отслеживание биома и попытки использовать Biome Randomizer и Strange Controller по таймерам. Для биома используются сообщения `BloxstrapRPC` из журнала Sober или Roblox. Поддержка `sober_logs/latest.log` и проверка известных названий основаны на [Parham’s Linux Biome Macro](https://github.com/Parham125/Parhams-Linux-Biome-Macro/tree/bc8d1dd).
+**NLMacro** — бесплатный макрос для **Sol’s RNG**, который мы развиваем как самостоятельный проект для Linux. Работает с **Sober** и **Nightcap**. Можно автоматизировать рыбалку и продажу улова у Captain Flarg или играть самостоятельно и получать уведомления в Discord в режиме мониторинга.
+
+## Какую версию выбрать
+
+| Версия | Возможности |
+| --- | --- |
+| [Стабильная · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Рыбалка, продажа улова, использование Biome Randomizer и Strange Controller по таймеру, отслеживание биомов и торговцев. |
+| [Бета · 0.1.5-beta.26](https://github.com/nonezy/NLMacro/blob/codex/quest-board/BETA.md) | Дополнительно доступны доска квестов, Memory Match, статистика сессий и фоновый режим в отдельном окне Xwayland на Wayland. |
+
+**Эта инструкция относится к стабильной версии.** Во время автоматизации держи игру на переднем плане. Бету можно установить рядом со стабильной версией и сравнить их работу.
+
+**Первый запуск** · Выбери английский язык игры и английскую раскладку. Если курсор промахивается, попробуй окно игры 1920×1080 при масштабе 100%. Проверить доступ к устройствам можно командой с флагом `--doctor`.
+
+[Доступ к устройствам](#доступ-к-устройствам) · [Уведомления Discord](#уведомления-discord) · [Управление из терминала](#управление-из-терминала)
 
 ## AppImage для Linux x86-64
 
-Скачай `NLMacro-x86_64.AppImage` со [страницы релизов](https://github.com/nonezy/NLMacro/releases). Команды для первого запуска:
+Скачай `NLMacro-x86_64.AppImage` со [страницы релизов](https://github.com/nonezy/NLMacro/releases/latest). Команды для первого запуска:
 
 ```sh
 chmod +x NLMacro-x86_64.AppImage
@@ -189,12 +202,16 @@ flatpak run \
 При желании добавь в свою конфигурацию Hyprland Lua, подставив абсолютный путь к распакованной папке:
 
 ```lua
-hl.bind("F1", hl.dsp.exec_cmd("'/путь/mmacro-linux/mmacro' run --wait 0"))
-hl.bind("F2", hl.dsp.exec_cmd("'/путь/mmacro-linux/mmacro' stop"))
+hl.bind("F1", hl.dsp.exec_cmd("'/путь/NLMacro/mmacro' run --wait 0"))
+hl.bind("F2", hl.dsp.exec_cmd("'/путь/NLMacro/mmacro' stop"))
 ```
 
 F1 запускает макрос, когда игра уже на переднем плане. F2 останавливает его. Для VIP можно дописать `--vip` к команде F1. Также можно остановить макрос через Ctrl+C из терминала.
 
 Координаты и распознавание стрелки рыбалки для 1920×1080 адаптированы из локального FishSol.
 
-Исходный MMacro и порт распространяются по лицензии GPL-3.0. См. [LICENSE](LICENSE) и [NOTICE](NOTICE). Инструкция по сборке AppImage находится в [packaging/README.md](packaging/README.md).
+## Лицензия и авторы
+
+NLMacro распространяется по лицензии [GPL-3.0](LICENSE). В проекте использован код автоматизации и распознавания из [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c). Авторы и другие источники перечислены в [NOTICE](NOTICE).
+
+Инструкция по сборке AppImage находится в [packaging/README.md](packaging/README.md).
