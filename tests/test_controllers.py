@@ -54,3 +54,33 @@ class ControllerUseTests(unittest.TestCase):
                 patch.object(ocr, "read_word", side_effect=["1", count]),
             ):
                 self.assertEqual(game.controller_amount_one(0, game.SC), expected)
+
+    def test_quantity_ignores_shifted_corner_and_requires_one(self):
+        # 1920x1052, amount box shifted by the cached inventory tab scale.
+        field = np.zeros((32, 109, 3), dtype=np.uint8)
+        field[25, 4:13] = 255
+        field[25, 103:] = 255
+        self.assertFalse(game.amount_one(field))
+        field[5:19, 56:59] = 255
+        self.assertFalse(game.amount_one(field))  # insertion caret
+        field[5, 54:59] = 255
+        self.assertTrue(game.amount_one(field))
+        field[5:19, 47:50] = 255
+        field[5, 45:50] = 255
+        self.assertFalse(game.amount_one(field))  # 11
+
+    def test_quantity_rejects_other_digits_and_multiple_items(self):
+        import cv2
+        for text in ("0", "2", "7", "10", "11", "21", "100", "999"):
+            with self.subTest(text=text):
+                field = np.zeros((32, 109, 3), dtype=np.uint8)
+                size = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, .6, 2)[0]
+                cv2.putText(field, text, ((109 - size[0]) // 2, 22),
+                            cv2.FONT_HERSHEY_SIMPLEX, .6, (255,)*3, 2)
+                self.assertFalse(game.amount_one(field))
+
+    def test_small_antialiased_one(self):
+        field = np.zeros((22, 77, 3), dtype=np.uint8)
+        field[6:16, 37:39] = 230
+        field[6, 36] = 140
+        self.assertTrue(game.amount_one(field))

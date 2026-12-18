@@ -792,14 +792,28 @@ def amount_one(rgb):
     if rgb is None or not rgb.size:
         return False
     h, w = rgb.shape[:2]
-    ink = rgb[h // 6:h * 5 // 6, w // 10:w * 9 // 10].min(-1) > 150
-    rows = np.nonzero(ink.any(1))[0]
+    # The tab-derived calibration can shift the box by a few pixels.
+    # Exclude corner brackets but keep the entire centred number.
+    field = rgb[h // 6:h * 5 // 6, w // 6:w * 5 // 6]
+    white = field.min(-1)
+    if not (white > 150).any():
+        return False
+    ink = white > 130  # include the antialiased cap on small digits
+    rows, cols = np.nonzero(ink)
     if not rows.size:
         return False
-    tall = rows[-1] - rows[0] + 1
-    strokes = [e - s + 1 for s, e in runs(np.nonzero(ink.any(0))[0], 1)]
-    strokes = [n for n in strokes if n > max(2, 0.12 * tall)]
-    return len(strokes) == 1 and strokes[0] < 0.45 * tall
+    tall = int(rows[-1] - rows[0] + 1)
+    left, right = int(cols.min()), int(cols.max())
+    if tall < .30 * h or abs((left + right) / 2 - field.shape[1] / 2) > .10 * w:
+        return False
+    # Count the whole ink span, including any second digit. A blinking
+    # insertion caret alone is too thin and has no left-facing top cap.
+    if not max(1, .12 * tall) < right - left + 1 < .45 * tall:
+        return False
+    glyph = ink[rows[0]:rows[-1] + 1, left:right + 1]
+    stem = glyph[max(1, tall // 3):max(2, tall - 1)]
+    return bool(stem.all(axis=0).sum() >= max(1, round(tall * .12)) and glyph[:max(1, tall // 3), 0].any()
+                and not stem[:, 0].any())
 
 
 def single_controller_available(slot, term):
@@ -833,7 +847,7 @@ def controller_amount_one(slot, term):
     if amount_one(rgb):
         return True
     height, width = rgb.shape[:2]
-    field = rgb[height // 6:height * 5 // 6, width // 10:width * 9 // 10]
+    field = rgb[height // 6:height * 5 // 6, width // 6:width * 5 // 6]
     if not field.size or (field.min(axis=2) > 150).sum() > 4:
         return False
     middle = rgb[height // 6:height * 5 // 6, round(width * 0.35):round(width * 0.65)]
@@ -985,12 +999,22 @@ def press_use(slot, term, say, biome_now, halt=stopped):
     l, t, r, b = box
     at = (l + round((r - l) * 0.25), t + round((b - t) * 0.29))
     before = biome_now()
-    if halt() or not before or not inventory_shown() or not use_lit() or not controller_amount_one(slot, term):
+    if halt() or not before:
         return False
+    for check, reason in ((inventory_shown, "inventory closed"), (use_lit, "Use inactive"),
+                          (lambda: controller_amount_one(slot, term), "quantity changed before Use")):
+        if not check():
+            say('WARN use_skipped term="%s" reason="%s"' % (term, reason))
+            return False
     if not controller_description_matches(selected_description(), term):
         say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
         return False
-    if biome_now() != before or not inventory_click(at, halt):
+    if biome_now() != before:
+        say('WARN use_skipped term="%s" reason="biome changed"' % term)
+        return False
+    if not inventory_click(at, halt):
+        if not halt():
+            say('WARN use_skipped term="%s" reason="Use click rejected"' % term)
         return False
     say('item_use_clicked term="%s" slot=%d attempt=1' % (term, slot + 1))
     current = await_biome_change(before, biome_now, halt)
