@@ -590,7 +590,9 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
             count_all = args.record_stats or (notifier and "notify_summary" in events)
             if merchant_names or count_all:
                 merchants = MerchantWatch(desktop_config.MERCHANT_NOTICES if count_all else merchant_names,
-                                          announce_merchant)
+                                          announce_merchant, report=say,
+                                          cache=STATE_DIR / "merchant-recent-beta.json",
+                                          job=lambda: log.session.job)
                 if merchant_names and notifier and watch_chat:
                     chat_watcher = threading.Thread(target=merchants.follow_chat, args=(stop, say), daemon=True)
                     chat_watcher.start()
@@ -802,7 +804,7 @@ def main():
     if args.mode == "monitor":
         merchants = MerchantWatch(
             (name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events),
-            lambda name: say(tr("Торговец прибыл: {name}", name=name)),
+            lambda name: say(tr("Торговец прибыл: {name}", name=name)), report=say,
         )
         follow(log, stop, merchants=merchants)
         return 0
