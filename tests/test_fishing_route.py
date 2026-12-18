@@ -78,16 +78,16 @@ class FishingRouteTests(unittest.TestCase):
         with (patch.object(fishing.game, 'take_foreground', return_value=object()),
               patch.object(fishing, 'wait_cast_ready', side_effect=[None, 'line']),
               patch.object(fishing, 'bag_full', return_value=False),
-              patch.object(fishing, 'flarg_prompt_visible', return_value=False),
+              patch.object(fishing, 'flarg_prompt_visible', side_effect=[False, True]),
               patch.object(fishing, 'result_state', return_value=None),
               patch.object(fishing, 'respawn', return_value=True) as respawn,
               patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
               patch.object(fishing.game, 'align_camera', return_value=True),
               patch.object(fishing, 'walk', return_value=True) as walk,
               patch.object(fishing, 'nap', return_value=True),
-              patch.object(fishing, 'talked', return_value=True),
+              patch.object(fishing, 'talked') as talk,
               patch.object(fishing, 'sell') as sell,
-              patch.object(fishing, 'close_flarg_dialogue', return_value=True),
+              patch.object(fishing, 'close_flarg_dialogue') as close_dialogue,
               patch.object(fishing, 'icon_level', return_value=0)):
             self.assertTrue(fisher.cast(keep_running))
             self.assertFalse(fisher.at_spot or fisher.line_out or fisher.spawn_ready)
@@ -97,6 +97,8 @@ class FishingRouteTests(unittest.TestCase):
             respawn.assert_called_once_with(keep_running)
             self.assertEqual(walk.call_args_list, [call(fishing.TO_SHOP, keep_running),
                                                    call(fishing.TO_SPOT, keep_running)])
+            talk.assert_not_called()
+            close_dialogue.assert_not_called()
             sell.assert_not_called()
             self.assertEqual(fisher.since_sell, 7)
             self.assertTrue(fisher.at_spot and fisher.line_out)
@@ -203,6 +205,28 @@ class FishingRouteTests(unittest.TestCase):
             self.assertTrue(fisher.sell_pending)
             click.assert_not_called()
 
+    def test_walk_past_flarg_after_daily_rewards(self):
+        for vip in (True, False):
+            fisher = fishing.Fisher(vip=vip, say=Mock())
+            with (self.subTest(vip=vip),
+                  patch.object(fisher, 'prepare_spawn', return_value=True),
+                  patch.object(fishing.game, 'align_camera', return_value=True),
+                  patch.object(fishing, 'walk', return_value=True) as walk,
+                  patch.object(fishing, 'nap', return_value=True),
+                  patch.object(fishing, '_until', side_effect=[False, True]),
+                  patch.object(fishing.game, 'daily_state', return_value='claim'),
+                  patch.object(fishing.game, 'handle_daily_rewards', return_value=True) as rewards,
+                  patch.object(fishing, 'press') as press,
+                  patch.object(fishing, 'close_fishing_shop') as close,
+                  patch.object(fisher, 'cast', return_value=True) as cast):
+                self.assertTrue(fisher.to_spot(keep_running, selling=False))
+                rewards.assert_called_once_with(keep_running, fisher.say)
+                press.assert_not_called()
+                close.assert_not_called()
+                self.assertEqual(walk.call_args_list, [call(fisher.shop_route, keep_running),
+                                                       call(fisher.spot_route, keep_running)])
+                cast.assert_called_once_with(keep_running, approach=True)
+
     def test_partial_sale_counts_confirmed_groups_in_the_ui(self):
         window = Mock()
         window.log.index.return_value = '2.0'
@@ -286,13 +310,14 @@ class FishingRouteTests(unittest.TestCase):
               patch.object(fishing, 'talked', return_value=True),
               patch.object(fishing, 'sell', return_value=(1, False)),
               patch.object(fishing, 'close_fishing_shop', return_value=True) as close,
-              patch.object(fishing, 'close_flarg_dialogue', return_value=True),
+              patch.object(fishing, 'close_flarg_dialogue', return_value=True) as dialogue,
               patch.object(fisher, 'cast', return_value=True)):
             self.assertTrue(fisher.to_spot(keep_running))
             self.assertEqual(fisher.since_sell, 21)
             self.assertEqual(fisher.incomplete_sales, 1)
             record.assert_called_once_with("sold", 1)
             close.assert_called_once()
+            dialogue.assert_called_once_with(keep_running, fisher.say)
 
     def test_visible_flarg_after_failed_cast_retries_route_up_to_limit(self):
         fisher = fishing.Fisher(say=lambda message: None)

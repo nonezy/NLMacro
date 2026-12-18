@@ -807,18 +807,26 @@ def flarg_prompt_visible():
             and any(game.fold(word) == game.fold('talk') for word in words))
 
 
+def wait_flarg_prompt(halt, say):
+    """Return None on interruption, False on timeout."""
+    prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+    if not prompt and not halt() and game.daily_state() is not None:
+        # Daily Rewards can open during the walk and cover Talk at the pier.
+        if not game.handle_daily_rewards(halt, say):
+            return None
+        prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
+    if halt():
+        return None
+    return prompt
+
+
 def talked(halt, say=print):
     """Wait for Flarg's choices, skipping his introduction only before choices appear."""
     for _ in range(2):
         if sell_fish_option() is not None or fishing_shop_open():
             return not halt()
-        prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
-        if not prompt and not halt() and game.daily_state() is not None:
-            # Daily Rewards can open during the walk and cover Talk at the pier.
-            if not game.handle_daily_rewards(halt, say):
-                return False
-            prompt = _until(flarg_prompt_visible, TALK_WAIT_S, halt)
-        if halt():
+        prompt = wait_flarg_prompt(halt, say)
+        if prompt is None:
             return False
         if not prompt:
             return sell_fish_option() is not None and not halt()
@@ -1600,13 +1608,16 @@ class Fisher:
                 return False
             if not walk(self.shop_route, halt) or not nap(0.3, halt):
                 return False
-            if talked(halt, self.say):
+            reached = talked(halt, self.say) if selling else wait_flarg_prompt(halt, self.say)
+            if reached:
                 break
             if halt():
                 return False
-            self.say('WARN flarg_no_dialogue attempt=%d/%d' % (trip, SHOP_TRIPS))
+            warning = 'flarg_no_dialogue' if selling else 'flarg_no_prompt'
+            self.say('WARN %s attempt=%d/%d' % (warning, trip, SHOP_TRIPS))
         else:
-            self.failure = tr('Не удалось дойти до Captain Flarg и открыть диалог.')
+            self.failure = (tr('Не удалось дойти до Captain Flarg и открыть диалог.') if selling
+                            else tr('Не удалось найти подсказку Captain Flarg по пути к воде.'))
             return False
 
         sale_complete = False
@@ -1631,10 +1642,10 @@ class Fisher:
                     self.failure = tr('Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.')
                 return False
             self.say("Flarg · магазин закрыт")
-        if not close_flarg_dialogue(halt, self.say):
-            if not halt():
-                self.failure = tr('Не удалось закрыть диалог. Персонаж оставлен у Captain Flarg.')
-            return False
+            if not close_flarg_dialogue(halt, self.say):
+                if not halt():
+                    self.failure = tr('Не удалось закрыть диалог. Персонаж оставлен у Captain Flarg.')
+                return False
 
         if not walk(self.spot_route, halt):
             return False

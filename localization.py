@@ -553,6 +553,8 @@ ENGLISH = {
         "Could not reel in the line. The character is still by the water.",
     "Не удалось открыть или закрыть Collection для выравнивания камеры.":
         "Could not open or close Collection to align the camera.",
+    "Не удалось найти подсказку Captain Flarg по пути к воде.":
+        "Could not find the Captain Flarg prompt on the way to the water.",
     "Не удалось дойти до Captain Flarg и открыть диалог.":
         "Could not reach Captain Flarg and open the dialogue.",
     "Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.":
