@@ -317,7 +317,8 @@ GLIDE_S = 0.3
 
 def glide(x, y, settle=MOVE_DELAY_S, travel=GLIDE_S):
     path = move_path(cursor(), (x, y), most=12)
-    step = travel * min(PACE, MOUSE_PACE) / len(path)
+    # move_to already scales its settle time. Apply the mouse multiplier only once.
+    step = travel * MOUSE_PACE / (PACE * len(path))
     for i, (px, py) in enumerate(path):
         last = i == len(path) - 1
         move_to(int(round(px)), int(round(py)), settle=settle if last else step * random.uniform(0.8, 1.2))
@@ -462,22 +463,39 @@ def daily_state():
     # Look for a title bar edge before spending time on OCR. On small
     # windows one of the thin lines can vanish when rasterized.
     edge = (header.min(axis=2) > 145).mean(axis=1) > 0.65
-    if not (edge[:margin + 1].any() or edge[-margin - 1:].any()):
-        return None
+    bordered = edge[:margin + 1].any() or edge[-margin - 1:].any()
     title = header[margin + max(1, round(side * 0.06)):-margin - 1]
-    if not fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=0.9):
+    # Overlapping shop dialogs and UI scaling can obscure both thin edges.
+    # Require bright title lettering before spending time on the fallback.
+    if not bordered and (title.min(axis=2) > 145).mean() < .01:
         return None
-
+    verified = bordered and fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=.9)
     rgb = grab((left, top, right, bottom))
     if not rgb.size:
-        return 'unreadable'
+        return 'unreadable' if verified else None
     label = cv2.resize(rgb, None, fx=2, fy=2) if bottom - top < 35 else rgb
     r, g, b = (rgb[..., i].astype(int) for i in range(3))
     greenish = (g - r > 40) & (g - b > 30) & (b >= r - 5)
+    pad = rgb.shape[1] // 4
+    bright_text = (greenish & (g > 145))[:, pad:-pad].mean() > .035
+    if not verified:
+        if not bright_text and (rgb.min(axis=2) > 160).mean() < .015:
+            return None
+        words = ''.join(ocr.read_lines(header[margin:-margin]))
+        if not fuzzy_has(words, 'daily rewards', cutoff=.8):
+            return None
     word = fold(ocr.read_word(label))
+    if bright_text and word != fold('claim'):
+        center = label.shape[1] // 4
+        if fold(ocr.read_word(label[:, center:-center])) == fold('claim'):
+            word = fold('claim')
     if word in (fold('claimed'), fold('already claimed')):
         return 'claimed'
-    enabled = (greenish & (g > 200)).mean() > 0.03
+    if not verified:
+        if bright_text and word == fold('claim'):
+            return 'claim'
+        return 'unreadable'
+    enabled = bright_text or (greenish & (g > 200)).mean() > 0.03
     if word == fold('claim'):
         return 'claim' if enabled else 'claimed'
     return 'unreadable' if enabled else 'inactive'
@@ -672,6 +690,27 @@ after_align = None       # once after next camera squaring (daily rewards)
 align_fails = 0
 
 
+ZOOM_OUT_STEPS = 40
+
+
+def zoom_out_camera(stop):
+    """Scroll over the viewport until the game clamps the camera distance."""
+    if stop():
+        return False
+    window = take_foreground()
+    if window is None:
+        return False
+    x, y, width, height = client_rect(window)
+    move_to(x + width // 2, y + height // 2, settle=0.1)
+    # Separate wheel events work with both uinput and nested XWayland.
+    for _ in range(ZOOM_OUT_STEPS):
+        if stop() or stopped():
+            return False
+        desktop.scroll(-1)
+        _sleep(0.03)
+    return not stop() and not stopped()
+
+
 def align_camera(stop=lambda: False):
     """Open and close Collection to square the camera. False if it never opened or shut."""
     global after_align, align_fails
@@ -709,7 +748,7 @@ def align_camera(stop=lambda: False):
     if after_align and not stop():
         go, after_align = after_align, None
         go()
-    return not stop()
+    return zoom_out_camera(stop)
 
 
 TILT_STEPS, TILT_STEP = 20, 10   # camera stops at straight down
@@ -768,14 +807,28 @@ def amount_one(rgb):
     if rgb is None or not rgb.size:
         return False
     h, w = rgb.shape[:2]
-    ink = rgb[h // 6:h * 5 // 6, w // 10:w * 9 // 10].min(-1) > 150
-    rows = np.nonzero(ink.any(1))[0]
+    # The tab-derived calibration can shift the box by a few pixels.
+    # Exclude corner brackets but keep the entire centred number.
+    field = rgb[h // 6:h * 5 // 6, w // 6:w * 5 // 6]
+    white = field.min(-1)
+    if not (white > 150).any():
+        return False
+    ink = white > 130  # include the antialiased cap on small digits
+    rows, cols = np.nonzero(ink)
     if not rows.size:
         return False
-    tall = rows[-1] - rows[0] + 1
-    strokes = [e - s + 1 for s, e in runs(np.nonzero(ink.any(0))[0], 1)]
-    strokes = [n for n in strokes if n > max(2, 0.12 * tall)]
-    return len(strokes) == 1 and strokes[0] < 0.45 * tall
+    tall = int(rows[-1] - rows[0] + 1)
+    left, right = int(cols.min()), int(cols.max())
+    if tall < .30 * h or abs((left + right) / 2 - field.shape[1] / 2) > .10 * w:
+        return False
+    # Count the whole ink span, including any second digit. A blinking
+    # insertion caret alone is too thin and has no left-facing top cap.
+    if not max(1, .12 * tall) < right - left + 1 < .45 * tall:
+        return False
+    glyph = ink[rows[0]:rows[-1] + 1, left:right + 1]
+    stem = glyph[max(1, tall // 3):max(2, tall - 1)]
+    return bool(stem.all(axis=0).sum() >= max(1, round(tall * .12)) and glyph[:max(1, tall // 3), 0].any()
+                and not stem[:, 0].any())
 
 
 def single_controller_available(slot, term):
@@ -809,7 +862,7 @@ def controller_amount_one(slot, term):
     if amount_one(rgb):
         return True
     height, width = rgb.shape[:2]
-    field = rgb[height // 6:height * 5 // 6, width // 10:width * 9 // 10]
+    field = rgb[height // 6:height * 5 // 6, width // 6:width * 5 // 6]
     if not field.size or (field.min(axis=2) > 150).sum() > 4:
         return False
     middle = rgb[height // 6:height * 5 // 6, round(width * 0.35):round(width * 0.65)]
@@ -877,8 +930,9 @@ def selected_description():
     if amount is None or use is None:
         return ""
     height = use[3] - use[1]
+    # Leave room for the final "of" in "Regardless of" at small window sizes.
     box = (amount[0] - round(height * 0.87), use[3] + round(height * 0.50),
-           use[2] + round(height * 0.76), use[3] + round(height * 2.56))
+           use[2] + round(height * 0.93), use[3] + round(height * 2.83))
     crop = grab(box)
     if not crop.size:
         return ""
@@ -961,12 +1015,22 @@ def press_use(slot, term, say, biome_now, halt=stopped):
     l, t, r, b = box
     at = (l + round((r - l) * 0.25), t + round((b - t) * 0.29))
     before = biome_now()
-    if halt() or not before or not inventory_shown() or not use_lit() or not controller_amount_one(slot, term):
+    if halt() or not before:
         return False
+    for check, reason in ((inventory_shown, "inventory closed"), (use_lit, "Use inactive"),
+                          (lambda: controller_amount_one(slot, term), "quantity changed before Use")):
+        if not check():
+            say('WARN use_skipped term="%s" reason="%s"' % (term, reason))
+            return False
     if not controller_description_matches(selected_description(), term):
         say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
         return False
-    if biome_now() != before or not inventory_click(at, halt):
+    if biome_now() != before:
+        say('WARN use_skipped term="%s" reason="biome changed"' % term)
+        return False
+    if not inventory_click(at, halt):
+        if not halt():
+            say('WARN use_skipped term="%s" reason="Use click rejected"' % term)
         return False
     say('item_use_clicked term="%s" slot=%d attempt=1' % (term, slot + 1))
     current = await_biome_change(before, biome_now, halt)

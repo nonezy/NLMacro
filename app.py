@@ -161,7 +161,7 @@ def run_macro(args, stop, log, report=say, notifier=None):
     if args.fishing:
         ocr.reader()
     restarts = aura_restart_count()
-    unequip_on_spawn = restarts < MAX_AURA_RESTARTS
+    unequip_on_spawn = not restarts
     anti_afk = AntiAfk(args.anti_afk_interval) if args.anti_afk else None
     before_cast = anti_afk.jump_if_due if anti_afk else None
     fisher = (fishing.Fisher(vip=args.vip, sell_every=args.sell_every, say=report,
@@ -176,14 +176,14 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
     target_window = game.desktop.foreground()
     if target_window is None:
         raise NotFocused(tr("Игровое окно потеряло фокус"))
-    source = None
+    sources = None
     expected_job = None
     if args.log_file is None and args.log_dir is None:
-        source = biome.PLAYER_LOG_SOURCES[target_window.client]
-        log.paths = (source,)
+        sources = biome.player_sources(target_window.client)
+        log.paths = sources
 
     def loaded(session):
-        if source is not None and (not log.path or log.path.parent != source):
+        if sources is not None and (not log.path or log.path.parent not in sources):
             return False
         # A wrapper log may have rich presence but no native join records.
         # Once a join is known, the menu's NORMAL biome is not proof of play.
@@ -346,7 +346,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         if halt():
             return None
         raise fishing.AuraStorageError(tr("Не удалось безопасно закрыть Aura Storage после перезапуска."))
-    if fisher is not None and not fisher.unequip_on_spawn:
+    if restarts and fisher is not None and not fisher.unequip_on_spawn:
         report(tr("Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса."))
     while not halt():
         if game.desktop.foreground() is None:
@@ -460,7 +460,8 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
                 notifier.emit_status(starting=True)
             merchant_names = {name for name, event in desktop_config.MERCHANT_NOTICES.items() if event in events}
             if merchant_names:
-                merchants = MerchantWatch(merchant_names, announce_merchant)
+                merchants = MerchantWatch(merchant_names, announce_merchant, report=say,
+                                          cache=STATE_DIR / "merchant-recent.json", job=lambda: log.session.job)
                 if notifier and watch_chat:
                     chat_watcher = threading.Thread(target=merchants.follow_chat, args=(stop, say), daemon=True)
                     chat_watcher.start()

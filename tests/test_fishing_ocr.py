@@ -8,6 +8,18 @@ import fishing
 
 
 class FishingOcrTests(unittest.TestCase):
+    def test_flarg_rejects_reversed_floor_colours(self):
+        image = np.zeros((47, 834, 3), dtype=np.uint8)
+        image[:, :130, 0] = 180
+        image[:, 130:, 1] = 180
+        with (patch.object(fishing.points, 'box', return_value=(487, 866, 1321, 913)),
+              patch.object(fishing.game, 'grab', return_value=image)):
+            self.assertFalse(fishing.flarg_choices_visible())
+            image[:] = 0
+            image[10:36, 90:170, 1] = 220
+            image[10:36, 660:750, 0] = 220
+            self.assertTrue(fishing.flarg_choices_visible())
+
     def test_only_inventory_space_errors_schedule_a_sale(self):
         image = np.zeros((54, 96, 3), dtype=np.uint8)
         image[20:35, 40:70, 0] = 255
@@ -47,6 +59,28 @@ class FishingOcrTests(unittest.TestCase):
             frame.fill(0)
             self.assertIsNone(fishing.result_state())
 
+    def test_dim_failed_result_requires_its_title(self):
+        from pathlib import Path
+        from PIL import Image
+        frame = np.zeros((1018, 1808, 3), dtype=np.uint8)
+        frame[270:415, 726:1080] = np.asarray(Image.open(
+            Path(__file__).parent / 'fixtures/fishing_failed_dim.png').convert('RGB'))
+        window = SimpleNamespace(x=0, y=0, width=1808, height=1018)
+        def grab(box):
+            left, top, right, bottom = box
+            return frame[top:bottom, left:right]
+        with (patch.object(fishing.game, 'roblox_window', return_value=window),
+              patch.object(fishing.game, 'client_rect', return_value=(0, 0, 1808, 1018)),
+              patch.object(fishing.game, 'grab', side_effect=grab),
+              patch.object(fishing.ocr, 'read_word', return_value='Fishing Foiled') as read,
+              patch.object(fishing.ocr, 'read_lines', return_value=[])):
+            self.assertEqual(fishing.result_overlay(), ('failed', (1053, 315)))
+            read.return_value = 'Inventory'
+            self.assertIsNone(fishing.result_overlay())
+            frame[:] = 0
+            read.return_value = 'Fishing Foiled'
+            self.assertIsNone(fishing.result_overlay())
+
     def test_aura_remove_label_overrides_conflicting_equip_color(self):
         image = np.zeros((27, 252, 3), dtype=np.uint8)
         with (patch.object(fishing.game, 'grab', return_value=image),
@@ -79,6 +113,7 @@ class FishingOcrTests(unittest.TestCase):
     def test_aura_reselects_once_when_equip_is_temporarily_unreadable(self):
         layout = {control: (i, 0, i + 5, 5) for i, control in enumerate(
             (fishing.AURA_REGULAR, fishing.AURA_FIRST, fishing.AURA_INFO, fishing.AURA_EQUIP))}
+        layout[fishing.AURA_EQUIP] = (475, 620, 775, 660)
         equip = ('equip', (625, 640))
         unequip = ('unequip', (625, 640))
         observed = [None, equip, equip, equip, unequip, unequip, unequip, equip]
@@ -95,7 +130,7 @@ class FishingOcrTests(unittest.TestCase):
             self.assertTrue(fishing.unequip_first_aura(lambda: False, lambda _: None))
         self.assertEqual([call.args[0] for call in select.call_args_list],
                          [layout[fishing.AURA_REGULAR], layout[fishing.AURA_FIRST]] * 2)
-        self.assertEqual([call.args for call in toggle.call_args_list], [(625, 640)] * 2)
+        self.assertEqual([call.args for call in toggle.call_args_list], [(525, 640)] * 2)
 
 
 if __name__ == '__main__':

@@ -14,12 +14,24 @@ PLAYER_LOG_SOURCES = {
     "sober": _SOBER / "appData/logs",
     "nightcap": _NIGHTCAP / "data/mocktail/android/data/files/appData/logs",
 }
-LOG_SOURCES = (
-    _SOBER / "sober_logs/latest.log",
-    PLAYER_LOG_SOURCES["sober"],
-    _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
-    PLAYER_LOG_SOURCES["nightcap"],
-)
+WRAPPER_LOG_SOURCES = {
+    "sober": _SOBER / "sober_logs/latest.log",
+    "nightcap": _NIGHTCAP / ".local/state/mocktail/logs/latest.log",
+}
+_NATIVE_PLAYER = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "mocktail/android/data/files/appData/logs"
+NATIVE_WRAPPER = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "mocktail/logs/latest.log"
+
+
+def player_sources(client):
+    primary = PLAYER_LOG_SOURCES[client]
+    return (primary, _NATIVE_PLAYER) if client == "nightcap" else (primary,)
+
+
+LOG_SOURCES = tuple(
+    source for client in ("sober", "nightcap")
+    for source in (WRAPPER_LOG_SOURCES[client], PLAYER_LOG_SOURCES[client])
+) + (NATIVE_WRAPPER, _NATIVE_PLAYER)
+
 PROTECTED = {
     "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
     "BLOOD RAIN", "GRAVEYARD", "PUMPKIN MOON", "THE RED FULL MOON", "LOST FOREST",
@@ -57,7 +69,7 @@ def name_from_line(line):
 
 
 def allows_items(name):
-    return bool(name and base_biome(name) not in PROTECTED)
+    return bool(name and base_biome(name) in KNOWN_BIOMES - PROTECTED)
 
 
 def candidate_logs(path):

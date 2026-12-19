@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.1.4"
+VERSION = "0.1.4.1"
 SOURCE_DIR = Path(__file__).parent
 BUNDLE_DIR = os.environ.get("NLMACRO_BUNDLE_DIR")
 
@@ -24,4 +24,8 @@ def launcher_options():
 
 
 def launcher_command(*args):
+    if BUNDLE_DIR and args[:1] == ("run",):
+        # The GUI keeps this bundle alive until the session exits. AppRun execs
+        # Python, so Stop signals the runner directly instead of a second runtime.
+        return [str(Path(BUNDLE_DIR) / "AppRun"), *args]
     return [str(launcher_path()), *launcher_options(), *args]
