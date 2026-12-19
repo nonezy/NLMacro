@@ -16,7 +16,7 @@ from nightcap_launch import CHAT_TRACE, NIGHTCAP_APP_ID
 import private_server
 from sober_launch import SOBER
 
-SIZES = ("1280x720", "1600x900", "1920x1080")
+SIZES = ("Auto", "1280x720", "1600x900", "1920x1080")
 CLIENTS = {"nightcap": NIGHTCAP_APP_ID, "sober": SOBER}
 PID_KEY = "NLMACRO_WINDOW_PID"
 CLIENT_KEY = "NLMACRO_WINDOW_CLIENT"
@@ -53,19 +53,9 @@ def _float_on_hyprland(server, size):
             return
         if window.get("floating"):
             return
-        monitor = next((m for m in query("monitors") if m["id"] == window["monitor"]), None)
-        width, height = map(int, size.split("x"))
-        if monitor:
-            w, h = int(monitor["width"] / monitor["scale"]), int(monitor["height"] / monitor["scale"])
-            if monitor.get("transform", 0) % 2:
-                w, h = h, w
-            left, top, right, bottom = monitor.get("reserved", (0, 0, 0, 0))
-            _, _, width, height = viewport(min(width, w-left-right), min(height, h-top-bottom))
-        # A PID selector never acts on the active window as an implicit default.
-        for action, args in (("float", ', action="on"'), ("resize", f", x={width}, y={height}"), ("center", "")):
-            if server.poll() is not None:
-                return
-            command = f'hl.dsp.window.{action}({{window="pid:{int(server.pid)}"{args}}})'
+        # Float only our display. Leave its size and placement to the user/WM.
+        if server.poll() is None:
+            command = f'hl.dsp.window.float({{window="pid:{int(server.pid)}", action="on"}})'
             subprocess.run(["hyprctl", "dispatch", command], timeout=1, check=True, capture_output=True)
     except (OSError, KeyError, TypeError, ValueError, ZeroDivisionError, subprocess.SubprocessError):
         # Older compositors can still use a manually floated window.
@@ -142,7 +132,7 @@ class GameWindow:
                 try:
                     self.server = subprocess.Popen(
                         ["Xwayland", _display_start(), "-displayfd", str(writer), "-nolisten", "tcp", "-auth", str(server_file),
-                         "-geometry", size, "-decorate", "-noreset"],
+                         *(["-geometry", size] if size != "Auto" else []), "-decorate", "-noreset"],
                         pass_fds=(writer,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL)
                 finally:

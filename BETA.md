@@ -117,11 +117,15 @@ rmdir -- "$data/nlmacro-beta"
 
 ## beta.30.1 · Memory Match и выбор инструмента клика
 
+**Обновлено без смены версии:** фоновое окно по умолчанию запускается в Auto. Макрос больше не задаёт размер автоматически и не подгоняет игровое окно под 16:9 при старте. Конкретное разрешение применяется только при ручном выборе.
+
 Перед проверкой готовности Memory Match указатель отводится от карт: после Start он мог перекрывать рисунок закрытой карты и блокировать начало ходов. Исправление проверено на кадре сбоя и регрессионным тестом; полноценное живое прохождение после изменения пока не подтверждено.
 
 В настройках добавлен выбор «Клики Hyprland»: evdev (по умолчанию) или экспериментальный ydotool. Выбор применяется в следующем сеансе обычного Hyprland; фон и X11 продолжают использовать XTEST для кликов по координатам. Для ydotool нужны установленный ydotool, запущенный ydotoold, доступ к его сокету и /dev/uinput. Сам ydotool не входит в AppImage. Это инструмент сравнения; исправление несрабатывания Fish не подтверждено.
 
 ## beta.30.1 · Memory Match and click engine selection
+
+**Updated in place:** background windows default to Auto. Opening the window and starting the macro no longer force a size or a 16:9 viewport; explicit sizes remain an optional manual choice.
 
 Park the pointer outside the card grid before checking Memory Match readiness. After Start, the pointer could cover a closed card and prevent the first turn. Covered by the captured failure and a regression test; a complete live game after this change has not yet been confirmed.
 

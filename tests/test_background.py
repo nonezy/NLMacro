@@ -62,6 +62,10 @@ class LaunchTests(unittest.TestCase):
         with patch.dict(os.environ, DISPLAY=":0"), patch("os.path.lexists", side_effect=occupied.__contains__):
             self.assertEqual(_display_start(), ":4")
 
+    def test_auto_does_not_force_server_geometry(self):
+        self.w.open("nightcap", "Auto")
+        self.assertNotIn("-geometry", self.popen.call_args.args[0])
+
     def test_scoped_x11_and_private_cookie(self):
         env = self.w.open("sober", "1280x720")
         self.assertEqual(env["DISPLAY"], ":92")
@@ -195,10 +199,11 @@ class DisplayTests(unittest.TestCase):
         with patch.dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE="demo"), patch("shutil.which", return_value="hyprctl"), \
                 patch("subprocess.check_output", side_effect=[windows, screen]), patch("subprocess.run") as dispatch:
             _float_on_hyprland(process, "1600x900")
-        self.assertEqual(dispatch.call_count, 3)
+        self.assertEqual(dispatch.call_count, 1)
         for call in dispatch.call_args_list:
             self.assertIn('window="pid:88"', call.args[0][-1])
-        self.assertIn("x=1280, y=720", dispatch.call_args_list[1].args[0][-1])
+        self.assertNotIn("resize", dispatch.call_args.args[0][-1])
+        self.assertNotIn("center", dispatch.call_args.args[0][-1])
 
     def test_no_dispatch_for_other_clients_or_missing_server(self):
         process = Mock(pid=88)
@@ -273,6 +278,19 @@ class DisplayTests(unittest.TestCase):
             send.assert_called_once_with(adapter._display, 6, root=adapter._root, x=12, y=737)
             adapter._root.warp_pointer.assert_not_called()
             adapter._display.sync.assert_called_once_with()
+
+    def test_arm_preserves_existing_window_size_and_position(self):
+        adapter = NestedDesktop()
+        adapter._display = Mock()
+        adapter._root = Mock()
+        target = Window("0x123", 30, 20, 1000, 750, "nightcap")
+        window = Mock()
+        with patch.object(adapter, "require_foreground", return_value=target), \
+                patch.object(adapter, "_xwindow", return_value=window):
+            adapter.arm(target)
+        window.configure.assert_not_called()
+        self.assertEqual(adapter._bounds, target)
+        self.assertTrue(adapter.active)
 
     def test_no_input_before_arm_and_no_actions_on_lost_focus(self):
         adapter = NestedDesktop()

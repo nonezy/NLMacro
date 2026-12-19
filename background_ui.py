@@ -14,7 +14,7 @@ class Background:
         self.dialog = self.host = None
         self.busy = False
         self.client = tk.StringVar(value="Nightcap")
-        self.size = tk.StringVar(value=SIZES[1])
+        self.size = tk.StringVar(value=SIZES[0])
         self.private = tk.BooleanVar(value=False)
         self.button = ttk.Button(bar, text=tr("Фоновое окно"), command=self.show)
         self.button.pack(side="right")

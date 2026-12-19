@@ -24,6 +24,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.5-beta.30.1 --prerelease --target "$GITHUB_SHA" \
-            --title "NLMacro 0.1.5-beta.30.1" --notes-file packaging/beta30.1.md \
-            install.sh NLMacro-Beta-x86_64.AppImage NLMacro-Beta-x86_64.AppImage.sha256
+          gh release view v0.1.5-beta.30.1 >/dev/null
+          gh release upload v0.1.5-beta.30.1 --clobber \
+            NLMacro-Beta-x86_64.AppImage NLMacro-Beta-x86_64.AppImage.sha256 install.sh
+          gh release edit v0.1.5-beta.30.1 --prerelease \
+            --title "NLMacro 0.1.5-beta.30.1" --notes-file packaging/beta30.1.md

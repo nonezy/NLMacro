@@ -9,7 +9,7 @@ from Xlib.ext import xtest
 
 from linux_desktop import KEYS, NotFocused, Window, client_name
 from localization import tr
-from nested_display import CLIENT_KEY, PID_KEY, viewport
+from nested_display import CLIENT_KEY, PID_KEY
 from xwayland_desktop import XWaylandDesktop
 
 
@@ -119,18 +119,14 @@ class NestedDesktop(XWaylandDesktop):
         if expected and (target.address, target.client) != (expected.address, expected.client):
             raise NotFocused(tr("Игровое окно потеряло фокус"))
         window = self._xwindow(target.address)
-        root = self._root.get_geometry()
-        x, y, width, height = viewport(root.width, root.height)
         if self._display.get_input_focus().focus in (X.NONE, X.PointerRoot, self._root):
             if self._initial_window() != window:
                 raise NotFocused(tr("Игровое окно потеряло фокус"))
             window.set_input_focus(X.RevertToParent, X.CurrentTime)
-        if (target.x, target.y, target.width, target.height) != (x, y, width, height):
-            window.configure(x=x, y=y, width=width, height=height)
         self._display.sync()
         self._cached_until = 0.0
         self._target = target.address
-        self._bounds = Window(target.address, x, y, width, height, target.client)
+        self._bounds = target
         if self.require_foreground() != self._bounds:
             raise NotFocused(tr("Фоновое окно изменило размер. Запусти макрос ещё раз."))
         self.active = True
