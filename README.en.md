@@ -1,6 +1,6 @@
 # NLMacro — Nonezyy Linux Macro
 
-[Инструкция на русском](README.md)
+[Инструкция на русском](README.md) · [Join the NLMacro Discord](https://discord.gg/NHNFegSCQz)
 
 **NLMacro** is a free, independently developed Linux macro for **Sol’s RNG**. It works with **Sober** and **Nightcap**. Run a fishing session, automate fish sales at Captain Flarg, or use monitor-only mode to get Discord alerts while you play.
 
