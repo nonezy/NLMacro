@@ -1,6 +1,18 @@
-# NLMacro — Nonezyy Linux Macro
+<h1 align="center"><img src="docs/nl.png" width="34" height="34" alt="" align="absmiddle"> &nbsp;NLMacro</h1>
+
+<p align="center">A Linux macro for Sol’s RNG with automatic fishing, biome alerts and merchant notifications.</p>
+
+<p align="center">
+  <a href="https://github.com/nonezy/NLMacro/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/nonezy/NLMacro/total?color=37865e"></a>
+  <a href="https://github.com/nonezy/NLMacro/releases/latest"><img alt="Stable release" src="https://img.shields.io/github/v/release/nonezy/NLMacro?color=7452ba"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/nonezy/NLMacro?color=3567a6"></a>
+</p>
+
+<div align="center">
 
 [Инструкция на русском](README.md) · [Join the NLMacro Discord](https://discord.gg/NHNFegSCQz)
+
+</div>
 
 **NLMacro** is a free, independently developed Linux macro for **Sol’s RNG**. It works with **Sober** and **Nightcap**. Run a fishing session, automate fish sales at Captain Flarg, or use monitor-only mode to get Discord alerts while you play.
 
