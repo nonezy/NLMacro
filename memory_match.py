@@ -301,6 +301,11 @@ class Board:
         return delta < .03 or (delta < .15 and distance(look, self.back) < .03)
 
     def ready(self):
+        if self.halt() or game.desktop.foreground() != self.window:
+            return False
+        # Start is replaced by the card grid at the same pointer position.
+        # Park outside the cards before learning their shared closed back.
+        game.move_to(self.dialog[0], self.dialog[1], settle=.05, device_motion=True)
         deadline = time.monotonic() + 14
         since = None
         while not self.halt() and time.monotonic() < deadline and fishing.nap(.35, self.halt):

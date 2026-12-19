@@ -1,3 +1,4 @@
+from pathlib import Path
 from threading import Event
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -169,9 +170,38 @@ class DetectionTests(TestCase):
             self.assertEqual(len(board.grid()), 20)
         grab.assert_called_once()
 
+    def test_start_pointer_is_parked_before_checking_closed_cards(self):
+        fixture = cv2.cvtColor(cv2.imread(str(Path(__file__).parent / "fixtures/memory_card_back_hover.png")),
+                               cv2.COLOR_BGR2RGB)
+        back, hover = fixture[:, :64], fixture[:, 64:]
+        board = mm.Board(W, running, print)
+        board.back = back
+        self.assertFalse(board.down(hover))
+        clock = [0.0]
+        parked = [False]
+
+        def nap(*args):
+            clock[0] += .35
+            return True
+
+        def park(x, y, **kwargs):
+            self.assertEqual((x, y), board.dialog[:2])
+            parked[0] = True
+
+        with (patch.object(game.desktop, "foreground", return_value=W),
+              patch.object(game, "move_to", side_effect=park),
+              patch.object(board, "grid", side_effect=lambda: [back] * 19 + [back if parked[0] else hover]),
+              patch.object(board, "title_visible", return_value=True),
+              patch.object(mm.time, "monotonic", side_effect=lambda: clock[0]),
+              patch.object(fishing, "nap", side_effect=nap)):
+            self.assertTrue(board.ready())
+            self.assertTrue(parked[0])
+
     def test_never_accepts_blank_grid_as_card_backs(self):
         board = mm.Board(W, running, print)
-        with (patch.object(board, "grid", return_value=[np.zeros((64, 64, 3), np.uint8)] * 20),
+        with (patch.object(game.desktop, "foreground", return_value=W),
+              patch.object(game, "move_to"),
+              patch.object(board, "grid", return_value=[np.zeros((64, 64, 3), np.uint8)] * 20),
               patch.object(mm.time, "monotonic", side_effect=range(30)), patch.object(fishing, "nap", return_value=True)):
             self.assertFalse(board.ready())
 

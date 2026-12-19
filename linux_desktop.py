@@ -3,7 +3,9 @@ from dataclasses import dataclass
 import io
 import json
 import os
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 
@@ -236,6 +238,55 @@ class Desktop:
         self._cached_until = 0.0
 
 
+class YdotoolDesktop(Desktop):
+    """Use ydotool for mouse buttons; retain the existing keyboard and motion."""
+
+    def __init__(self):
+        super().__init__()
+        self.mouse_held = set()
+        self.ydotool = None
+
+    def arm(self, expected=None):
+        tool = shutil.which("ydotool")
+        if not tool:
+            private = Path.home() / ".local/lib/nlmacro-ydotool/bin/ydotool"
+            tool = str(private) if os.access(private, os.X_OK) else None
+        runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        socket = Path(os.environ.get("YDOTOOL_SOCKET", str(Path(runtime) / ".ydotool_socket")))
+        if tool is None or not socket.is_socket():
+            raise RuntimeError(tr("Для кликов ydotool установи ydotool и запусти ydotoold."))
+        self.ydotool = tool
+        super().arm(expected)
+
+    def button(self, name, pressed):
+        if self.ydotool is None:
+            raise RuntimeError(tr("Устройство ввода ещё не запущено"))
+        if pressed:
+            window = self.require_foreground()
+            if not window.contains(*self.cursor()):
+                raise NotFocused(tr("Указатель вышел за границы игрового окна"))
+        elif name not in self.mouse_held:
+            return
+        index = {"left": 0, "right": 1, "middle": 2}[name]
+        if pressed:
+            # Retain this until a release succeeds, including command timeouts.
+            self.mouse_held.add(name)
+        try:
+            subprocess.run([self.ydotool, "click", hex(index | (0x40 if pressed else 0x80))],
+                           check=True, capture_output=True, timeout=2)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError(tr("Не удалось отправить клик через ydotool. Проверь ydotoold.")) from exc
+        if not pressed:
+            self.mouse_held.discard(name)
+
+    def close(self):
+        try:
+            for name in tuple(self.mouse_held):
+                self.button(name, False)
+        finally:
+            super().close()
+
+
 def create_desktop():
     if "NLMACRO_WINDOW_PID" in os.environ or "NLMACRO_WINDOW_CLIENT" in os.environ:
         from nested_desktop import NestedDesktop
@@ -243,4 +294,6 @@ def create_desktop():
     if uses_xwayland(mode=desktop_config.load()["desktop_mode"]):
         from xwayland_desktop import XWaylandDesktop
         return XWaylandDesktop()
+    if desktop_config.load()["click_engine"] == "ydotool":
+        return YdotoolDesktop()
     return Desktop()

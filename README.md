@@ -9,7 +9,7 @@
 | Версия | Возможности |
 | --- | --- |
 | [Стабильная · 0.1.4](https://github.com/nonezy/NLMacro/releases/latest) | Рыбалка, продажа улова, использование Biome Randomizer и Strange Controller по таймеру, отслеживание биомов и торговцев. |
-| [Бета · 0.1.5-beta.30](BETA.md) | Дополнительно доступны доска квестов, Memory Match, статистика сессий и фоновый режим в отдельном окне Xwayland на Wayland. |
+| [Бета · 0.1.5-beta.30.1](BETA.md) | Дополнительно доступны доска квестов, Memory Match, статистика сессий и фоновый режим в отдельном окне Xwayland на Wayland. |
 
 **Эта инструкция относится к бете.** Она устанавливается рядом со стабильной версией. При первом запуске бета подхватывает её настройки, а изменения сохраняет отдельно в `desktop-beta.json`.
 
@@ -28,10 +28,10 @@
 Открой терминал и выполни команду без `sudo`. В меню приложений появится **NLMacro Beta**.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30.1/install.sh | sh
 ```
 
-[Инструкция по установке и настройке](BETA.md) · [Файлы бета-версии](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.30)
+[Инструкция по установке и настройке](BETA.md) · [Файлы бета-версии](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.30.1)
 
 Если хочешь установить вручную, скачай AppImage и файл `.sha256` из бета-релиза. В папке с ними выполни команды ниже.
 

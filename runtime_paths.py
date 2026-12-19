@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.1.5-beta.30"
+VERSION = "0.1.5-beta.30.1"
 SOURCE_DIR = Path(__file__).parent
 BUNDLE_DIR = os.environ.get("NLMACRO_BUNDLE_DIR")
 

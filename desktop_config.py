@@ -8,6 +8,7 @@ from desktop_environment import DESKTOP_MODES
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop-beta.json"
 KEYBOARD_LAYOUTS = ("QWERTY", "QWERTZ")
+CLICK_ENGINES = ("evdev", "ydotool")
 LANGUAGES = {"ru": "Русский", "en": "English"}
 PC_SPEEDS = tuple(step / 10 for step in range(5, 21))
 QUEST_KINDS = {
@@ -63,6 +64,7 @@ NOTIFICATION_LABELS = {
 }
 DEFAULTS = {
     "desktop_mode": "auto",
+    "click_engine": "evdev",
     "language": "ru",
     "keyboard_layout": "QWERTY",
     "pc_speed": 1.0,
@@ -135,6 +137,8 @@ def load():
         settings["quest_skip"] = "?"
     if settings["desktop_mode"] not in DESKTOP_MODES:
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
+    if settings["click_engine"] not in CLICK_ENGINES:
+        settings["click_engine"] = DEFAULTS["click_engine"]
     if settings["keyboard_layout"] not in KEYBOARD_LAYOUTS:
         settings["keyboard_layout"] = DEFAULTS["keyboard_layout"]
     if settings["language"] not in LANGUAGES:

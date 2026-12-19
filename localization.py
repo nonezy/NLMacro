@@ -17,6 +17,12 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Клики Hyprland": "Hyprland clicks",
+    "В фоне используется XTEST": "Background mode uses XTEST",
+    "Для кликов ydotool установи ydotool и запусти ydotoold.":
+        "For ydotool clicks, install ydotool and start ydotoold.",
+    "Не удалось отправить клик через ydotool. Проверь ydotoold.":
+        "Could not send a click through ydotool. Check ydotoold.",
     "Этапы работы макроса": "Macro stages",
     "Снимки этапов на диске (без автоудаления)": "Local stage screenshots (no automatic deletion)",
     "Краш-лог без личных данных": "Crash report (type and stack frames)",

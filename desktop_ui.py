@@ -187,6 +187,13 @@ class Window:
                                             values=desktop_config.KEYBOARD_LAYOUTS, state="readonly", width=10)
         self.keyboard_choice.pack(side="left", padx=(8, 0))
 
+        ttk.Label(play, text=tr("Клики Hyprland"), style="Card.TLabel").grid(row=10, column=0, sticky="w", pady=(5, 0))
+        self.click_choice = ttk.Combobox(play, textvariable=self.fields["click_engine"],
+                                        values=desktop_config.CLICK_ENGINES, state="readonly", width=12)
+        self.click_choice.grid(row=10, column=1, sticky="w", pady=(5, 0))
+        ttk.Label(play, text=tr("В фоне используется XTEST"), style="CardMuted.TLabel").grid(
+            row=10, column=2, columnspan=2, sticky="w", pady=(5, 0))
+
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
         self.check(board, tr("Забирать награды за все выполненные задания"), "quest_claim", 2, 0, span=4)
@@ -720,6 +727,7 @@ class Window:
             control.configure(state="disabled")
         self.desktop_mode.configure(state="disabled")
         self.keyboard_choice.configure(state="disabled")
+        self.click_choice.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.background.refresh()
         child = self.child
@@ -853,6 +861,7 @@ class Window:
                     control.configure(state="normal")
                 self.desktop_mode.configure(state="readonly")
                 self.keyboard_choice.configure(state="readonly")
+                self.click_choice.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
         self.background.tick()
         if self.closing and self.child is None and not self.background.host and not self.background.busy:

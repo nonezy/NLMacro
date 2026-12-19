@@ -1,18 +1,18 @@
-# NLMacro Beta · 0.1.5-beta.30
+# NLMacro Beta · 0.1.5-beta.30.1
 
-**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.30)
+**Linux x86_64** · [Русский](#установка) · [English](#english) · [GitHub Release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-beta.30.1)
 
 Открой терминал и выполни одну команду без `sudo`.
 
 Run this command in a terminal as your regular user.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30.1/install.sh | sh
 ```
 
 [Посмотреть установщик / Inspect the installer](install.sh)
 
-**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.30`. Настройки сохранятся.
+**Обновление с beta.1.** В beta.2 исправили кнопку **Стоп**. Если старый сеанс завис на «Останавливается», сначала выполни [команду остановки](#stop). Закрой старое окно, повтори установку командой выше и открой **NLMacro Beta**. Внизу окна должна появиться версия `v0.1.5-beta.30.1`. Настройки сохранятся.
 
 На вкладке [Сеанс](README.md#сеанс) следи за текущим действием, таймерами, занятыми местами на доске и недавними биомами.
 
@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/nonezy/NLMacro/v0.1.5-beta.30/insta
 
 ## English
 
-**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.30` at the bottom of the window. Your settings are preserved.
+**Upgrading from beta.1.** Beta.2 fixes the **Stop** button. If the previous session is stuck on “Stopping”, use the [stop command](#stop) first. Close the old window, run the installer at the top and reopen **NLMacro Beta**. Check for `v0.1.5-beta.30.1` at the bottom of the window. Your settings are preserved.
 
 Use [Session](README.en.md#session) to see the current action, countdowns, occupied quest slots and recent biomes.
 
@@ -114,6 +114,18 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 rm -f -- "$data/applications/nlmacro-beta.desktop" "$data/nlmacro-beta/NLMacro-Beta-x86_64.AppImage" "$data/nlmacro-beta/nlmacro.png" "$data/nlmacro-beta/nlmacro-beta"
 rmdir -- "$data/nlmacro-beta"
 ```
+
+## beta.30.1 · Memory Match и выбор инструмента клика
+
+Перед проверкой готовности Memory Match указатель отводится от карт: после Start он мог перекрывать рисунок закрытой карты и блокировать начало ходов. Исправление проверено на кадре сбоя и регрессионным тестом; полноценное живое прохождение после изменения пока не подтверждено.
+
+В настройках добавлен выбор «Клики Hyprland»: evdev (по умолчанию) или экспериментальный ydotool. Выбор применяется в следующем сеансе обычного Hyprland; фон и X11 продолжают использовать XTEST для кликов по координатам. Для ydotool нужны установленный ydotool, запущенный ydotoold, доступ к его сокету и /dev/uinput. Сам ydotool не входит в AppImage. Это инструмент сравнения; исправление несрабатывания Fish не подтверждено.
+
+## beta.30.1 · Memory Match and click engine selection
+
+Park the pointer outside the card grid before checking Memory Match readiness. After Start, the pointer could cover a closed card and prevent the first turn. Covered by the captured failure and a regression test; a complete live game after this change has not yet been confirmed.
+
+Choose evdev (default) or experimental ydotool under “Hyprland clicks”. Changes apply to the next normal Hyprland session. Background mode and X11 retain XTEST coordinate clicks. ydotool requires an installed ydotool client, a running ydotoold, access to its socket and /dev/uinput; it is not bundled. This is a comparison option, not a confirmed fix for missed Fish clicks.
 
 ## beta.30 · Исправления фонового режима
 
