@@ -73,6 +73,7 @@ class FishingRouteTests(unittest.TestCase):
                 self.assertFalse(fishing.flarg_prompt_visible())
 
     def test_lost_panel_restarts_from_spawn_without_another_sale(self):
+        self.enterContext(patch.object(fishing.game, "roblox_window", return_value=None))
         fisher = fishing.Fisher(vip=True, unequip_on_spawn=False, say=Mock())
         fisher.at_spot = True
         fisher.sell_pending = False
@@ -211,6 +212,7 @@ class FishingRouteTests(unittest.TestCase):
             click.assert_not_called()
 
     def test_walk_past_flarg_after_daily_rewards(self):
+        self.enterContext(patch.object(fishing.game, "roblox_window", return_value=None))
         for vip in (True, False):
             fisher = fishing.Fisher(vip=vip, say=Mock())
             with (self.subTest(vip=vip),
