@@ -23,7 +23,7 @@ jobs:
           cat transfer/part-* > NLMacro-0.1.5-x86_64.AppImage
           chmod +x NLMacro-0.1.5-x86_64.AppImage
           sha256sum -c packaging/015/NLMacro-0.1.5-x86_64.AppImage.sha256
-      - name: Run regression suite
+      - name: Run regression suite without a desktop session
         run: |
           ./NLMacro-0.1.5-x86_64.AppImage --appimage-extract >/dev/null
           export PYTHONPATH="$PWD/squashfs-root/usr/lib/nlmacro"
