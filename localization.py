@@ -17,6 +17,280 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Клики Hyprland": "Hyprland clicks",
+    "В фоне используется XTEST": "Background mode uses XTEST",
+    "Для кликов ydotool установи ydotool и запусти ydotoold.":
+        "For ydotool clicks, install ydotool and start ydotoold.",
+    "Не удалось отправить клик через ydotool. Проверь ydotoold.":
+        "Could not send a click through ydotool. Check ydotoold.",
+    "Этапы работы макроса": "Macro stages",
+    "Снимки этапов на диске (без автоудаления)": "Local stage screenshots (no automatic deletion)",
+    "Краш-лог без личных данных": "Crash report (type and stack frames)",
+    "Темп ПК · {speed}×": "PC speed · {speed}×",
+    "темп работы с меню от 0.5 до 2.0 с шагом 0.1": "menu speed from 0.5 to 2.0 in steps of 0.1",
+    "Фоновое окно": "Background",
+    "Фоновое окно слишком мало для игры.": "The background window is too small for the game.",
+    "Фоновое окно изменило размер. Запусти макрос ещё раз.":
+        "The background window changed size. Start the macro again.",
+    "Фон · {client}": "BG · {client}",
+    "Фоновый режим · {client}": "Background mode · {client}",
+    "Игра в отдельном окне": "Game in a separate window",
+    "Клиент": "Client",
+    "Размер окна": "Window size",
+    "Войти по ссылке из «Уведомлений»": "Join via the link in Notifications",
+    "Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
+    "Сними галочку и выбери приватный сервер в игре через Servers.":
+        "Nightcap requires a direct link with privateServerLinkCode. "
+        "Uncheck this option and choose your private server under Servers in game.",
+    "Открой игру, войди в Sol’s RNG и запусти макрос в главном окне. Можно переключаться на другие приложения.":
+        "Open the game, enter Sol’s RNG, then start the macro in the main window. You can switch to other apps.",
+    "«Стоп» остановит макрос. При закрытии фонового окна или NLMacro игра завершится.":
+        "Stop ends the macro session and leaves the game open. Closing the background window or NLMacro exits the game.",
+    "Нужны Wayland, Xwayland и Flatpak. Запуск без SOCKS5.":
+        "Requires Wayland, Xwayland and Flatpak. Connections are direct, without SOCKS5.",
+    "Открыть игру": "Open game",
+    "Закрыть игру": "Close game",
+    "Готово": "Done",
+    "Сначала останови макрос.": "Stop the macro first.",
+    "Дождись завершения другого запуска.": "Wait until the other launch finishes.",
+    "Открываю фоновое окно…": "Opening background window…",
+    "Закрываю фоновое окно…": "Closing background window…",
+    "Фоновое окно открыто. Запусти макрос после входа в Sol’s RNG.":
+        "Background window open. Start the macro once you enter Sol’s RNG.",
+    "Фоновое окно закрыто. Доступен обычный запуск.": "Background window closed. You can start normally now.",
+    "Не удалось закрыть фоновое окно. Проверь игру.": "Could not close the background window. Check the game.",
+    "Не удалось запустить игру в фоновом окне.": "Could not launch the game in the background window.",
+    "Жду Sol’s RNG в фоновом окне.": "Waiting for Sol’s RNG in the background window.",
+    "Проверяю фоновое окно…": "Checking the background window…",
+    "Потеряно соединение с игровым окном.": "Lost the connection to the game window.",
+    "Не удалось подтвердить отдельный дисплей. Ввод отключён.": "Could not verify the private display. Input disabled.",
+    "В фоновом окне нет нужной клавиши.": "The background window cannot map the requested key.",
+    "Не удалось открыть отдельное окно Xwayland.": "Could not open a separate Xwayland window.",
+    "Проверь клиент и размер фонового окна.": "Check the selected client and background window size.",
+    "Для фонового окна нужны Wayland и Xwayland.": "Background mode needs Wayland and Xwayland.",
+    "Для запуска нужен Flatpak.": "Flatpak is required to launch the game.",
+    "Выбранный клиент не установлен через Flatpak.": "The selected client is missing from Flatpak.",
+    "Закрой открытый Sober или Nightcap перед запуском фонового окна.":
+        "Close the running Sober or Nightcap before opening a background window.",
+    "Игра закрылась при запуске фонового окна.": "The game exited while opening the background window.",
+    "Sober или Nightcap в фоновом окне NLMacro": "Sober or Nightcap in the NLMacro background window",
+    "Уловы без подтверждения": "Unconfirmed catches",
+    "На доске · {n} из 3": "Quest slots · {n} of 3",
+    "Сеанс": "Session",
+    "Ожидаю игру": "Waiting for the game",
+    "Жду возвращения в игру": "Waiting to rejoin",
+    "Проверяю доску квестов": "Checking the Quest Board",
+    "Проверяю Memory Match": "Checking Memory Match",
+    "Использую Biome Randomizer": "Using Biome Randomizer",
+    "Использую Strange Controller": "Using Strange Controller",
+    "Иду к воде": "Walking to the water",
+    "Иду к Flarg": "Heading to Flarg",
+    "Возвращаюсь на спавн": "Returning to spawn",
+    "Жду следующего действия": "Waiting for the next action",
+    "Сеанс завершён": "Session ended",
+    "Сейчас": "Now",
+    "В очереди": "Queued",
+    "Расписание": "Schedule",
+    "За этот сеанс": "This session",
+    "Время в биоме": "Time in biome",
+    "Здесь появятся последние биомы.": "Recent biomes will appear here.",
+    "Игровые события и отчёты": "Game events and reports",
+    "Принятые задания и собранные награды": "Quests accepted and rewards claimed",
+    "Результат Memory Match": "Memory Match results",
+    "Успешное возвращение в игру": "Successful rejoins",
+    "Итоги сеанса при остановке": "Session summary on stop",
+    "Промежуточный отчёт": "Progress updates",
+    "Выкл.": "Off",
+    "Каждые {n} мин": "Every {n} min",
+    "При включённом Discord выбранные события получат оба настроенных вебхука. "
+    "Ссылка на сервер не отправляется. Снимки остаются на диске.":
+        "When Discord is on, both configured webhooks receive the selected events. These messages omit the server link. Screenshots stay on disk.",
+    "В отчёте — время работы и счётчики за текущий сеанс. Они работают и без записи статистики на диск. Для FP нужна запись.":
+        "The report includes run time and counts from this session, even with local recording off. FP requires recording.",
+    "Исключения · {n}": "Exclusions · {n}",
+    "Проверь исключения": "Check exclusions",
+    "Исключения для квестов": "Quest exclusions",
+    "Всего исключений — {n}": "Excluded titles — {n}",
+    "Какие задания отклонять": "Quests to dismiss",
+    "При автоподборе макрос нажимает Dismiss для отмеченных предложений. Исключения не влияют на уже взятые задания и сбор наград.":
+        "Auto-accept clicks Dismiss on offers you check here. Exclusions leave active quests and reward collection unchanged.",
+    "Сбросить все": "Reset all",
+    "Применить": "Apply",
+    "Отмена": "Cancel",
+    "Фильтр повреждён. Проверь все типы перед применением.": "Filter damaged. Review every category before applying.",
+    "Проверь исключения на вкладке «Квесты».": "Check exclusions on the Quests tab.",
+    "отклонять новое задание по названию при автоподборе. Можно повторять":
+        "dismiss new offers with this title during auto-accept. May be repeated",
+    "Отклоняю квест · {title}": "Dismissing quest · {title}",
+    "Задание отклонено — {title}.": "Dismissed {title}.",
+    "Выручка у Flarg — {gain} FP.": "Earned {gain} FP at Flarg.",
+    "Не удалось подтвердить выручку у Flarg.": "Could not verify the fish points gain at Flarg.",
+    "Выручка у Flarg, FP": "Earned at Flarg, FP",
+    "Продаж без данных FP": "Sales with unknown FP",
+    "Статистика": "Statistics",
+    "Обновить": "Refresh",
+    "С": "From",
+    "по": "to",
+    "ГГГГ-ММ-ДД · включительно": "YYYY-MM-DD · inclusive",
+    "Выбрать даты": "Custom dates",
+    "Встречено · {n} из {total}": "Seen · {n} of {total}",
+    "Сначала частые": "Most frequent first",
+    "Сначала редкие": "Least frequent first",
+    "Не встречались": "Not seen",
+    "Укажи обе даты в формате ГГГГ-ММ-ДД.": "Enter both dates as YYYY-MM-DD.",
+    "Дата начала позже даты окончания.": "The start date is after the end date.",
+    "Выбери дни или готовый период.": "Choose either calendar dates or a preset period.",
+    "первый день статистики": "first day to include in statistics",
+    "последний день статистики": "last day to include in statistics",
+    "список биомов в статистике": "biome list in statistics",
+    "Даты и список биомов доступны в команде stats.": "Dates and biome lists are available with the stats command.",
+    "Итоги": "Totals",
+    "Последний сеанс": "Last session",
+    "Последний час": "Last hour",
+    "Сегодня": "Today",
+    "За 7 дней": "Last 7 days",
+    "За 30 дней": "Last 30 days",
+    "За всё время": "All time",
+    "Сеансы": "Sessions",
+    "Время работы": "Run time",
+    "Уловы": "Catches",
+    "Уловов в час": "Catches per hour",
+    "Срывы": "Failed catches",
+    "Проверки доски": "Board checks",
+    "Принято заданий": "Quests accepted",
+    "Собрано наград": "Rewards claimed",
+    "Партий Memory Match": "Memory Match games",
+    "Найдено пар": "Matched pairs",
+    "Возвраты в игру": "Rejoins",
+    "Последние биомы": "Recent biomes",
+    "период статистики": "statistics period",
+    "не записывать статистику этого сеанса": "skip recording statistics for this session",
+    "Статистика недоступна. Макрос продолжит работу без записи.":
+        "Statistics unavailable. The macro will continue without recording.",
+    "Не удалось прочитать статистику.": "Could not read statistics.",
+    "Темп ловли учитывает всё время работы, включая походы к доске.":
+        "Catch rate includes the full run time, including board visits.",
+    "Нет записей за этот период.": "No records for this period.",
+    "Сохранять статистику новых сеансов на этом компьютере": "Save new session statistics on this computer",
+    "Настройка сохранена и вступит в силу со следующего запуска.": "Saved. The change applies to the next session.",
+    "Профили": "Profiles",
+    "Наблюдение": "Monitor",
+    "Быстрый выбор": "Quick presets",
+    "Свои профили": "Saved profiles",
+    "Загрузить": "Load",
+    "Сохранить": "Save",
+    "Удалить": "Delete",
+    "Выбери профиль из списка или введи новое название.": "Select a saved profile or type a new name.",
+    "Наблюдение не требует игрового ввода. Другие режимы включают Anti-AFK. Контроллеры и сбор наград включай отдельно.":
+        "Monitor sends no game input. Other presets enable Anti-AFK. Enable controllers and reward collection separately.",
+    "Профиль хранит игровые настройки. Язык, окружение, прокси и уведомления остаются общими. Чтобы применить выбор, сохрани настройки или запусти макрос.":
+        "Profiles store gameplay settings. Language, desktop mode, proxy and notifications stay shared. Save settings or start the macro to apply your selection.",
+    "Проверь настройки профиля.": "Check the profile settings.",
+    "Введи название профиля от 1 до 30 символов.": "Enter a profile name with 1 to 30 characters.",
+    "Файл профилей повреждён. Проверь profiles.json.": "Invalid profiles file. Check profiles.json.",
+    "Можно сохранить до 30 профилей.": "You can save up to 30 profiles.",
+    "Выбери сохранённый профиль.": "Choose a saved profile.",
+    "Не удалось прочитать профили.": "Could not read the profiles.",
+    "Не удалось обновить профили.": "Could not update the profiles.",
+    "Выбран режим «{name}». Проверь настройки перед запуском.": "Selected “{name}”. Review settings before starting.",
+    "Заменить профиль «{name}»?": "Replace profile “{name}”?",
+    "Удалить профиль «{name}»?": "Delete profile “{name}”?",
+    "Профиль «{name}» сохранён.": "Saved profile “{name}”.",
+    "Профиль «{name}» удалён.": "Deleted profile “{name}”.",
+    "Загружен профиль «{name}». Проверь настройки перед запуском.": "Loaded “{name}”. Review settings before starting.",
+    "запустить с сохранённым игровым профилем": "run with a saved gameplay profile",
+    "Профиль можно указать только для run.": "Use a profile with run only.",
+    "Диагностика": "Diagnostics",
+    "Проверка использует сохранённое окружение. В отчёт входят только сведения об окне, доступе к вводу и счётчики журналов.":
+        "Uses the saved desktop mode. The report includes window details, input access and log counts only.",
+    "Проверить ещё раз": "Check again",
+    "Скопировать отчёт": "Copy report",
+    "Скопировано": "Copied",
+    "Переключись в игру в течение 5 секунд. Проверка не нажимает клавиши.":
+        "Switch to the game within 5 seconds. This check sends no input.",
+    "Не удалось выполнить диагностику. Повтори проверку.": "Diagnostics failed. Please try again.",
+    "нет прав на запись": "no write access",
+    "журнал не найден": "log not found",
+    "нет доступа к журналу": "log unavailable",
+    "другой источник": "custom source",
+    "{source} · {age} с назад\nBiome RPC {rpc} · Join {joins} · Merchant {merchants}":
+        "{source} · {age} s ago\nBiome RPC {rpc} · Join {joins} · Merchant {merchants}",
+    "Окно игры недоступно. Проверь рабочее окружение.": "Game window unavailable. Check your desktop mode.",
+    "Активное окно · {client} · {width}×{height}": "Active window · {client} · {width}×{height}",
+    "В игре · ": "In game · ",
+    "Наблюдение · ": "Monitoring · ",
+    "Переключись в Sober или Nightcap и повтори проверку.": "Switch to Sober or Nightcap and check again.",
+    "Счётчики учитывают последние 2 МиБ каждого журнала.": "Counts cover the last 2 MiB of each log.",
+    "Биомы": "Biomes",
+    "Когда приостановить контроллеры": "When to pause controllers",
+    "Отметь биомы, в которых макрос должен отложить Biome Randomizer и Strange Controller. Рыбалка и квесты продолжатся.":
+        "Select biomes where Biome Randomizer and Strange Controller should wait. Fishing and quests will continue.",
+    "Редкие и неизвестные биомы всегда защищены. Когда биом сменится, макрос снова проверит доступные контроллеры.":
+        "Rare and unknown biomes are always protected. When the biome changes, the macro checks for ready controllers again.",
+    "Выбрать все": "Select all",
+    "Снять все": "Clear all",
+    "Контроллеры на паузе до смены биома {name}.": "Controllers paused until the biome changes from {name}.",
+    "(неизвестный)": "(unknown)",
+    "приостановить оба контроллера в выбранном биоме. Можно повторять для {names}":
+        "pause both controllers in this biome. Repeat for any of {names}",
+    "Снимать ауру один раз за сеанс": "Unequip aura once per session",
+    "не снимать ауру перед рыбалкой": "keep the equipped aura when fishing",
+    "Раскладка": "Keyboard layout",
+    "раскладка клавиатуры для поиска предметов": "keyboard layout for item searches",
+    "Продать рыбу при старте": "Sell fish on startup",
+    "Видов за продажу": "Fish types per visit",
+    "0 — продать все виды рыбы": "0 — sell all fish types",
+    "Укажи от 0 до 100 видов рыбы за продажу.": "Enter 0 to 100 fish types per visit.",
+    "пропустить продажу рыбы при запуске": "skip the initial fish sale",
+    "видов рыбы за один визит к Фларгу, 0 — все": "fish types per visit to Flarg, 0 for all",
+    "играть в Memory Match каждые 12 часов": "play Memory Match every 12 hours",
+    "Memory Match каждые 12 ч": "Memory Match every 12 hours",
+    "На экране уже есть партия Memory Match. Заверши её перед запуском.":
+        "A Memory Match round is already open. Finish the round before starting.",
+    "Memory Match · ход {turn} из 10, найдено пар — {pairs}.":
+        "Memory Match · turn {turn} of 10, pairs matched — {pairs}.",
+    "Иду к Memory Match. Попытка {attempt} из 2.": "Walking to Memory Match. Attempt {attempt} of 2.",
+    "Не удалось распознать окно Memory Match. Проверь игру.": "Could not recognize Memory Match. Check the game.",
+    "Не удалось дойти до Memory Match. Повторю через 15 минут.":
+        "Could not reach Memory Match. Retrying in 15 minutes.",
+    "Не удалось закрыть окно Memory Match.": "Could not close the Memory Match window.",
+    "Memory Match пока недоступна. Проверю через {minutes} мин.":
+        "Memory Match is on cooldown. Checking again in {minutes} min.",
+    "Не удалось подтвердить конец Memory Match. Проверь поле и заверши партию вручную.":
+        "Could not verify the end of Memory Match. Check the board and finish the game manually.",
+    "Memory Match завершена. Найдено пар — {pairs} из 10.": "Memory Match finished. Matched {pairs} of 10 pairs.",
+    "Квесты": "Quests",
+    "Доска квестов": "Quest Board",
+    "Автоматически принимать задания": "Automatically accept quests",
+    "Забирать награды за все выполненные задания": "Claim rewards for all completed board quests",
+    "Макрос проверяет доску при запуске и затем раз в час. Если у тебя есть VIP, включи VIP-маршрут на вкладке «Макрос».":
+        "Checks the board at startup and once an hour. If you have VIP, enable the VIP route on the Macro tab.",
+    "Какие задания принимать": "Quests to accept",
+    "Охота за аурами": "Aura Hunt",
+    "Прорыв в биоме": "Biome Breakthrough",
+    "Медитация": "Meditation",
+    "Рыбалка": "Fishing",
+    "Доставка": "Delivery",
+    "Резонанс": "Resonance",
+    "Охота на игроков": "Player Hunt",
+    "Клевер": "Clovers",
+    "Джестер": "Jester",
+    "При автоподборе макрос нажимает Dismiss для невыбранных типов и исключённых названий. Уже взятые задания сохраняются. Лимит — три активных задания.":
+        "Auto-accept clicks Dismiss on offers from unchecked categories and excluded titles. Active quests stay in place. You can have up to three.",
+    "Выбери хотя бы один тип задания на вкладке «Квесты».": "Select at least one quest type on the Quests tab.",
+    "принимать задания выбранных типов. Доступны {kinds}": "accept selected quest types. Choices include {kinds}",
+    "забирать награды на доске квестов": "claim rewards from the Quest Board",
+    "Задание принято — {title}.": "Accepted {title}.",
+    "Награда получена — {title}.": "Claimed the reward for {title}.",
+    "Доска не подтвердила действие с заданием «{title}».": "Could not confirm the action on {title}.",
+    "Занято мест на доске — {count} из {limit}.": "Active board quests — {count} of {limit}.",
+    "Не удалось закрыть окно перед походом к доске.": "Could not close the open window before visiting the board.",
+    "Иду к доске квестов. Попытка {attempt} из 2.": "Walking to the Quest Board. Attempt {attempt} of 2.",
+    "Не удалось подтвердить закрытие доски квестов.": "Could not verify that the Quest Board closed.",
+    "Доска проверена. Следующий визит через час.": "Checked the board. Next scheduled visit in one hour.",
+    "Не удалось проверить всю доску. Повторю через 15 минут.": "Could not check the whole board. Retrying in 15 minutes.",
+    "Не удалось распознать окно Quests.": "Could not recognize the Quests menu.",
+    "Не удалось закрыть окно Quests.": "Could not close the Quests menu.",
     "Не удалось безопасно завершить работу с хранилищем аур.": "Could not safely finish the Aura Storage operation.",
     "Не удалось безопасно закрыть Aura Storage после перезапуска.": "Could not safely close Aura Storage after restarting.",
     "Aura Storage закрыто. Продолжаю рыбалку с текущей аурой до конца сеанса.":
@@ -144,14 +418,24 @@ ENGLISH = {
         "0 = sell only when the bag is full",
     "Рабочее окружение":
         "Desktop environment",
-    "Отправлять уведомления":
-        "Send notifications",
-    "URL вебхука":
-        "Webhook URL",
+    "Отправлять в Discord":
+        "Send to Discord",
+    "Вебхук 1":
+        "Webhook 1",
+    "Вебхук 2 (необязательно)":
+        "Webhook 2 (optional)",
+    "Ссылка на приватный сервер уходит только в вебхук 1.":
+        "Only webhook 1 receives the private server link.",
     "Приватный сервер (по желанию)":
         "Private server (optional)",
-    "Проверить вебхук":
-        "Test webhook",
+    "Проверить":
+        "Check",
+    "Проверяю…":
+        "Checking…",
+    "Доступен":
+        "Reachable",
+    "Повторить":
+        "Retry",
     "События":
         "Events",
     "Обнаружение торговцев проверено только в Nightcap.\n"
@@ -188,8 +472,8 @@ ENGLISH = {
         "Could not save settings.",
     "Настройки сохранены.":
         "Settings saved.",
-    "Проверяю доступ к вебхуку…":
-        "Checking webhook access…",
+    "Проверяю вебхук {number} без публикации…":
+        "Checking webhook {number} without posting…",
     "Открываю приватный сервер в Sober…":
         "Opening the private server in Sober…",
     "Подтверди вход в браузере и дождись Sol’s RNG.":
@@ -226,8 +510,8 @@ ENGLISH = {
         "Open Sol’s RNG",
     "Рыбалка остановлена:":
         "Fishing stopped:",
-    "Вебхук доступен.":
-        "Webhook is reachable.",
+    "Вебхук {number} доступен.":
+        "Webhook {number} is reachable.",
     "Остановлен":
         "Stopped",
     "Сеанс завершился с ошибкой":
@@ -240,12 +524,20 @@ ENGLISH = {
         "Enter the HTTPS Discord webhook URL from the channel settings.",
     "нет ответа от Discord":
         "no response from Discord",
-    "Discord: очередь заполнена, уведомление пропущено.":
-        "Discord: notification skipped because the queue is full.",
-    "Discord: уведомление отправлено.":
-        "Discord: notification sent.",
-    "Discord: очередь не успела завершиться.":
-        "Discord: the notification queue did not finish in time.",
+    "Укажи хотя бы один вебхук Discord.":
+        "Enter at least one Discord webhook.",
+    "Вебхук {number} · {error}":
+        "Webhook {number} · {error}",
+    "Вебхук указан дважды. Укажи разные адреса или оставь один.":
+        "Duplicate webhook. Enter different URLs or leave just one.",
+    "Очередь заполнена, уведомление пропущено.":
+        "Notification skipped because the queue is full.",
+    "Уведомление отправлено.":
+        "Notification sent.",
+    "Очередь не успела завершиться.":
+        "The notification queue did not finish in time.",
+    "ошибка отправки":
+        "delivery error",
     "Жду кнопку Fish после закрытия результата или загрузки панели.":
         "Waiting for the Fish button after closing the result or loading the panel.",
     "Не удалось закрыть окно результата рыбалки.":
@@ -270,6 +562,8 @@ ENGLISH = {
         "Could not reel in the line. The character is still by the water.",
     "Не удалось открыть или закрыть Collection для выравнивания камеры.":
         "Could not open or close Collection to align the camera.",
+    "Не удалось найти подсказку Captain Flarg по пути к воде.":
+        "Could not find the Captain Flarg prompt on the way to the water.",
     "Не удалось дойти до Captain Flarg и открыть диалог.":
         "Could not reach Captain Flarg and open the dialogue.",
     "Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.":
@@ -364,12 +658,12 @@ ENGLISH = {
         "Could not start {client} through SOCKS5.",
     "Прокси-сеанс {client} завершён.":
         "The {client} proxy session ended.",
-    "Вебхук недоступен ({error}).":
-        "Webhook is unreachable ({error}).",
-    "Discord: уведомление не отправлено ({error}).":
-        "Discord: notification could not be sent ({error}).",
-    "NLMacro добавлен в меню приложений: {entry}":
-        "NLMacro was added to the application menu: {entry}",
+    "Вебхук {number} недоступен ({error}).":
+        "Webhook {number} is unreachable ({error}).",
+    "Уведомление не отправлено ({error}).":
+        "Notification could not be sent ({error}).",
+    "NLMacro добавлен в меню приложений. Файл ярлыка — {entry}":
+        "NLMacro was added to the application menu. Launcher saved to {entry}",
     "{command} завершился с кодом {code}: {detail}":
         "{command} exited with code {code}: {detail}",
     "Торговцы: чтение чата недоступно ({error}).":

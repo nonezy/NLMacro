@@ -1,0 +1,16 @@
+#!/bin/sh
+# Give each installed process a private extraction. Some AppImage runtimes
+# retain a full copy in the shared temporary directory for every version.
+set -eu
+umask 077
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+image="$here/NLMacro-x86_64.AppImage"
+work=$(mktemp -d "$here/.run.XXXXXXXX")
+trap 'rm -rf -- "$work"' 0
+trap 'exit 1' HUP INT TERM
+(
+    cd -- "$work"
+    unset APPIMAGE_EXTRACT_AND_RUN TARGET_APPIMAGE
+    "$image" --appimage-extract >/dev/null
+)
+APPIMAGE="$image" APPDIR="$work/squashfs-root" "$work/squashfs-root/AppRun" "$@"

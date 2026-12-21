@@ -29,7 +29,7 @@ def register(launcher, icon, *, options=()):
         "Categories=Game;\n",
         encoding="utf-8",
     )
-    print(tr("NLMacro добавлен в меню приложений: {entry}", entry=entry))
+    print(tr("NLMacro добавлен в меню приложений. Файл ярлыка — {entry}", entry=entry))
 
 
 def main():

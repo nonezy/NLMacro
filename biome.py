@@ -1,8 +1,9 @@
 """Follow the Sol's RNG Rich Presence messages written by Roblox."""
 import os
 from pathlib import Path
-import re
 
+from biome_names import KNOWN_BIOMES, PROTECTED, base_biome
+from desktop_config import BIOME_HOLDS
 from game import _presence
 from nightcap_launch import NIGHTCAP_APP_ID
 from roblox_session import RobloxSession
@@ -32,22 +33,6 @@ LOG_SOURCES = tuple(
     for source in (WRAPPER_LOG_SOURCES[client], PLAYER_LOG_SOURCES[client])
 ) + (NATIVE_WRAPPER, _NATIVE_PLAYER)
 
-PROTECTED = {
-    "GLITCHED", "DREAMSPACE", "CYBERSPACE", "THE RADIANT FOREST", "SINGULARITY",
-    "BLOOD RAIN", "GRAVEYARD", "PUMPKIN MOON", "THE RED FULL MOON", "LOST FOREST",
-    "THE HYPERSPACE REALM", "THE NULL'S EXISTENCE", "赤い満月",
-}
-
-# The titles Parham's Linux macro recognizes, plus the event biomes MMacro knows.
-KNOWN_BIOMES = PROTECTED | {
-    "NORMAL", "WINDY", "RAINY", "SNOWY", "SAND STORM", "HELL", "STARFALL",
-    "CORRUPTION", "NULL", "HEAVEN",
-}
-
-
-def base_biome(name):
-    return re.sub(r"^\W*EVENT\W*", "", name.upper()).strip(" []")
-
 
 def name_from_line(line):
     data = _presence(line)
@@ -68,8 +53,10 @@ def name_from_line(line):
     return name if base_biome(name) in KNOWN_BIOMES else None
 
 
-def allows_items(name):
-    return bool(name and base_biome(name) in KNOWN_BIOMES - PROTECTED)
+def allows_items(name, held=()):
+    # Unknown event names may denote a new rare biome.
+    name = base_biome(name) if name else None
+    return name in BIOME_HOLDS and name not in held
 
 
 def candidate_logs(path):
@@ -80,6 +67,22 @@ def candidate_logs(path):
         yield path.with_name(Path(os.readlink(path)).name)
     else:
         yield path
+
+
+def newest_log(sources):
+    """Return the configured source and newest matching file. Prefer earlier sources on ties."""
+    candidates = []
+    for priority, source in enumerate(sources):
+        try:
+            for path in candidate_logs(source):
+                if path.is_file():
+                    candidates.append((path.stat().st_mtime_ns, -priority, path, source))
+        except OSError:
+            continue
+    if not candidates:
+        return None, None
+    _, _, path, source = max(candidates)
+    return source, path
 
 
 class BiomeLog:
@@ -97,21 +100,12 @@ class BiomeLog:
             self.session = self.session.disconnected()
 
     def poll(self, merchants=None):
-        candidates = []
-        for priority, source in enumerate(self.paths):
-            try:
-                for path in candidate_logs(source):
-                    if path.is_file():
-                        candidates.append((path.stat().st_mtime_ns, -priority, path))
-            except OSError:
-                continue
-        if not candidates:
+        _, path = newest_log(self.paths)
+        if path is None:
             self.current = None
             self.reset_session()
             self.path, self.identity, self.offset = None, None, 0
             return self.current
-        # The Sober wrapper wins ties when it mirrors the Roblox Player log.
-        _, _, path = max(candidates)
         try:
             with path.open("rb") as source:
                 st = os.fstat(source.fileno())

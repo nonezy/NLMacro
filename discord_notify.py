@@ -1,20 +1,23 @@
-"""Send macro events to a configured Discord webhook without blocking gameplay."""
+"""Deliver macro events independently to the configured Discord webhooks."""
+from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 from queue import Full, Queue
 import re
-from threading import Thread
+from threading import Lock, Thread
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
-from desktop_config import MERCHANT_NOTICES
+from desktop_config import MERCHANT_NOTICES, QUEST_NAMES, SUMMARY_MINUTES
 from private_server import server_link as server_link
 from localization import tr
 
 DISCORD_HOSTS = {"discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"}
+WEBHOOK_FIELDS = ("webhook_url", "webhook_url_2")
 BLUE, GREEN, RED = 0x5865F2, 0x00FF00, 0xFF0000
 
 FOOTER = "NLMacro · Nonezyy Linux Macro"
@@ -47,8 +50,40 @@ def webhook_endpoint(url):
     return urlunsplit(parts._replace(query=urlencode(query, doseq=True)))
 
 
-def webhook_settings(url, private_server):
-    return webhook_endpoint(url), server_link(private_server) if private_server.strip() else ""
+@dataclass(frozen=True, repr=False)
+class Webhook:
+    number: int
+    endpoint: str
+    private_server: str
+
+
+def checked_endpoint(number, url):
+    try:
+        return webhook_endpoint(url)
+    except ValueError as error:
+        raise ValueError(tr("Вебхук {number} · {error}", number=number, error=error)) from None
+
+
+def webhook_settings(settings):
+    server = settings["private_server"].strip()
+    link = server_link(server) if server else ""
+    hooks = []
+    seen = set()
+    for number, key in enumerate(WEBHOOK_FIELDS, 1):
+        url = settings.get(key, "").strip()
+        if not url:
+            continue
+        endpoint = checked_endpoint(number, url)
+        # Host aliases, API versions and ?wait must not duplicate a webhook.
+        webhook_id = urlsplit(endpoint).path.split("/")[-2]
+        if webhook_id in seen:
+            raise ValueError(tr("Вебхук указан дважды. Укажи разные адреса или оставь один."))
+        seen.add(webhook_id)
+        # Privacy is tied to the field, not the order of the non-empty URLs.
+        hooks.append(Webhook(number, endpoint, link if number == 1 else ""))
+    if not hooks:
+        raise ValueError(tr("Укажи хотя бы один вебхук Discord."))
+    return tuple(hooks)
 
 
 def embed_message(title, color, description=""):
@@ -68,6 +103,28 @@ def status_payload(starting):
     if starting:
         return embed_message("✅ Monitoring Started", GREEN, "Biome monitoring is now active")
     return embed_message("🛑 Monitoring Stopped", RED, "Biome monitoring has been stopped")
+
+
+def summary_payload(seconds, counts, final):
+    hours, seconds = divmod(int(seconds), 3600)
+    minutes, seconds = divmod(seconds, 60)
+    c = counts
+    lines = [f"Run time · {hours:02}:{minutes:02}:{seconds:02}",
+             f"Biomes · {c['biome']}   Merchants · {c['merchant']}"]
+    if c['caught'] or c['failed'] or c['sold']:
+        lines.append(f"Caught · {c['caught']}   Lost · {c['failed']}   Groups sold · {c['sold']}")
+    if c['uncertain']:
+        lines.append(f"Unconfirmed catches · {c['uncertain']}")
+    if c['points'] or c['unpriced']:
+        points = f"{c['points']:,}" if c["points"] else "—"
+        lines.append(f"Confirmed FP · {points}   Sales without a reading · {c['unpriced']}")
+    if c['board'] or c['claimed'] or c['accepted']:
+        lines.append(f"Board visits · {c['board']}   Accepted · {c['accepted']}   Rewards · {c['claimed']}")
+    if c['rounds']:
+        lines.append(f"Memory Match games · {c['rounds']}   Pairs · {c['memory']}")
+    if c['br'] or c['sc'] or c['rejoin']:
+        lines.append(f"BR · {c['br']}   SC · {c['sc']}   Rejoins · {c['rejoin']}")
+    return embed_message("Session summary" if final else "Session update", BLUE, "\n".join(lines))
 
 
 def biome_payload(name, private_server, *, ended=False):
@@ -122,53 +179,120 @@ def check_webhook(endpoint):
         return tr("нет ответа от Discord")
 
 
-class Notifier:
-    def __init__(self, endpoint, private_server, log, *, events):
-        self.endpoint = endpoint
-        self.private_server = private_server
+class _Delivery:
+    """One bounded FIFO per destination, including its own Discord rate-limit waits."""
+
+    def __init__(self, hook, log):
+        self.hook = hook
         self.log = log
-        self.events = frozenset(events)
         self.queue = Queue(maxsize=64)
-        self.worker = Thread(target=self._deliver, name="Discord webhook", daemon=True)
+        self.closed = False
+        self.worker = Thread(target=self._deliver, name=f"Discord webhook {hook.number}", daemon=True)
         self.worker.start()
 
-    def emit_status(self, starting):
-        if "notify_status" in self.events:
-            self._enqueue(status_payload(starting))
+    def report(self, text):
+        self.log(f"Discord #{self.hook.number} · {text}")
 
-    def emit_biome(self, name, *, ended=False):
-        event = "notify_biome_end" if ended else "notify_biome_start"
-        if event in self.events:
-            self._enqueue(biome_payload(name, self.private_server, ended=ended))
-
-    def emit_merchant(self, name):
-        if MERCHANT_NOTICES[name] in self.events:
-            self._enqueue(embed_message(f"Merchant Arrived: {name}", BLUE, self.private_server))
-
-    def emit_controller(self, term):
-        event = {"biome randomizer": "notify_br", "strange controller": "notify_sc"}[term]
-        if event in self.events:
-            self._enqueue(embed_message(f"{term.title()} Used", GREEN))
-
-    def _enqueue(self, data):
+    def enqueue(self, data):
+        if self.closed:
+            return
         try:
             self.queue.put_nowait(data)
         except Full:
-            self.log(tr("Discord: очередь заполнена, уведомление пропущено."))
+            self.report(tr("Очередь заполнена, уведомление пропущено."))
 
     def _deliver(self):
-        while (data := self.queue.get()) is not None:
-            if error := send(self.endpoint, data):
-                self.log(tr("Discord: уведомление не отправлено ({error}).", error=error))
+        while not self.closed or not self.queue.empty():
+            data = self.queue.get()
+            if data is None:
+                break
+            try:
+                error = send(self.hook.endpoint, data)
+            except Exception:
+                # Exceptions from a transport may contain the secret request URL.
+                error = tr("ошибка отправки")
+            if error:
+                self.report(tr("Уведомление не отправлено ({error}).", error=error))
             else:
-                self.log(tr("Discord: уведомление отправлено."))
+                self.report(tr("Уведомление отправлено."))
+
+    def finish(self):
+        self.closed = True
+        try:
+            self.queue.put_nowait(None)
+        except Full:
+            # The worker is already awake and will exit once the FIFO is drained.
+            pass
+
+
+class Notifier:
+    def __init__(self, hooks, log, *, events, summary_minutes=0):
+        self.events = frozenset(events)
+        self.started = time.monotonic()
+        self.period = 60 * summary_minutes if summary_minutes in SUMMARY_MINUTES else 0
+        self.next_report = self.started + self.period
+        self.counts = Counter()
+        self.finished = False
+        self.lock = Lock()
+        self.channels = [_Delivery(hook, log) for hook in hooks]
+
+    def _emit(self, event, payload):
+        if event in self.events:
+            for channel in self.channels:
+                channel.enqueue(payload(channel.hook.private_server))
+
+    def emit_crash(self, error):
+        import crash_report
+        self._emit("notify_crash", lambda _: crash_report.payload(crash_report.describe(error)))
+
+    def emit_status(self, starting):
+        if not starting:
+            self.poll_summary(final=True)
+        self._emit("notify_status", lambda _: status_payload(starting))
+
+    def record_activity(self, kind, n, label):
+        """Receive validated game events in memory, even with local recording off."""
+        if "notify_summary" in self.events:
+            with self.lock:
+                self.counts[kind] += n
+                if kind == "memory":
+                    self.counts["rounds"] += 1
+        if kind in ("accepted", "claimed"):
+            title = "Quest accepted" if kind == "accepted" else "Quest rewards claimed"
+            description = label if label in QUEST_NAMES else ""
+            self._emit("notify_quests", lambda _: embed_message(title, GREEN, description))
+        elif kind == "memory":
+            self._emit("notify_memory", lambda _: embed_message("Memory Match complete", GREEN, f"Pairs · {n}"))
+        elif kind == "rejoin":
+            self._emit("notify_rejoin", lambda _: embed_message("Rejoined the game", GREEN))
+
+    def poll_summary(self, *, final=False):
+        if "notify_summary" not in self.events or (not final and not self.period):
+            return
+        now = time.monotonic()
+        with self.lock:
+            if self.finished or (not final and now < self.next_report):
+                return
+            self.finished = final
+            self.next_report = now + self.period
+            self._emit("notify_summary", lambda _: summary_payload(now - self.started, self.counts, final))
+
+    def emit_biome(self, name, *, ended=False):
+        event = "notify_biome_end" if ended else "notify_biome_start"
+        self._emit(event, lambda link: biome_payload(name, link, ended=ended))
+
+    def emit_merchant(self, name):
+        self._emit(MERCHANT_NOTICES[name], lambda link: embed_message(f"Merchant Arrived: {name}", BLUE, link))
+
+    def emit_controller(self, term):
+        event = {"biome randomizer": "notify_br", "strange controller": "notify_sc"}[term]
+        self._emit(event, lambda _: embed_message(f"{term.title()} Used", GREEN))
 
     def close(self):
-        try:
-            self.queue.put(None, timeout=0.2)
-        except Full:
-            self.log(tr("Discord: очередь не успела завершиться."))
-            return
-        self.worker.join(timeout=4)
-        if self.worker.is_alive():
-            self.log(tr("Discord: очередь не успела завершиться."))
+        for channel in self.channels:
+            channel.finish()
+        deadline = time.monotonic() + 4
+        for channel in self.channels:
+            channel.worker.join(timeout=max(0, deadline - time.monotonic()))
+            if channel.worker.is_alive():
+                channel.report(tr("Очередь не успела завершиться."))

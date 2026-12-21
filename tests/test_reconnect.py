@@ -193,7 +193,8 @@ class RecoveryTests(unittest.TestCase):
 
     def test_log_replaced_before_recovery_cannot_authorize_input(self):
         log = SimpleNamespace(session=self.original, identity=1)
-        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25)
+        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25,
+                               hold_biome=())
 
         def run(*args, **kwargs):
             self.assertEqual(log.identity, 1, "resumed using a different log")
@@ -211,10 +212,12 @@ class RecoveryTests(unittest.TestCase):
 
     def test_teleport_interrupts_actions_before_loading_and_resumes_after_solo_check(self):
         log = SimpleNamespace(session=self.original, identity=1)
-        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25)
+        args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25,
+                               hold_biome=("STARFALL",))
         menu = self.original.read(TELEPORT).read(join(SECOND)).read(ACCEPTED).read(PRESENCE % "In Main Menu")
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
+            self.assertEqual(held, ("STARFALL",))
             self.assertFalse(halt())
             if log.session == self.original:
                 log.session = menu
@@ -291,22 +294,26 @@ class RecoveryTests(unittest.TestCase):
     def test_rearms_after_verified_rejoin_and_rebuilds_fishing_state(self):
         log = SimpleNamespace(session=self.original, identity=1)
         args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None,
-                               vip=False, sell_every=25)
-        fisher = app.fishing.Fisher(say=self.report)
+                               vip=False, sell_every=25, hold_biome=())
+        fisher = app.fishing.Fisher(say=self.report, sell_on_start=False, sell_limit=2, track_points=True)
         fisher.caught, fisher.since_sell = 100, 7
         fisher.at_spot = fisher.line_out = True
         fisher.failure = "stale failure"
         steps = []
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
             steps.append(fisher)
             if len(steps) == 1:
+                fisher.unequip_on_spawn = False
                 log.session = arrived(self.lost, FIRST)
                 self.assertTrue(halt())
                 return "stale failure"
             self.assertFalse(halt())
             self.assertFalse(fisher.at_spot or fisher.line_out)
-            self.assertTrue(fisher.sell_pending)
+            self.assertFalse(fisher.unequip_on_spawn)
+            self.assertFalse(fisher.sell_pending)
+            self.assertEqual(fisher.sell_limit, 2)
+            self.assertTrue(fisher.track_points)
             self.assertEqual((fisher.caught, fisher.since_sell, fisher.failure), (100, 7, None))
             stop.set()
             return None
@@ -314,7 +321,11 @@ class RecoveryTests(unittest.TestCase):
         with patch.object(app, "RECONNECT_SETTLE", 0), patch.object(app, "run_game_actions", side_effect=run), patch.object(
             game.desktop, "foreground", return_value=self.window,
         ), patch.object(game.desktop, "arm") as arm, patch.object(game.desktop, "close"):
-            self.assertEqual(app.run_game_session(args, self.stop, log, self.report, None, fisher, {}, 0), 0)
+            record = Mock()
+            self.assertEqual(app.run_game_session(args, self.stop, log, self.report, None, fisher, {}, 0,
+                                                  record=record), 0)
+            record.assert_called_once_with("rejoin")
+            self.assertIs(steps[-1].record, record)
             self.assertEqual(arm.call_count, 2)
             self.assertEqual(len(steps), 2)
 

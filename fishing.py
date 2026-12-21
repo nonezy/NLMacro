@@ -6,6 +6,8 @@ import cv2
 import numpy as np
 
 import game
+import fish_points
+import local_stages
 import fishing_hud
 import labels
 import ocr
@@ -84,7 +86,12 @@ def press(key, hold=0.05):
 
 
 def nap(seconds, halt):
-    end = time.perf_counter() + seconds * game.PACE
+    return wait_seconds(seconds * game.PACE, halt)
+
+
+def wait_seconds(seconds, halt):
+    """Wait for a fixed in-game duration, independently of menu speed."""
+    end = time.perf_counter() + seconds
     while time.perf_counter() < end:
         if halt():
             return False
@@ -122,7 +129,7 @@ def respawn(halt):
         return False
     for key, wait in (('esc', 1.25), ('r', 0.75), ('enter', RESPAWNED_S)):
         press(key)
-        if not nap(wait, halt):
+        if not wait_seconds(wait * game.LIMIT, halt):
             return False
     return True
 
@@ -700,6 +707,7 @@ def reel(halt):
         return 0
     initial = reel_measurement()
     if initial is not None:
+        local_stages.emit("Поклёвка · вываживание")
         return reel_fishsol(halt, park, initial)
     game.glide(*park)
     end = time.perf_counter() + BAR_SHOWS_S
@@ -708,9 +716,11 @@ def reel(halt):
         time.sleep(0.02)
         initial, up, _ = read_bite()
         if initial is not None:
+            local_stages.emit("Поклёвка · вываживание")
             return reel_fishsol(halt, park, initial)
     if not up:
         return None                              # without the reel HUD a click could hit Exit
+    local_stages.emit("Поклёвка · вываживание")
     bar = bar_rows(bar)
     colour = sample(bar, halt)
     bar = bar_rows(bar)
@@ -790,6 +800,7 @@ def close_catch(halt, say):
         st = window_state()
     if st not in RESULT_STATES:
         return 'lost' if st == 'fish' else 'pending'
+    local_stages.emit("Окно результата рыбалки · " + str(st))
     if not dismiss_catch_result(halt):
         return False if halt() else 'blocked'
     return 'caught' if st == 'catch' else st
@@ -814,8 +825,7 @@ def wait_flarg_prompt(halt, say):
         # profile cards on hover and can cover the Inventory close button.
         window = game.roblox_window()
         if window is not None:
-            x, y, w, h = game.client_rect(window)
-            game.move_to(x + round(w * .18), y + round(h * .28), settle=.2, device_motion=True)
+            game.park_pointer(window)
         return _until(flarg_prompt_visible, TALK_WAIT_S, halt)
 
     prompt = read_prompt()
@@ -977,7 +987,7 @@ def open_sell_dialogue(halt, say):
             if _until(fishing_shop_open, 1.5, halt):
                 return True
             continue
-        if not click_with_hover(at, halt):
+        if not click_with_hover(at, halt, device_motion=True):
             return False
         say('sell_choice_clicked attempt=%d x=%d y=%d' % (attempt, *at))
         if _until(fishing_shop_open, 5.0, halt):
@@ -1001,7 +1011,10 @@ def sell_page():
     if button is None or not button.size:
         return False
     h, w = button.shape[:2]
-    label = button[round(.15 * h):round(.85 * h), round(.12 * w):round(.88 * w)]
+    # On ultrawide clients the button stretches, but the lettering scales by height.
+    # Keep scenery showing through the sides out of both the blue mask and OCR.
+    inset = round(w / 2 - 1.2 * h) if w > 4 * h else round(.12 * w)
+    label = button[round(.15 * h):round(.85 * h), inset:w-inset]
     if not label.size:
         return False
     r, g, b = label.astype(np.int16).transpose(2, 0, 1)
@@ -1189,8 +1202,10 @@ def sell_all(halt, say=print):
         confirm = sell_confirmation()
         if confirm is None:
             at = points.centre(SELL_ALL)
-            if at is None or not sell_page():
-                say('WARN sell_all_unverified')
+            # Retry a transient caption miss before clicking, never the transaction itself.
+            if at is None or not _until(sell_page, .8, halt):
+                if not halt():
+                    say('WARN sell_all_unverified')
                 return False
             if not click_with_hover(at, halt, device_motion=True):
                 return False
@@ -1208,18 +1223,31 @@ def sell_all(halt, say=print):
     return answer(halt, say)
 
 
-def sell(halt, times=1, say=print, every=True):
+def sell(halt, times=1, say=print, every=True, *, income=None):
     """Return the number of transactions and whether the sale completed."""
     if result_state() and not dismiss_catch_result(halt):
         return 0, False
     if not open_sell_dialogue(halt, say):
         return 0, False
-    return sell_groups(halt, times, say, every)
+    say("Flarg · магазин открыт")
+    before = fish_points.steady(halt, nap) if income else None
+    done, complete = sell_groups(halt, times, say, every)
+    if income and done and not halt():
+        after = fish_points.steady(halt, nap, above=before) if before is not None else None
+        if before is not None and after is not None and after > before:
+            gain = after - before
+            income("points", gain)
+            say(tr("Выручка у Flarg — {gain} FP.", gain=gain))
+        elif not halt():
+            income("unpriced")
+            say(tr("Не удалось подтвердить выручку у Flarg."))
+    return done, complete
 
 
 def sell_groups(halt, times, say, every):
     if not enter_sell_tab(halt, say):
         return 0, False
+    say("Flarg · вкладка продажи открыта")
     done = 0
     while done < (SELL_MAX if every else max(1, times)):
         if not game.handle_daily_rewards(halt, say):
@@ -1234,6 +1262,7 @@ def sell_groups(halt, times, say, every):
         if not sell_all(halt, say):
             return done, False
         done += 1
+        say(f"Flarg · продажа группы {done}")
     return done, not every
 
 
@@ -1501,14 +1530,20 @@ def unequip_first_aura(halt, say):
 
 
 class Fisher:
-    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True, before_cast=None):
+    def __init__(self, vip=False, sell_every=25, say=print, *, unequip_on_spawn=True,
+                 sell_on_start=True, sell_limit=0, record=None, track_points=False):
         self.shop_route, self.spot_route = (TO_SHOP, TO_SPOT) if vip else (TO_SHOP_FREE, TO_SPOT_FREE)
+        self.record = record
+        self.track_points = track_points
         self.sell_every = max(0, int(sell_every or 0))
+        if type(sell_limit) is not int or not 0 <= sell_limit <= SELL_MAX:
+            raise ValueError(tr('Укажи от 0 до 100 видов рыбы за продажу.'))
+        self.sell_limit = sell_limit
         global slow, bugged
         slow, bugged = 0.0, False
         self.say = say
         self.unequip_on_spawn = unequip_on_spawn
-        self.before_cast = before_cast
+        self.before_cast = None
         self.at_spot = False
         self.spawn_ready = False
         self.cast_at = None
@@ -1523,13 +1558,14 @@ class Fisher:
         self.incomplete_sales = 0
         self.after_sell = False
         self.failure = None
-        self.sell_pending = True
+        self.sell_pending = sell_on_start
         self.unbarred = None        # cast already logged as lit with no bar
 
     def cast(self, halt, *, approach=False):
         global peak, dipped
-        if self.before_cast is not None:
-            self.before_cast(halt)
+        if self.before_cast is not None and not self.before_cast():
+            self.line_out = False
+            return not halt()
         done = cast(halt, say=self.say, approach=approach)
         if done == 'full':
             return self.full_bag()
@@ -1640,7 +1676,10 @@ class Fisher:
 
         sale_complete = False
         if selling:
-            sold, sale_complete = sell(halt, say=self.say)
+            sold, sale_complete = sell(halt, times=self.sell_limit, every=self.sell_limit == 0, say=self.say,
+                                       income=self.record if self.track_points else None)
+            if self.record and sold:
+                self.record("sold", sold)
             if halt():
                 return False
             if sale_complete:
@@ -1656,6 +1695,7 @@ class Fisher:
                 if not halt():
                     self.failure = tr('Не удалось закрыть магазин. Персонаж оставлен у Captain Flarg.')
                 return False
+            self.say("Flarg · магазин закрыт")
             if not close_flarg_dialogue(halt, self.say):
                 if not halt():
                     self.failure = tr('Не удалось закрыть диалог. Персонаж оставлен у Captain Flarg.')
@@ -1670,6 +1710,8 @@ class Fisher:
 
 
     def foiled(self, halt, how):
+        if self.record:
+            self.record("failed")
         self.say('WARN catch_failed %s' % how)
         self.line_out = False
         return True if self.pause else self.cast(halt)
@@ -1688,18 +1730,23 @@ class Fisher:
             self.route_retries = 0
             self.caught += 1
             self.since_sell += 1
+            if self.record:
+                self.record("caught")
             self.say('catch n=%d reel_clicks=%d%s' % (
                 self.caught, clicks, ' bag=%d/%d' % (self.since_sell, self.sell_every) if self.sell_every else ''))
             if self.sell_every and self.since_sell >= self.sell_every:
                 self.sell_pending = True
                 self.at_spot = False
                 return True
-        elif landed == 'unread_result':
-            self.say('WARN catch_window_closed result=unreadable reel_clicks=%d' % clicks)
         else:
-            self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
+            if self.record:
+                self.record("uncertain")
+            if landed == 'unread_result':
+                self.say('WARN catch_window_closed result=unreadable reel_clicks=%d' % clicks)
+            else:
+                self.say('WARN catch_window_unconfirmed reel_clicks=%d' % clicks)
         if self.pause:
-            self.say('cast_paused until=sc_br')
+            self.say('cast_paused until=scheduled_action')
             return True
         return self.cast(halt)
 
@@ -1774,7 +1821,7 @@ class Fisher:
     def no_bite(self, halt):
         """Recast in place after a quiet line while the fishing panel still responds."""
         if self.pause:
-            self.say('WARN no_bite wait_s=%d waiting_for=sc_br then=reel_in' % NO_BITE_S)
+            self.say('WARN no_bite wait_s=%d waiting_for=scheduled_action then=reel_in' % NO_BITE_S)
             return self.reel_in(halt)
         if bag_full():
             return self.full_bag()

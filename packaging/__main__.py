@@ -13,7 +13,7 @@ import desktop_config
 from desktop_environment import uses_xwayland
 from install_desktop import register
 from localization import language
-from runtime_paths import launcher_options, resource
+from runtime_paths import install_dir, resource
 
 
 def message(english, russian):
@@ -22,6 +22,7 @@ def message(english, russian):
 
 def doctor():
     import cv2
+    import diagnostics
     import evdev
     import numpy
     import ocr
@@ -54,6 +55,7 @@ def doctor():
     if not os.access("/dev/net/tun", os.R_OK | os.W_OK):
         proxy_missing.append("/dev/net/tun")
     print(message("Optional SOCKS5 tools: ", "Дополнительно для SOCKS5: ") + (", ".join(proxy_missing) or "OK"))
+    print(diagnostics.report())
     return int(bool(missing or not writable or not clients))
 
 
@@ -76,14 +78,14 @@ def install():
         print(message("Run the original AppImage to install it.",
                       "Для установки запусти исходный файл AppImage."), file=sys.stderr)
         return 1
-    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    destination = data / "nlmacro"
+    destination = install_dir()
     destination.mkdir(parents=True, exist_ok=True)
-    launcher = destination / "NLMacro-x86_64.AppImage"
+    launcher = destination / "nlmacro"
     icon = destination / "nlmacro.png"
     copy_atomic(resource("mmacro.png"), icon, 0o644)
-    copy_atomic(Path(image), launcher, 0o755)
-    register(launcher, icon, options=launcher_options())
+    copy_atomic(Path(image), destination / "NLMacro-x86_64.AppImage", 0o755)
+    copy_atomic(resource("nlmacro"), launcher, 0o755)
+    register(launcher, icon)
     return 0
 
 

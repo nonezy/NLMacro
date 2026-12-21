@@ -11,6 +11,68 @@ def keep_running():
 
 
 class SellGuardTests(TestCase):
+    def test_ultrawide_button_ignores_scenery_but_still_requires_the_blue_label(self):
+        for width, height in ((185, 41), (246, 53), (248, 54), (368, 54)):
+            tile = np.zeros((height, width, 3), np.uint8)
+            center = width // 2
+            tile[height//3:2*height//3, center-height:center+height] = (95, 160, 255)
+            # Scenery outside the text was read as "T Sell All 2" through the shop.
+            tile[:, width//6:width//6+3] = 255
+            tile[:, 5*width//6:5*width//6+3] = 255
+            with (self.subTest(size=(width, height)), patch.object(fishing.points, 'grab', return_value=tile),
+                  patch.object(fishing.ocr, 'read_word') as read):
+                read.side_effect = lambda rgb: 'T Sell All 2' if rgb[..., 0].max() > 200 else 'Sell All'
+                self.assertTrue(fishing.sell_page())
+                read.side_effect = None
+                for label in ('Buy All', 'Sell', 'Sell All 2', ''):
+                    read.return_value = label
+                    self.assertFalse(fishing.sell_page())
+                tile[:] = 0
+                tile[:, width//7:width//5] = (95, 160, 255)
+                read.return_value = 'Sell All'
+                self.assertFalse(fishing.sell_page())
+
+    def test_flarg_sell_choice_uses_checked_pointer_motion(self):
+        with (patch.object(fishing, 'fishing_shop_open', return_value=False),
+              patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing, 'sell_fish_option', return_value=(1720, 1256)),
+              patch.object(fishing, 'click_with_hover', return_value=True) as click,
+              patch.object(fishing, '_until', return_value=True)):
+            self.assertTrue(fishing.open_sell_dialogue(keep_running, Mock()))
+            click.assert_called_once_with((1720, 1256), keep_running, device_motion=True)
+
+    def test_transient_caption_miss_does_not_repeat_the_transaction(self):
+        with (patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing, 'sell_confirmation', return_value=None),
+              patch.object(fishing, 'sell_page', side_effect=[False, True]),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(fishing.points, 'centre', return_value=(1196, 1074)),
+              patch.object(fishing, 'confirm_up', return_value=((1024, 600), None)),
+              patch.object(fishing, 'click_with_hover', return_value=True) as click,
+              patch.object(fishing, 'answer', return_value=True)):
+            self.assertTrue(fishing.sell_all(keep_running, Mock()))
+            self.assertEqual([entry.args[0] for entry in click.call_args_list], [(1196, 1074), (1024, 600)])
+
+    def test_stop_during_caption_retry_never_clicks_or_reports_a_sale(self):
+        stopped = False
+
+        def stop(*_):
+            nonlocal stopped
+            stopped = True
+            return False
+
+        with (patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing, 'sell_confirmation', return_value=None),
+              patch.object(fishing, 'sell_page', return_value=False) as read,
+              patch.object(fishing, 'nap', side_effect=stop),
+              patch.object(fishing.points, 'centre', return_value=(1196, 1074)),
+              patch.object(fishing, 'click_with_hover') as click):
+            say = Mock()
+            self.assertFalse(fishing.sell_all(lambda: stopped, say))
+            read.assert_called_once()
+            click.assert_not_called()
+            say.assert_not_called()
+
     def test_only_bright_blue_sell_all(self):
         tile = np.zeros((41, 139, 3), np.uint8)
         with patch.object(fishing.points, 'grab', return_value=tile), patch.object(fishing.ocr, 'read_word') as read:

@@ -23,6 +23,10 @@ atexit.register(desktop.close)
 APP_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux"
 CONFIG_FILE = APP_DIR / "config.json"
 DEFAULTS = {"clicks": {}}
+class DialogError(RuntimeError):
+    """The game may still have a modal open. Stop before sending other input."""
+
+
 def _kind(value):
     return "bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else type(value).__name__
 
@@ -164,6 +168,12 @@ def move_to(x, y, settle=MOVE_DELAY_S, *, device_motion=False):
     return True
 
 
+def park_pointer(window):
+    """Keep the pointer clear of central prompts, the sidebar and player profiles."""
+    x, y, w, h = client_rect(window)
+    move_to(x + round(w * .18), y + round(h * .28), settle=.2, device_motion=True)
+
+
 def button(name, is_down):
     if is_down and stopped():
         raise NotFocused(tr("Выполнение остановлено"))
@@ -183,7 +193,7 @@ def type_term(term, clear=True):
         for _ in range(28):
             tap('backspace', 0.012, 0.012)
     for character in term.lower():
-        tap(character)
+        tap(desktop.text_key(character))
 
 
 def _mouse(flags, data=0, dx=0, dy=0):
@@ -577,10 +587,12 @@ def item_pass(biome_now, say=print, terms=(BR, SC)):
     paced(SETTLE_S)
     used, unseen = [], True
     if open_by_click('inventory', stopped) and not stopped() and select_items(stopped):
+        say("Инвентарь · предметы открыты")
         unseen = False
         for term in terms:
             if stopped():
                 break
+            say(f"Поиск предмета · {term}")
             slot = search_item(term, say, stopped, paced)        # reopens Inventory if Use shut it
             if slot is not None and not stopped() and press_use(slot, term, say, biome_now):
                 used.append(term)

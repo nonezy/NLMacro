@@ -73,7 +73,6 @@ class FishingRouteTests(unittest.TestCase):
                 self.assertFalse(fishing.flarg_prompt_visible())
 
     def test_lost_panel_restarts_from_spawn_without_another_sale(self):
-        self.enterContext(patch.object(fishing.game, "roblox_window", return_value=None))
         fisher = fishing.Fisher(vip=True, unequip_on_spawn=False, say=Mock())
         fisher.at_spot = True
         fisher.sell_pending = False
@@ -212,7 +211,6 @@ class FishingRouteTests(unittest.TestCase):
             click.assert_not_called()
 
     def test_walk_past_flarg_after_daily_rewards(self):
-        self.enterContext(patch.object(fishing.game, "roblox_window", return_value=None))
         for vip in (True, False):
             fisher = fishing.Fisher(vip=vip, say=Mock())
             with (self.subTest(vip=vip),
@@ -342,7 +340,8 @@ class FishingRouteTests(unittest.TestCase):
             sell.assert_not_called()
 
     def test_partial_sale_preserves_fish_count_and_closes_shop(self):
-        fisher = fishing.Fisher(say=lambda message: None)
+        record = Mock()
+        fisher = fishing.Fisher(say=lambda message: None, record=record)
         fisher.since_sell = 21
         with (patch.object(fisher, 'prepare_spawn', return_value=True),
               patch.object(fishing.game, 'align_camera', return_value=True),
@@ -356,6 +355,7 @@ class FishingRouteTests(unittest.TestCase):
             self.assertTrue(fisher.to_spot(keep_running))
             self.assertEqual(fisher.since_sell, 21)
             self.assertEqual(fisher.incomplete_sales, 1)
+            record.assert_called_once_with("sold", 1)
             close.assert_called_once()
             dialogue.assert_called_once_with(keep_running, fisher.say)
 

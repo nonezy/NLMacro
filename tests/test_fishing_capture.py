@@ -1,8 +1,11 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
+import desktop_config
 import fishing
 import game
 from linux_desktop import Window
@@ -68,3 +71,56 @@ class CaptureTests(TestCase):
               patch.object(fishing, "fast_click") as click):
             self.assertIsNone(fishing.reel(keep_running))
             click.assert_not_called()
+
+
+class SalePreferencesTests(TestCase):
+    def test_startup_switch_does_not_disable_periodic_or_full_bag_sale(self):
+        self.assertTrue(fishing.Fisher().sell_pending)
+        fisher = fishing.Fisher(sell_every=2, sell_on_start=False, sell_limit=1, say=Mock())
+        self.assertFalse(fisher.sell_pending)
+        fisher.pause = True
+        fisher.finish_catch(keep_running, "caught", 1)
+        self.assertFalse(fisher.sell_pending)
+        fisher.finish_catch(keep_running, "caught", 1)
+        self.assertTrue(fisher.sell_pending)
+        fisher = fishing.Fisher(sell_every=0, sell_on_start=False, sell_limit=1, say=Mock())
+        fisher.full_bag()
+        self.assertTrue(fisher.sell_pending)
+
+    def test_sale_limit_counts_groups_not_individual_fish(self):
+        with (patch.object(fishing, "result_state", return_value=None),
+              patch.object(fishing, "open_sell_dialogue", return_value=True),
+              patch.object(fishing, "enter_sell_tab", return_value=True),
+              patch.object(game, "handle_daily_rewards", return_value=True),
+              patch.object(fishing, "to_sell", return_value=True) as stock,
+              patch.object(fishing, "sell_all", return_value=True) as sale):
+            self.assertEqual(fishing.sell(keep_running, times=2, every=False), (2, True))
+            self.assertEqual(stock.call_count, 2)
+            self.assertEqual(sale.call_count, 2)
+
+    def test_no_invalid_limit_expands_to_unrestricted_sale(self):
+        for limit in (-1, 101, False, "3", 1.1):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                fishing.Fisher(sell_limit=limit)
+
+    def test_bad_limit_in_settings_does_not_restore_sell_all(self):
+        with TemporaryDirectory() as folder, patch.object(desktop_config, "CONFIG", Path(folder) / "settings.json"):
+            self.assertEqual(desktop_config.load()["sell_limit"], 0)
+            desktop_config.CONFIG.write_text('{"sell_limit": "2"}')
+            self.assertLess(desktop_config.load()["sell_limit"], 0)
+
+    def test_offer_limit_is_passed_to_the_shop_and_counter_resets(self):
+        for limit in (0, 1, 5, 100):
+            fisher = fishing.Fisher(sell_limit=limit, say=Mock())
+            fisher.since_sell = 10
+            with (self.subTest(limit=limit), patch.object(fisher, "prepare_spawn", return_value=True),
+                  patch.object(game, "align_camera", return_value=True), patch.object(fishing, "walk", return_value=True),
+                  patch.object(fishing, "nap", return_value=True), patch.object(fishing, "talked", return_value=True),
+                  patch.object(fishing, "sell", return_value=(1, True)) as sale,
+                  patch.object(fishing, "close_fishing_shop", return_value=True),
+                  patch.object(fishing, "close_flarg_dialogue", return_value=True),
+                  patch.object(fisher, "cast", return_value=True)):
+                self.assertTrue(fisher.step(keep_running))
+                sale.assert_called_once_with(keep_running, times=limit, every=limit == 0, say=fisher.say, income=None)
+                self.assertFalse(fisher.sell_pending)
+                self.assertEqual(fisher.since_sell, 0)

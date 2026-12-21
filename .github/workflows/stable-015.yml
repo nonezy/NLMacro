@@ -1,0 +1,33 @@
+name: Publish stable 0.1.5
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/stable-015.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce local AppImage and check SHA-256
+        run: |
+          mkdir -p "$RUNNER_TEMP/build"
+          bash packaging/repack_stable.sh "$RUNNER_TEMP/build"
+          cp "$RUNNER_TEMP/build"/NLMacro-0.1.5-x86_64.AppImage .
+          sha256sum -c packaging/015/NLMacro-0.1.5-x86_64.AppImage.sha256
+      - name: Run regression suite
+        run: |
+          ./NLMacro-0.1.5-x86_64.AppImage --appimage-extract >/dev/null
+          export PYTHONPATH="$PWD/squashfs-root/usr/lib/nlmacro"
+          squashfs-root/usr/python/bin/python3.12 -B -m unittest discover -s tests
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.5 --target "$GITHUB_SHA" --latest \
+            --title "NLMacro v0.1.5 Stable" --notes-file packaging/stable-015.md \
+            NLMacro-0.1.5-x86_64.AppImage packaging/015/NLMacro-0.1.5-x86_64.AppImage.sha256
