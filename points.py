@@ -38,6 +38,24 @@ FRAMES = {      # fixed-shape windows: (left, top, width) on a w x h client
 }
 
 
+# Exact client edges for the measured controls only. Keep partial layouts
+# out of _sizes() so they cannot become interpolation sources for other windows.
+_MEASURED = {
+    (2496, 1664): {
+        'mainInterfaceInventory': (9, 835, 73, 899),  # below Quests
+        'sellsFor': (577, 1168, 759, 1206),  # footer above the Sell button
+        'fishingMinigamePromptWindowRoot': (997, 1159, 1499, 1327),
+        'fishingMinigameFishButton': (1022, 1279, 1218, 1312),
+        'fishingMinigameIcon': (1450, 1280, 1474, 1304),  # centre above the pulsing tip
+        'fishingMinigameBarOuter': (1012, 1211, 1484, 1236),
+        'fishingMinigameCatchBarOuter': (1038, 1261, 1458, 1277),
+        'fishingMinigameResultHeaderLabel': (1046, 575, 1450, 635),
+        'fishingMinigameResultCloseIcon': (1427, 576, 1447, 596),
+        'fishingMinigameResultCloseButton': (1429, 578, 1445, 594),
+    },
+}
+
+
 def sizes():
     return list(_sizes())
 
@@ -72,6 +90,15 @@ def _result_box(name, ow, oh, size):
     return ow / 2 + (l - size[0] / 2) * k, oh / 2 + (t - size[1] / 2) * k, bw * k, bh * k
 
 
+def measured_box(name, rect):
+    """Return a measured control in screen coordinates, if this client size has one."""
+    x0, y0, cw, ch = rect
+    bounds = _MEASURED.get((cw, ch), {}).get(name)
+    if bounds is not None:
+        left, top, right, bottom = bounds
+        return x0 + left, y0 + top, x0 + right, y0 + bottom
+
+
 def rule_box(name):
     """(left, top, right, bottom) on screen from the stored boxes and scaling rules, or None with no Roblox window."""
     w = game.roblox_window()
@@ -80,6 +107,9 @@ def rule_box(name):
     x0, y0, cw, ch = game.client_rect(w)
     if cw <= 0 or ch <= 0:
         return None
+    measured = measured_box(name, (x0, y0, cw, ch))
+    if measured is not None:
+        return measured
     s = game.window_scale(w)
     own = (round(cw / s), round(ch / s))        # Roblox layout size, before DPI stretch
     size = own if own in _sizes() else _nearest(*own)
@@ -150,7 +180,9 @@ def _save():
 
 
 def _key(w):
-    return '%dx%d' % tuple(game.client_rect(w)[2:4])
+    # Existing profiles may contain offsets relative to the old, scaled boxes.
+    size = tuple(game.client_rect(w)[2:4])
+    return ('%dx%d' % size) + ('-measured' if size in _MEASURED else '')
 
 
 def forget(name=None):

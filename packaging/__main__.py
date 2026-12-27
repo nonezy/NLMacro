@@ -91,6 +91,9 @@ def install():
 
 def main():
     args = sys.argv[1:]
+    if args == ["--ui-controller"]:
+        from ui_controller import main as controller
+        return controller()
     if args == ["--doctor"]:
         return doctor()
     if args == ["--install"]:

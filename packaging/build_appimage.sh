@@ -40,6 +40,8 @@ install -m 644 "$project/mmacro.png" "$appdir/nlmacro.png"
 ln -s nlmacro.png "$appdir/.DirIcon"
 cp -- "$project"/{gui_points.json,mmacro.png,LICENSE,NOTICE,README.md,README.en.md} "$resources/"
 cp -r -- "$project/LICENSES" "$resources/"
+install -Dm644 -t "$resources/ui" "$project"/ui/{*.html,*.js,*.py,LICENSE.lucide}
+install -m 755 "$project/packaging/nlmacro" "$resources/nlmacro"
 install -m 755 "$tun2proxy" "$resources/.bin/tun2proxy-bin"
 install -m 644 "$project/.bin/tun2proxy-LICENSE" "$resources/.bin/tun2proxy-LICENSE"
 find "$appdir/usr" -depth -type d -name '__pycache__' -exec rm -rf -- {} +

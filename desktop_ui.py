@@ -50,6 +50,7 @@ class Window:
         self.feedback = tk.StringVar()
         self.biome = tk.StringVar(value="—")
         self.caught = tk.StringVar(value="0")
+        self.bag = 0
         self.sold = tk.StringVar(value="0")
         root.title("NLMacro")
         root.geometry("800x830")
@@ -193,6 +194,9 @@ class Window:
         self.click_choice.grid(row=10, column=1, sticky="w", pady=(5, 0))
         ttk.Label(play, text=tr("В фоне используется XTEST"), style="CardMuted.TLabel").grid(
             row=10, column=2, columnspan=2, sticky="w", pady=(5, 0))
+
+        ttk.Button(play, text=tr("Скорость действий"), command=self.edit_paces).grid(
+            row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
@@ -415,6 +419,26 @@ class Window:
         for key in desktop_config.BIOME_HOLDS.values():
             self.fields[key].set(value)
 
+    def edit_paces(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title(tr("Скорость действий"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        panel = ttk.Frame(dialog, padding=16)
+        panel.pack()
+        labels = (tr("Экипировка и снятие ауры"), "Memory Match", tr("Проверка квестов"),
+                  tr("Рыбалка и маршрут к воде"), tr("Маршрут к Flarg и продажа"), tr("Контроллеры биомов"))
+        speeds = (0., *desktop_config.PC_SPEEDS)
+        choices = (tr("Общий темп"), *(f"{v:.1f}×" for v in desktop_config.PC_SPEEDS))
+        for row, (key, label) in enumerate(zip(desktop_config.PACE_KEYS, labels)):
+            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))
+            menu = ttk.Combobox(panel, values=choices, state="readonly", width=16)
+            menu.current(speeds.index(float(self.fields[key].get())))
+            menu.bind("<<ComboboxSelected>>", lambda e, field=self.fields[key]: field.set(speeds[e.widget.current()]))
+            menu.grid(row=row, column=1, pady=4)
+        ttk.Button(panel, text=tr("Готово"), command=dialog.destroy).grid(row=len(labels), column=1, pady=(8, 0))
+        dialog.grab_set()
+
     def refresh_speed(self, *_):
         self.speed_label.set(tr("Темп ПК · {speed}×", speed=f"{self.speed_control.get():.1f}"))
 
@@ -503,6 +527,8 @@ class Window:
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
             settings["summary_minutes"] = int(settings["summary_minutes"])
             settings["pc_speed"] = self.speed_control.get()
+            for key in desktop_config.PACE_KEYS:
+                settings[key] = float(settings[key])
             settings.update(profiles.gameplay(settings))
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)
@@ -713,6 +739,7 @@ class Window:
         for value in (self.caught, self.sold):
             value.set("0")
         self.biome.set("—")
+        self.bag = 0
         self.session.run.start()
         self.session.refresh()
         self.last_error = None
@@ -806,6 +833,10 @@ class Window:
             self.session.refresh()
         if match := re.search(r"\bcatch n=(\d+)", line):
             self.caught.set(match[1])
+            if bag := re.search(r"bag=(\d+)/", line):
+                self.bag = int(bag[1])
+        if "sell_done " in line:
+            self.bag = 0
         if match := re.search(r"\bsell_(?:done|incomplete) sell_alls=(\d+)", line):
             self.sold.set(str(int(self.sold.get()) + int(match[1])))
 

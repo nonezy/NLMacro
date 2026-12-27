@@ -1295,6 +1295,9 @@ def close_fishing_shop(halt, say):
 def _box(area):
     if area != SELLS_FOR:
         return points.box(area)
+    window = game.roblox_window()
+    if window is not None and (price := points.measured_box(area, game.client_rect(window))):
+        return price
     a, b = points.box(PRODUCT_NAME), points.box('fishingShopSellAllButton')
     return None if a is None or b is None else (a[0], a[3], b[2], b[1])
 
@@ -1432,6 +1435,7 @@ def click_aura_control(box, halt):
     return not halt() and game.desktop.click_at(*at)
 
 
+@game.action_pace("aura")
 def close_aura_storage(halt, layout=None):
     """Close a recognized storage window and confirm it is gone."""
     layout = layout or aura_storage_layout()
@@ -1448,6 +1452,7 @@ def close_aura_storage(halt, layout=None):
             and nap(0.35, halt) and aura_storage_layout() is None)
 
 
+@game.action_pace("aura")
 def unequip_first_aura(halt, say):
     """Select the first Regular aura and wait for each button state before toggling it."""
     if halt():
@@ -1561,6 +1566,8 @@ class Fisher:
         self.sell_pending = sell_on_start
         self.unbarred = None        # cast already logged as lit with no bar
 
+    # The first cast can be part of the same step as a sale.
+    @game.action_pace("fishing")
     def cast(self, halt, *, approach=False):
         global peak, dipped
         if self.before_cast is not None and not self.before_cast():
@@ -1622,6 +1629,7 @@ class Fisher:
         self.line_out = False
         return not halt()
 
+    @game.action_pace("fishing")
     def prepare_spawn(self, halt):
         """Reset once and leave the character at spawn for the due controllers."""
         if not self.spawn_ready and not halt():

@@ -1,5 +1,15 @@
 # Building the x86-64 AppImage
 
+## Stable 0.1.5 hotfix
+
+Use the original [0.1.5 release](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5) and a recent `mksquashfs` with zstd support. The build verifies the base against its pinned SHA-256 before extraction and replaces the Python application, desktop view, launchers and documentation.
+
+```sh
+packaging/build_015_hotfix.sh "$HOME/Downloads/NLMacro-0.1.5-x86_64.AppImage" ./dist
+```
+
+## Building from scratch
+
 Install `uv`, a C compiler and Linux input headers. Use `uv python install 3.12.16` to install the relocatable Python distribution used for the build. Download the x86-64 binaries for [appimagetool](https://github.com/AppImage/appimagetool/releases/continuous) and [tun2proxy 0.8.7](https://github.com/tun2proxy/tun2proxy/releases/tag/v0.8.7) and mark them executable.
 
 ```sh

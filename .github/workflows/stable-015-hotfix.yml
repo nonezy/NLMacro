@@ -1,0 +1,71 @@
+name: Publish stable 0.1.5 hotfix
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/stable-015-hotfix.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: NLMacro-0.1.5-hotfix-x86_64.AppImage
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the published v0.1.5 runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.1.5 --pattern NLMacro-0.1.5-x86_64.AppImage --dir "$RUNNER_TEMP"
+      - name: Verify the base and build the hotfix
+        run: |
+          if ! command -v mksquashfs >/dev/null || ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y squashfs-tools xvfb xauth
+          fi
+          bash packaging/build_015_hotfix.sh "$RUNNER_TEMP/NLMacro-0.1.5-x86_64.AppImage" "$PWD"
+      - name: Check the release image, CLI and bundled files
+        run: |
+          sha256sum --check "$IMAGE.sha256"
+          "./$IMAGE" --appimage-extract >/dev/null
+          test "$(squashfs-root/AppRun --version)" = "NLMacro 0.1.5-hotfix"
+          squashfs-root/AppRun --help > "$RUNNER_TEMP/help.txt"
+          grep -F -- --version "$RUNNER_TEMP/help.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+
+          root = Path("squashfs-root")
+          share = root / "usr/share/nlmacro"
+          modules = sorted(Path(".").glob("*.py")) + [Path("packaging/__main__.py")]
+          with zipfile.ZipFile(root / "usr/lib/nlmacro.pyz") as archive:
+              assert sorted(archive.namelist()) == sorted(p.name for p in modules)
+              for p in modules:
+                  assert archive.read(p.name) == p.read_bytes(), p
+          for name in ("README.md", "README.en.md", "LICENSE", "NOTICE", "gui_points.json",
+                       "ui/index.html", "ui/app.js", "ui/menus.js", "ui/window.py",
+                       "ui/lucide.min.js", "ui/LICENSE.lucide"):
+              assert (share / name).read_bytes() == Path(name).read_bytes(), name
+          for p in Path("LICENSES").glob("*"):
+              assert (share / p).read_bytes() == p.read_bytes(), p
+          PY
+      - name: Run the regression suite with the bundled interpreter
+        run: |
+          export PYTHONPATH="$PWD/squashfs-root/usr/lib/nlmacro"
+          squashfs-root/usr/python/bin/python3.12 -B -m unittest discover -s tests
+      - name: Check the local UI and exercise its controller without a game
+        run: |
+          node --check ui/app.js
+          node --check ui/menus.js
+          xvfb-run -a -s '-screen 0 2496x1664x24 -nolisten tcp' python3 tests/verify_ui_controller.py squashfs-root/AppRun
+      - name: Publish stable hotfix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.5-hotfix --target "$GITHUB_SHA" --latest \
+            --title "NLMacro v0.1.5 Hotfix" --notes-file packaging/stable-015-hotfix.md \
+            "$IMAGE" "$IMAGE.sha256"

@@ -1,5 +1,6 @@
 """MMacro's screen recognition and inventory routines, adapted to Hyprland."""
 import atexit
+from contextlib import contextmanager
 import difflib
 import json
 import math
@@ -89,10 +90,12 @@ def _presence(line):
 
 STEP_DELAY = 0.06
 SETTLE_S = 0.3
-PACE = 1.0               # PC speed: 0.6 fast to 2 potato
+PACE = 1.0               # menu delay scale
 MOUSE_PACE = 1.0         # mouse travel scale
 WAIT_FLOOR = 0.6         # shorter waits miss late drawing
 LIMIT = 1.0              # show-wait scale, never under 1
+ACTION_SPEEDS = {}
+
 
 def paced(s):
     _sleep(s * PACE)
@@ -105,8 +108,28 @@ def held(s):
 
 def set_pace(base):
     global PACE, LIMIT, MOUSE_PACE
-    PACE, MOUSE_PACE = max(WAIT_FLOOR, base), base
-    LIMIT = max(1.0, PACE)
+    if type(base) not in (int, float) or not .5 <= base <= 2:
+        raise ValueError("Invalid UI timing factor")
+    PACE, MOUSE_PACE, LIMIT = max(WAIT_FLOOR, base), float(base), max(1., base)
+
+
+@contextmanager
+def action_pace(action):
+    """Temporarily change menu timing on the single game input thread."""
+    global PACE, MOUSE_PACE, LIMIT
+    speed = ACTION_SPEEDS.get(action)
+    if speed is None:
+        yield
+        return
+    if type(speed) not in (int, float) or not .5 <= speed <= 2:
+        raise ValueError("Invalid action speed")
+    previous = PACE, MOUSE_PACE, LIMIT
+    set_pace(1 / speed)
+    try:
+        yield
+    finally:
+        PACE, MOUSE_PACE, LIMIT = previous
+
 
 MOVE_DELAY_S = 0.10
 INVENTORY_TITLE = (0.46, 0.262, 0.54, 0.29)

@@ -17,7 +17,7 @@ import private_server
 from runtime_paths import launcher_command
 from sober_launch import SOBER
 
-SIZES = ("Auto", "1280x720", "1600x900", "1920x1080")
+SIZES = ("Auto", "1280x720", "1600x900", "1920x1080", "2496x1664")
 CLIENTS = {"nightcap": NIGHTCAP_APP_ID, "sober": SOBER}
 PID_KEY = "NLMACRO_WINDOW_PID"
 CLIENT_KEY = "NLMACRO_WINDOW_CLIENT"

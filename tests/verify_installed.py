@@ -20,8 +20,8 @@ def verify(image):
             env.pop(key, None)
         control = root / "rt/mmacro-linux/control.sock"
         control.parent.mkdir(mode=0o700, parents=True)
-        folder = data / "nlmacro-beta"
-        launcher = folder / "nlmacro-beta"
+        folder = data / "nlmacro"
+        launcher = folder / "nlmacro"
 
         def call(*args, expected=0):
             result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=40)
@@ -29,7 +29,7 @@ def verify(image):
             return result.stdout
 
         call(image, "--appimage-extract-and-run", "--install")
-        entry = (data / "applications/nlmacro-beta.desktop").read_text()
+        entry = (data / "applications/mmacro-linux.desktop").read_text()
         assert f'Exec="{launcher}" gui\n' in entry
         assert os.access(launcher, os.X_OK)
         temp_files = set(tmp.iterdir())

@@ -437,7 +437,8 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             if _DESKTOP_PROGRESS:
                 show("stage", destination.activity)
             try:
-                destination.visit(halt, report)
+                with game.action_pace(destination.activity):
+                    destination.visit(halt, report)
             except game.DialogError as exc:
                 return str(exc)
             if fisher is not None:
@@ -485,21 +486,22 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 due[term] = time.monotonic() + RETRY
                 report(tr("Пропускаю контроллер: окно результата рыбалки ещё открыто."))
                 continue
-            game.INTERRUPT = controller_interrupted
-            try:
-                got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
-                if term in got:
-                    record("br" if term == game.BR else "sc")
-                    if notifier and not halt():
-                        notifier.emit_controller(term)
-            except NotFocused:
-                if halt() or game.desktop.foreground() is None:
-                    raise
-                got = ()
-            finally:
-                game.INTERRUPT = halt
-                if not halt() and game.desktop.foreground() is not None:
-                    game.close_inventory()
+            with game.action_pace("controllers"):
+                game.INTERRUPT = controller_interrupted
+                try:
+                    got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
+                    if term in got:
+                        record("br" if term == game.BR else "sc")
+                        if notifier and not halt():
+                            notifier.emit_controller(term)
+                except NotFocused:
+                    if halt() or game.desktop.foreground() is None:
+                        raise
+                    got = ()
+                finally:
+                    game.INTERRUPT = halt
+                    if not halt() and game.desktop.foreground() is not None:
+                        game.close_inventory()
             # A hold before Use leaves the item due. A confirmed roll may itself start a hold.
             if term in got or not controller_interrupted():
                 due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
@@ -518,7 +520,8 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         fisher.pause = bool(term or destination)
         if _DESKTOP_PROGRESS:
             show("stage", "fishing" if fisher.at_spot else "flarg" if fisher.sell_pending else "route")
-        progressed = fisher.step(halt, wait=2)
+        with game.action_pace("sale" if not fisher.at_spot and fisher.sell_pending else "fishing"):
+            progressed = fisher.step(halt, wait=2)
         if fisher.failure:
             return tr("Рыбалка остановлена: {reason}", reason=fisher.failure)
         if progressed:
@@ -553,6 +556,7 @@ def run_instance(args, stop, log, webhook=None, events=(), *, watch_chat=False):
             say(tr("Макрос уже запущен."))
             return 1
         game.set_pace(1 / args.pc_speed)
+        game.ACTION_SPEEDS = getattr(args, "action_speeds", {})
         if args.pc_speed != 1:
             say(tr("Темп ПК · {speed}×", speed=f"{args.pc_speed:.1f}"))
         sock_path.unlink(missing_ok=True)
@@ -717,6 +721,8 @@ def main():
     args.record_stats = args.mode == "run" and not args.no_stats and device["record_stats"]
     if args.pc_speed is None:
         args.pc_speed = device["pc_speed"]
+    args.action_speeds = {action: device.get(f"pace_{action}") or args.pc_speed
+                          for action in desktop_config.PACE_ACTIONS}
     if args.wait is None:
         args.wait = 0 if args.mode == "diagnostics" else 30
     if args.mode == "diagnostics":

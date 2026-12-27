@@ -17,6 +17,13 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Экипировка и снятие ауры": "Equip and unequip aura",
+    "Проверка квестов": "Quest Board check",
+    "Рыбалка и маршрут к воде": "Fishing and route to water",
+    "Маршрут к Flarg и продажа": "Route to Flarg and selling",
+    "Контроллеры биомов": "Biome controllers",
+    "Скорость действий": "Action speeds",
+    "Общий темп": "Use PC speed",
     "Клики Hyprland": "Hyprland clicks",
     "В фоне используется XTEST": "Background mode uses XTEST",
     "Для кликов ydotool установи ydotool и запусти ydotoold.":

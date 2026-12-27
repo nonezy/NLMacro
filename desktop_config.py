@@ -10,7 +10,10 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "m
 KEYBOARD_LAYOUTS = ("QWERTY", "QWERTZ")
 CLICK_ENGINES = ("evdev", "ydotool")
 LANGUAGES = {"ru": "Русский", "en": "English"}
+THEMES = ("dark", "light")
 PC_SPEEDS = tuple(step / 10 for step in range(5, 21))
+PACE_ACTIONS = ("aura", "memory", "board", "fishing", "sale", "controllers")
+PACE_KEYS = tuple(f"pace_{action}" for action in PACE_ACTIONS)
 QUEST_KINDS = {
     "aura": "Охота за аурами",
     "biome": "Прорыв в биоме",
@@ -69,8 +72,10 @@ DEFAULTS = {
     "desktop_mode": "auto",
     "click_engine": "evdev",
     "language": "ru",
+    "theme": "dark",
     "keyboard_layout": "QWERTY",
     "pc_speed": 1.0,
+    **dict.fromkeys(PACE_KEYS, 0.0),  # Zero inherits the device speed when a session starts.
     "fishing": True,
     "record_stats": True,
     "memory_match": False,
@@ -154,8 +159,11 @@ def load():
         settings["keyboard_layout"] = DEFAULTS["keyboard_layout"]
     if settings["language"] not in LANGUAGES:
         settings["language"] = DEFAULTS["language"]
-    if settings["pc_speed"] not in PC_SPEEDS:
-        settings["pc_speed"] = DEFAULTS["pc_speed"]
+    if settings["theme"] not in THEMES:
+        settings["theme"] = DEFAULTS["theme"]
+    for key in ("pc_speed", *PACE_KEYS):
+        speed = saved.get(key)
+        settings[key] = float(speed) if type(speed) in (int, float) and speed in PC_SPEEDS else DEFAULTS[key]
     if settings["anti_afk_interval"] < 1:
         settings["anti_afk_interval"] = DEFAULTS["anti_afk_interval"]
     if settings["summary_minutes"] not in SUMMARY_MINUTES:
@@ -163,10 +171,25 @@ def load():
     return settings
 
 
+def save_appearance(language, theme):
+    """Persist only appearance changes, preserving other options on disk."""
+    if not isinstance(language, str) or language not in LANGUAGES or theme not in THEMES:
+        raise ValueError("Invalid language or theme")
+    current = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.is_file() else load()
+    if not isinstance(current, dict):
+        raise ValueError("Invalid configuration")
+    if current.get("language") != language or current.get("theme") != theme:
+        write_json(CONFIG, {**current, "language": language, "theme": theme})
+
+
 def save(settings):
     interval = settings.get("anti_afk_interval", DEFAULTS["anti_afk_interval"])
     if type(interval) is not int or interval < 1:
         raise ValueError("anti_afk_interval must be a positive integer")
+    for key in PACE_KEYS:
+        speed = settings.get(key, 0.)
+        if type(speed) not in (int, float) or (speed != 0 and speed not in PC_SPEEDS):
+            raise ValueError(f"Invalid menu speed for {key}")
     write_json(CONFIG, settings)
 
 
