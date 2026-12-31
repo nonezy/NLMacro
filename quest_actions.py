@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from biome_names import OFFERINGS, base_biome
-from event_actions import POTIONS, PRODUCTS, message
+from event_actions import message
 from event_inventory import click, read, wait
 import fishing
 import game
@@ -34,9 +34,16 @@ from quest_routes import (
 )
 
 
-DELIVERABLES = {item.casefold(): item for item in
-                (*POTIONS, *PRODUCTS, *(values[1] for values in OFFERINGS.values()))
-                if re.fullmatch(r"[a-zA-Z ]+", item)}
+# Only single-item handovers with a measured route. Delivery I needs two
+# stacks and Delivery III goes to the travelling merchant Mari.
+DELIVERIES = {
+    "delivery ii": ("Eternal Flame", "Stella"),
+    "delivery iv": ("Potion of Bound", "Lime"),
+    "delivery v": ("Warp Potion", "Jake"),
+}
+DELIVERY_HEADERS = ("delivery",)
+RESONANCE_HEADERS = ("resonanceof", "resononceof")
+QUEST_HEADERS = DELIVERY_HEADERS + RESONANCE_HEADERS
 OPTIONS = ("auto_delivery", "auto_resonance", "auto_chalice")
 
 
@@ -61,34 +68,43 @@ class Task:
     number: str = ""
 
 
-def _resonance_task(title, objective):
+def _offering_names(item):
+    """Exact alternatives for the same offering in the game and quest list."""
+    if item in ("NULL", "NULL?"):
+        return ("NULL", "NULL?")
+    if item in ("Curruptaine", "Corruptaine"):
+        return ("Curruptaine", "Corruptaine")
+    return (item,)
+
+
+def _resonance_title(title, canonical):
+    # RapidOCR reads lowercase a as o and sometimes the initial D as O.
+    key = canonical.replace(" ", "")
+    return title in (key, key.replace("a", "o")) or (
+        key == "resonanceofdarkness" and title == "resononceofoorkness")
+
+
+def _resonance_task(title, objective, number):
     """Recognize full sentences only. A card on the board has no progress bar."""
     for biome, (suffix, item, _, _) in OFFERINGS.items():
         if not suffix:
             continue
         canonical = "resonance of " + suffix.casefold()
-        key = canonical.replace(" ", "")
-        # In this typeface RapidOCR reads lowercase a as o, and sometimes
-        # the initial D of Darkness as O. Match only whole known titles.
-        printed = key.replace("a", "o")
-        if title not in (key, printed) and not (biome == "NULL" and title == "resononceofoorkness"):
+        if not _resonance_title(title, canonical):
             continue
-        name = item.casefold().replace(" ", "")
-        if biome == "NULL":
-            name = r"null\??"
-        plain = rf'-?offer(?:x?1)?("?){name}\1to(?:the)?grailofresonance'
-        if re.fullmatch(plain, objective):
-            return Task(canonical, item, biome=biome)
-        # Only accept a font-specific spelling as part of the corresponding
-        # quoted sentence. The final in-game x1 prompt still requires the
-        # exact item independently, with no spelling substitutions.
-        printed_line = rf'-?offer"{name.replace("a", "o")}"tothegroilofresononce'
-        if title != key and re.fullmatch(printed_line, objective):
-            return Task(canonical, item, biome=biome)
+        for label in _offering_names(item):
+            name = re.escape(label.casefold().replace(" ", ""))
+            plain = rf'-?offer(?:x?1)?("?){name}\1to(?:the)?grailofresonance'
+            # Only accept font substitutions in the matching quoted sentence.
+            # The final Offer prompt still requires an exact item name.
+            printed = rf'-?offer"{name.replace("a", "o")}"tothegroilofresononce'
+            if re.fullmatch(plain, objective) or (title != canonical.replace(" ", "")
+                                                 and re.fullmatch(printed, objective)):
+                return Task(canonical, item, biome=biome, number=number)
         return None
 
 
-def parse_tasks(lines, *, completed=False):
+def parse_tasks(lines, *, completed=False, headers=QUEST_HEADERS):
     """Require the title, exact task and its own explicit 0/1 or 1/1 bar."""
     lines = [" ".join(s.casefold().split()) for s in lines]
     tasks = set()
@@ -99,9 +115,18 @@ def parse_tasks(lines, *, completed=False):
             continue
         # RapidOCR can join words on long lines.
         compact = title.replace(" ", "")
-        delivery = re.fullmatch(r"delivery(i|ii|iii|iv|v)", compact)
-        if not delivery and not compact.startswith(("resonanceof", "resononceof")):
+        if not compact.startswith(headers):
             continue
+        # Delivery Il is an observed OCR spelling of II. Only accept it
+        # with II's exact Eternal Flame objective and recipient.
+        if compact == "deliveryil":
+            compact = "deliveryii"
+        delivery = re.fullmatch(r"delivery(i|ii|iii|iv|v)", compact)
+        if delivery:
+            title = "delivery " + delivery[1]
+            if title not in DELIVERIES:
+                continue
+
         for n in (1, 2):
             if i + n + 1 >= len(lines):
                 break
@@ -113,14 +138,14 @@ def parse_tasks(lines, *, completed=False):
             after = i + n + 2
             if after < len(lines) and re.fullmatch(r"\d+\s*/\s*\d+", lines[after]):
                 continue
+            objective = match[1].replace(" ", "")
             if delivery:
-                give = re.fullmatch(r"give(?:x?1)?([a-z]+)to(lime|stella|jake)", match[1].replace(" ", ""))
-                if give:
-                    items = [item for name, item in DELIVERABLES.items() if name.replace(" ", "") == give[1]]
-                    if len(items) == 1:
-                        tasks.add(Task("delivery " + delivery[1], items[0], npc=give[2].title(), number=number))
+                item, npc = DELIVERIES[title]
+                name = re.escape(item.casefold().replace(" ", ""))
+                if re.fullmatch(rf'-?give(?:x?1)?("?){name}\1to{npc.casefold()}', objective):
+                    tasks.add(Task(title, item, npc=npc, number=number))
                 continue
-            task = _resonance_task(compact, match[1].replace(" ", ""))
+            task = _resonance_task(compact, objective, number)
             if task:
                 tasks.add(task)
     return tasks
@@ -141,9 +166,6 @@ def _task_lines(image, *, separate_lines=False):
             elif (re.match(r'^-?offer"lcicle"to', compact)
                   and _isolated_word(image, polygon, 1) == '"icicle"'):
                 text = compact.replace('"lcicle"', '"icicle"', 1)
-            elif (re.fullmatch(r"givelcicleto(lime|stella|jake)\.?", compact)
-                  and _isolated_word(image, polygon, 1, word_count=4) == "icicle"):
-                text = compact.replace("lcicle", "icicle", 1)
         frost = re.fullmatch(r"offer(x?1)?lcicleto(the)?grailofresonance\.?", compact)
         if frost and confidence >= .85:
             count = (frost[1] + " ") if frost[1] else ""
@@ -194,7 +216,7 @@ def _quest_progress(row, invert):
     return ""
 
 
-def _card_tasks(image, rows, separate):
+def _card_tasks(image, rows, separate, *, headers=QUEST_HEADERS):
     """Never borrow an objective or progress bar from the next card."""
     h, w = image.shape[:2]
     pending, done = set(), set()
@@ -204,32 +226,30 @@ def _card_tasks(image, rows, separate):
             continue
         row = cv2.resize(image[y:stop], (633, 77), interpolation=cv2.INTER_CUBIC)
         title = "".join(_row_word(row[2:32, 21:553]).casefold().split())
-        if not title.startswith(("delivery", "resonanceof", "resononceof")):
+        if not title.startswith(headers):
             continue
         count = _quest_progress(row, separate)
         if not count:
-            if title.startswith("delivery"):
-                return None
-            continue
-        lines = _task_lines(row[:58, 15:613], separate_lines=separate) + [count]
-        tasks = parse_tasks(lines, completed=count == "1/1")
-        # A second, unreadable delivery must not make the first look unique.
-        if title.startswith("delivery"):
-            if len(tasks) != 1:
-                return None
-            task, = tasks
-            # Two identical rows on one page are still two candidates. An
-            # unreadable or inconsistent suffix must not collapse them into one.
-            expected = task.title.replace(" ", "") + ("#" + task.number if task.number else "")
-            if not task.npc or title != expected or task in pending or task in done:
-                return None
-        elif any(task.npc for task in tasks):
             return None
-        (pending if count == "0/1" else done).update(tasks)
+        lines = _task_lines(row[:58, 15:613], separate_lines=separate) + [count]
+        tasks = parse_tasks(lines, completed=count == "1/1", headers=headers)
+        # An unreadable or duplicate card cannot make a neighbouring quest unique.
+        if len(tasks) != 1:
+            return None
+        task, = tasks
+        base, marker, number = title.partition("#")
+        if task in pending or task in done or bool(marker) != bool(task.number) or number != task.number:
+            return None
+        if task.npc:
+            if base != task.title.replace(" ", "") and not (base == "deliveryil" and task.title == "delivery ii"):
+                return None
+        elif not _resonance_title(base, task.title):
+            return None
+        (pending if count == "0/1" else done).add(task)
     return pending, done
 
 
-def _same_quest_page(area, halt):
+def _same_quest_page(area, halt, *, headers=QUEST_HEADERS):
     """Two reads must agree on every row, including completed tasks."""
     reads = []
     for separate in (False, True):
@@ -238,15 +258,16 @@ def _same_quest_page(area, halt):
         image = game.grab(area)
         rows = _quest_rows(image)
         if rows:
-            cards = _card_tasks(image, rows, separate)
+            cards = _card_tasks(image, rows, separate, headers=headers)
             if cards is None:
                 return None
             pending, done = cards
         else:
             lines = _task_lines(image, separate_lines=separate)
-            pending, done = parse_tasks(lines), parse_tasks(lines, completed=True)
-            headers = sum("".join(line.casefold().split()).startswith("delivery") for line in lines)
-            if headers != sum(bool(q.npc) for group in (pending, done) for q in group):
+            pending = parse_tasks(lines, headers=headers)
+            done = parse_tasks(lines, completed=True, headers=headers)
+            titles = sum("".join(line.casefold().split()).startswith(headers) for line in lines)
+            if titles != len(pending) + len(done):
                 return None
         reads.append((rows, pending, done))
 
@@ -261,8 +282,8 @@ def _same_quest_page(area, halt):
     return after
 
 
-def _visible_tasks(window, area, halt, shown):
-    first = _same_quest_page(area, halt)
+def _visible_tasks(window, area, halt, shown, *, headers=QUEST_HEADERS):
+    first = _same_quest_page(area, halt, headers=headers)
     if first is None or halt():
         return None
     rows, pending, done = first
@@ -280,7 +301,7 @@ def _visible_tasks(window, area, halt, shown):
         game.desktop.scroll(-5)
         if not fishing.wait_seconds(.36, halt) or not shown() or halt():
             return None
-        last = _same_quest_page(area, halt)
+        last = _same_quest_page(area, halt, headers=headers)
         if last is None or not last[0]:
             return None
         # A clipped last row after scrolling leaves a possible second delivery unseen.
@@ -296,7 +317,7 @@ def _visible_tasks(window, area, halt, shown):
             fishing.wait_seconds(.2, halt)
 
 
-def _tasks(halt, *, completed=False):
+def _tasks(halt, *, completed=False, headers=QUEST_HEADERS):
     button = questboard.quests_button()
     window = game.desktop.require_foreground()
 
@@ -310,7 +331,7 @@ def _tasks(halt, *, completed=False):
             return set()
         raise game.DialogError(message("Не удалось открыть Quests.", "Could not open Quests."))
     area = game.client_box((.40, .25, .75, .75))
-    pair = _visible_tasks(window, area, halt, shown)
+    pair = _visible_tasks(window, area, halt, shown, headers=headers)
     if not halt() and not (click(button, halt, shown) and wait(lambda: not shown(), halt)):
         raise game.DialogError(message("Закрой окно Quests.", "Close the Quests window."))
     if not pair or halt():
@@ -324,8 +345,15 @@ def _has_item(item, halt, report):
     try:
         if not game.open_by_click("inventory", halt) or not game.select_items(halt):
             return False
-        slot = game.search_item(item.lower(), report, halt, game.paced, tries=1)
-        return slot is not None and not halt() and game.find_item(item.lower())[0] == slot
+        # The inventory search accepts letters and spaces. Omit the
+        # question mark in NULL? and verify the full resulting slot twice.
+        for term in dict.fromkeys(label.lower().rstrip("?") for label in _offering_names(item)):
+            if halt():
+                return False
+            slot = game.search_item(term, report, halt, game.paced, tries=1)
+            if slot is not None:
+                return not halt() and game.find_item(term)[0] == slot
+        return False
     finally:
         if not halt() and game.inventory_shown() and not game.close_inventory():
             raise game.DialogError(message("Закрой инвентарь.", "Close the inventory."))
@@ -796,9 +824,6 @@ def _choice(task):
     matches = []
     for polygon, text, confidence in rows or []:
         label = " ".join(text.lower().split()).strip(" .!?")
-        if (task.item == "Icicle" and "lcicle" in label and confidence >= .85
-                and _icicle_word(image, polygon, label)):
-            label = label.replace("lcicle", "icicle")
         if confidence < .85 or not re.fullmatch(
                 rf"(?:give|deliver|hand over) (?:the |1 |x1 )?{re.escape(task.item.lower())}"
                 rf"(?: to {task.npc.lower()})?", label):
@@ -812,6 +837,9 @@ def _choice(task):
 
 def _deliver(task, halt, window):
     """None means no prompt was ever seen. After E no outcome permits a retry."""
+    if DELIVERIES.get(task.title) != (task.item, task.npc):
+        return False
+
     def at_npc():
         rgb = game.grab(game.client_box((.20, .20, .80, .80)))
         return proximity.prompt(rgb, "e", task.npc, "Talk")
@@ -861,7 +889,7 @@ def _visit_delivery(task, vip, halt, report):
             report(message("Маршрут прерван до проверки подсказки. Повтора не будет.",
                            "Route interrupted before prompt verification. No retry."))
             return
-        tasks = _tasks(halt)
+        tasks = _tasks(halt, headers=DELIVERY_HEADERS)
         if task not in tasks or sum(bool(q.npc) for q in tasks) != 1:
             report(message("Задание изменилось. Пропускаю.", "Quest changed. Skipping."))
             return
@@ -886,9 +914,8 @@ def _visit_delivery(task, vip, halt, report):
 
 def prompt_matches(lines, item):
     text = "".join("".join(lines).casefold().split()).replace("×", "x")
-    if item == "NULL" and text == "x1null?requiredoffer":
-        return True
-    return text == "x1" + "".join(item.casefold().split()) + "requiredoffer"
+    return any(text == "x1" + "".join(label.casefold().split()) + "requiredoffer"
+               for label in _offering_names(item))
 
 
 def _covered_arrival(rgb, keycap):
@@ -900,9 +927,10 @@ def _covered_arrival(rgb, keycap):
         return False
     top = "".join(labels[0].casefold().split()).replace("×", "x")
     for _, name, _, _ in OFFERINGS.values():
-        prefix = "x1" + "".join(name.casefold().split())
-        if top.startswith(prefix + "req") and (prefix + "required").startswith(top):
-            return True
+        for label in _offering_names(name):
+            prefix = "x1" + "".join(label.casefold().split())
+            if top.startswith(prefix + "req") and (prefix + "required").startswith(top):
+                return True
     return False
 
 
@@ -962,7 +990,7 @@ def _offer_prompt(rgb, item=None, *, vip=False):
 def _offer_receipt(item):
     """Distinguish named receipts from the game's generic Grail toast."""
     lines = read(game.client_box((.77, .35, 1, .9)))
-    name = r"null\??" if item == "NULL" else re.escape(item.lower())
+    name = "(?:" + "|".join(re.escape(label.lower()) for label in _offering_names(item)) + ")"
     named = re.compile(rf"(?:you )?(?:successfully )?offered (?:x1 |1 )?{name}"
                        r"(?: to the grail of resonance)?[.!]?")
     item_offered = any(named.fullmatch(line) for line in lines)
@@ -977,11 +1005,11 @@ def _offer_receipt(item):
     bodies = [i for i, line in enumerate(folded) if line == body or
               (line and i + 1 < len(folded) and line + folded[i+1] == body)]
     required = game.fold("Item Required")
-    missing = game.fold(f"You don't have {item}")
-    if required in folded or missing in folded:
+    missing = {game.fold(f"You don't have {label}") for label in _offering_names(item)}
+    missing_at = [i for i, line in enumerate(folded) if line in missing]
+    if required in folded or missing_at:
         if (not item_offered and title not in folded and not bodies
-                and folded.count(required) == folded.count(missing) == 1
-                and folded.index(missing) == folded.index(required) + 1):
+                and folded.count(required) == 1 and missing_at == [folded.index(required) + 1]):
             return "missing"
         return "unclear"
     if item_offered:
@@ -1056,8 +1084,17 @@ def _confirmed(task, halt, *, on_offered=None):
             # A receipt is enough for the buff, but only 1/1 confirms a quest.
             if _offered(task.item) and on_offered is not None:
                 on_offered()
-        return task in _tasks(halt, completed=True)
+        return task in _tasks(halt, completed=True, headers=DELIVERY_HEADERS if task.npc else RESONANCE_HEADERS)
     return wait(lambda: _offered(task.item), halt)
+
+
+def _unique_resonances(tasks):
+    """Never let one numbered quest silently replace a second for the same biome."""
+    matches = {}
+    for task in tasks:
+        if task.biome:
+            matches[task.biome] = None if task.biome in matches else task
+    return {name: task for name, task in matches.items() if task is not None}
 
 
 class QuestActions:
@@ -1118,9 +1155,10 @@ class QuestActions:
 
     def _scan(self, halt, report):
         self.scan = False
-        tasks = _tasks(halt)
+        headers = (DELIVERY_HEADERS if self.delivery else ()) + (RESONANCE_HEADERS if self.resonance else ())
+        tasks = _tasks(halt, headers=headers)
         if self.resonance:
-            self.pending = {q.biome: q for q in tasks if q.biome}
+            self.pending = _unique_resonances(tasks)
         if self.delivery:
             candidates = [q for q in tasks if q.npc]
             if len(candidates) == 1:
@@ -1155,17 +1193,18 @@ class QuestActions:
             # Never discard the departure quest on a weather change. The new
             # biome needs its own 0/1 task or an explicit Auto Chalice selection.
             if self.resonance and (name in self.pending or name != departure.biome):
-                active = _tasks(halt)
+                active = _unique_resonances(_tasks(halt, headers=RESONANCE_HEADERS))
                 if halt():
                     return None
                 if self.biome() != name:
                     continue
-                if name in self.pending and self.pending[name] not in active:
+                if name in self.pending and self.pending[name] != active.get(name):
                     self.pending.pop(name)
                     self.skipped = name
                     report(message("Задание изменилось. Пропускаю.", "Quest changed. Skipping."))
                     return None
-                self.pending.update((q.biome, q) for q in active if q.biome)
+                for biome, quest in active.items():
+                    self.pending.setdefault(biome, quest)
             task = self._target(name)
             if task is None:
                 report(f"{name} · " + message("нет активного задания или разрешения Auto Chalice.",

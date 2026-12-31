@@ -100,7 +100,11 @@ class WalkTests(TestCase):
         self.tap.assert_not_called()
 
     def deliver(self, npc):
-        task = qa.Task("delivery iv", "Icicle", npc=npc)
+        task = {
+            "Stella": qa.Task("delivery ii", "Eternal Flame", npc="Stella"),
+            "Lime": qa.Task("delivery iv", "Potion of Bound", npc="Lime"),
+            "Jake": qa.Task("delivery v", "Warp Potion", npc="Jake"),
+        }[npc]
         self.tasks.return_value = {task}
         qa._visit_delivery(task, False, self.halt, self.report)
 
@@ -114,7 +118,7 @@ class WalkTests(TestCase):
         self.confirm.assert_called_once()
 
     def test_new_task_blocks_retry_at_destination(self):
-        self.tasks.side_effect = [{qa.Task("delivery iv", "Icicle", npc="Lime")}, set()]
+        self.tasks.side_effect = [{qa.Task("delivery iv", "Potion of Bound", npc="Lime")}, set()]
         self.deliver("Lime")
         self.assertEqual(self.spawn.call_count, 2)
         self.tap.assert_not_called()

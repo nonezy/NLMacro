@@ -103,11 +103,14 @@ def cannot_fish(crop, W, H):
 
 def blocked(text):
     """Veto an unavailable selector even if OCR split the warning across lines."""
+    if "code=403" in compact(text):
+        return True
     normalized = re.sub(r"[^a-z]", "", text.casefold())
     return any(token in normalized for token in (
         "unstable", "recharg", "insufficient", "cannot", "notenough", "locked",
         "cooldown", "notready", "unavailable", "alreadyused", "failed", "error",
         "wait", "disconnect", "cantuse", "disabled", "inprogress", "notavailable",
+        "sendingrequest", "requestsent", "rejected", "unchanged",
     ))
 
 
@@ -115,6 +118,23 @@ def names_drive(line, drive):
     """Accept lost OCR spaces between known words, never a partial or repeated name."""
     pattern = r"\s*".join(re.escape(word) for word in drive.casefold().split())
     return len(re.findall(r"(?<![\w-])" + pattern + r"(?![\w-])", line)) == 1
+
+
+def ready_text(text):
+    # Overlapping boxes sometimes read the S at the start of SELECTOR twice.
+    # _selector_rows verifies the combined crop before relying on that result.
+    return compact(READY) in compact(text.replace("biomes selector", "biome selector"))
+
+
+def confirmation_text(text, drive):
+    """The right-hand log counts available Drives alongside the selected one."""
+    # The log's "available." often falls after a line from the dialogue.
+    if "available" in text:
+        text = re.sub(r"\b(?:[1-9]\s*drives\s*are|1\s*drive\s*is)(?:\s*available)?\b", "", text, count=1)
+    words = compact(text)
+    return (words.count("drive") == 1 and names_drive(text, drive)
+            and words.count("areyousure") == words.count("confirm") == words.count("cancel") == 1
+            and (not ready_text(text) or words.count("youhaveselected") == 1))
 
 
 def _detected(img):
@@ -127,6 +147,62 @@ def _detected(img):
         r, b = np.ceil(xy.max(axis=0)).astype(int)
         text = " ".join(raw.casefold().split())
         yield text, tuple(map(int, (l, t, r, b))), score
+
+
+def _selector_rows(img):
+    """Join fragments only within one line and only for known menu labels."""
+    rows = list(_detected(img))
+    choices = {compact(word) for word in DRIVES} | {"areyousure", "areyousure?"}
+    i = 0
+    while i < len(rows):
+        line, box, score = rows[i]
+        i += 1
+        x, y, r, b = box
+        joined, minimum = line, score
+        for j in range(i, min(len(rows), i + 6)):
+            word, (left, top, right, bottom), confidence = rows[j]
+            h = b - y
+            if (h <= 0 or not -.6*h <= left-r <= h or right <= r
+                    or min(b, bottom) - max(y, top) < .6 * h):
+                break
+            joined += " " + word
+            y, r, b = min(y, top), right, max(b, bottom)
+            minimum = min(minimum, confidence)
+            if compact(joined).strip("[]") in choices:
+                line, box, score, i = joined, (x, y, r, b), minimum, j + 1
+                break
+            if (ready_text(joined) and 0 < x < r < img.shape[1] and 0 < y < b < img.shape[0]
+                    and _word(img[y:b, x:r]).rstrip(".!") == compact(READY)):
+                line, box, score, i = READY, (x, y, r, b), minimum, j + 1
+                break
+        yield line, box, score
+
+
+def _white(crop):
+    # Unknown Void is the only Drive with a white outline. Dim grey is disabled.
+    low = crop.min(axis=2)
+    neutral = crop.max(axis=2) - low < 25
+    if np.mean(neutral & (low >= 215)) < .003:
+        return np.zeros_like(low)
+    return np.where(neutral & (low >= 175), low, 0)
+
+
+def _theme(crop, drive):
+    """In the selected-Drive dialogue both actions use the selected name's ink."""
+    if drive == "Unknown Void Drive":
+        return _white if _white(crop).any() else None
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    pixels = hsv[(hsv[..., 1] >= 40) & (hsv[..., 2] >= 125)]
+    if not len(pixels):
+        return None
+    hue = int(np.bincount(pixels[:, 0]).argmax())
+
+    def ink(button):
+        h, s, v = cv2.split(cv2.cvtColor(button, cv2.COLOR_RGB2HSV))
+        delta = np.abs(h.astype(np.int16) - hue)
+        return np.where((s >= 40) & (np.minimum(delta, 180 - delta) <= 12), v, 0)
+
+    return ink
 
 
 def _button(img, box, word, colour=None):
@@ -152,7 +228,7 @@ def selector(img, W, H, want=None, picked=None):
     if (not _rgb(img) or img.shape[0] > H or img.shape[1] > W or
             min(img.shape[:2]) < 48 or want not in DRIVES | {"Confirm", None}):
         return []
-    rows = list(_detected(img))
+    rows = list(_selector_rows(img))
     text = " ".join(line for line, _, _ in rows)
     titles = [(box, score) for line, box, score in rows if compact(line) == compact(TITLE)]
     if len(titles) != 1 or titles[0][1] < .84:
@@ -170,9 +246,10 @@ def selector(img, W, H, want=None, picked=None):
         return result
 
     floor = title[3]
+    status = [box for line, box, score in rows
+              if compact(line).rstrip(".!") == compact(READY) and score >= .84]
     if want == "Confirm":
-        if (picked not in DRIVES or "are you sure" not in text or compact(READY) in compact(text) or
-                text.count("drive") != 1 or not names_drive(text, picked)):
+        if picked not in DRIVES or not confirmation_text(text, picked):
             return []
         selected = [box for line, box, score in rows if names_drive(line, picked) and score >= .84]
         if len(selected) != 1:
@@ -180,12 +257,24 @@ def selector(img, W, H, want=None, picked=None):
         x, y, r, b = selected[0]
         if not (0 < x < r < img.shape[1] and floor < y < b < img.shape[0]):
             return []
-        if not names_drive(ocr.read_word(img[y:b, x:r]).casefold(), picked):
+        crop = img[y:b, x:r]
+        if not names_drive(ocr.read_word(crop).casefold(), picked):
             return []
+        # The selector keeps its READY footer during confirmation. Older
+        # prompts without that footer must still have distinct green/red actions.
+        themed = ready_text(text)
+        theme = _theme(crop, picked) if themed else None
+        if themed:
+            questions = [box for line, box, score in rows
+                         if compact(line).rstrip("?") == "areyousure" and score >= .84]
+            if (len(status) != 1 or theme is None or len(questions) != 1
+                    or questions[0][1] < b or not x < (questions[0][0] + questions[0][2]) / 2 < r):
+                return []
+            floor = questions[0][3]
         actions = {}
         for line, box, score in rows:
             if line in ("confirm", "cancel"):
-                ink = green if line == "confirm" else red
+                ink = theme or (green if line == "confirm" else red)
                 if (line in actions or score < .84 or box[1] <= floor or
                         not _button(img, box, line, ink)):
                     return []
@@ -194,23 +283,23 @@ def selector(img, W, H, want=None, picked=None):
             return []
         x, y, r, b = actions["confirm"]
         left, top, right, bottom = actions["cancel"]
-        if (min(y, top) < selected[0][3] or not (r < left or right < x)
-                or min(b, bottom) <= max(y, top)):
+        if (min(y, top) < selected[0][3] or r >= left or min(b, bottom) <= max(y, top)
+                or (themed and (status[0][1] <= max(b, bottom)
+                                or not x < (selected[0][0] + selected[0][2]) / 2 < right))):
             return []
         return result + [("Confirm", actions["confirm"])]
 
-    status = [box for line, box, score in rows
-              if compact(line).rstrip(".!") == compact(READY) and score >= .84]
     if (picked is not None or len(status) != 1 or status[0][1] <= floor or
-            any(term in compact(text) for term in ("confirm", "cancel", "areyousure"))):
+            any(term in compact(text) for term in ("confirm", "cancel", "areyousure", "youhaveselected"))):
         return []
     choices = {compact(name): name for name in DRIVES}
     for line, box, score in rows:
         if compact(line) not in choices:
             continue
-        if score < .84 or box[1] <= floor or not _button(img, box, line):
-            continue
         name = choices[compact(line)]
+        ink = _white if name == "Unknown Void Drive" else None
+        if score < .84 or box[1] <= floor or not _button(img, box, line, ink):
+            continue
         if not names_drive(text, name):
             return []
         result.append((name, box))

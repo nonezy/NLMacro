@@ -58,6 +58,8 @@ def profile_key(args):
     inputs = [v if type(v) in (int, bool) else None for v in values]
     if getattr(args, "merchant_expchat", False) is True:
         inputs.append("merchant_expchat")
+    if getattr(args, "auto_selector", False) and getattr(args, "selector_snowy", False) is True:
+        inputs.append("selector_snowy")
     for key in ("quest_board", "hold_biome", "skip_stars"):
         entries = getattr(args, key, ())
         if isinstance(entries, (tuple, list, set)):

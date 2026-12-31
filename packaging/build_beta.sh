@@ -38,7 +38,7 @@ share="$root/usr/share/nlmacro"
 install -m755 packaging/AppRun "$root/AppRun"
 install -m755 packaging/nlmacro "$share/nlmacro"
 install -m644 NOTICE LICENSE README*.md gui_points.json "$share/"
-install -m644 BETA-016.md VISION.md RELEASE-020.md "$share/"
+install -m644 BETA-016.md VISION.md RELEASE-020.md RELEASE-021.md "$share/"
 install -Dm644 -t "$share/LICENSES" LICENSES/*
 install -m644 installer/README.md "$share/NL-Setup.md"
 mkdir -p "$share/ui"

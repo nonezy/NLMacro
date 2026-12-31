@@ -348,6 +348,15 @@ print(json.dumps([dict(settings=desktop_config.DEFAULTS, desktop=desktop, catalo
         assert.match(await control("auto_selector").getAttribute("aria-describedby"), /^help-auto_selector dev-note-\d+$/);
         await checkNotes(false, "последнего Drive");
         assert.equal(await control("auto_selector").isChecked(), false);
+        assert.equal(await control("selector_snowy").isChecked(), false);
+        await control("selector_snowy").check();
+        await p.click('[data-plan="drive"]');
+        assert.equal(await p.locator('[data-pick="drive:0"]').inputValue(), "STARFALL");
+        await p.click('[data-act=save]');
+        assert.equal((await sent()).settings.selector_snowy, true);
+        assert.equal((await sent()).settings.auto_selector, false);
+        await p.click('[data-plan="remove:drive:0"]');
+        await control("selector_snowy").uncheck();
         await p.click('[data-plan="drive"]');
         await p.click('[data-plan="drive"]');
         await p.selectOption('[data-pick="drive:1"]', "SAND STORM");
@@ -494,6 +503,7 @@ print(json.dumps([dict(settings=desktop_config.DEFAULTS, desktop=desktop, catalo
         await nav("Биомы").click();
         await checkNotes(true, "last Drive");
         assert.match(await p.locator("#help-auto_selector").textContent(), /Experimental.*Drive.*not been tested/);
+        assert.match(await p.locator("#help-selector_snowy").textContent(), /During XMAS/);
       }
       if (n>=5) {
         await nav("Зелья").click();

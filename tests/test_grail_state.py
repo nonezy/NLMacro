@@ -290,7 +290,7 @@ class BoardTests(TestCase):
         action = qa.QuestActions(dict(auto_delivery=True, auto_resonance=True), lambda: "SNOWY",
                                  False, grail=self.grail)
         self.board.on_resonance = action.rescan
-        delivery = qa.Task("delivery i", "Icicle", npc="Lime")
+        delivery = qa.Task("delivery iv", "Potion of Bound", npc="Lime")
         frost = qa.Task("resonance of frost", "Icicle", biome="SNOWY")
         with (patch.object(qa, "_tasks", side_effect=[{delivery}, {delivery}, {delivery, frost}, {delivery, frost}]),
               patch.object(qa, "_approach", return_value=True), patch.object(qa, "_has_item", return_value=True),

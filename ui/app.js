@@ -1082,7 +1082,7 @@
           head("Anti-AFK") +
           box(
             check("Anti-AFK") +
-              num("Интервал прыжков, с", "jump", 1, "Целое число от 1"),
+              num("Интервал прыжков, с", "jump", 1, "Укажи от 1 секунды. При 1 200 с и больше Roblox может отключиться до прыжка."),
           ) +
           head("Автоматизация") +
           preview("Memory Match без видимого таймера может неверно рассчитать время следующей попытки.",
@@ -1294,7 +1294,7 @@
 Продать рыбу при старте|Sell fish on startup
 VIP-маршрут|VIP route
 Интервал прыжков, с|Jump interval, seconds
-Целое число от 1|Enter a whole number of 1 or more
+Укажи от 1 секунды. При 1 200 с и больше Roblox может отключиться до прыжка.|Enter at least 1 second. At 1,200 seconds or more, Roblox may disconnect before the jump.
 Автоматизация|Automation
 Проверять Memory Match раз в час|Check Memory Match hourly
 Снять ауру один раз за сеанс|Unequip aura once per session

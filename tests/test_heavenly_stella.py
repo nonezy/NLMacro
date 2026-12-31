@@ -96,6 +96,28 @@ class StellaTests(TestCase):
                 self.run_check()
             self.assertTrue(self.visible)
 
+    def test_partial_lucky_addition_blocks_departure_even_with_an_unchanged_count(self):
+        # If this toast fades before the route observer starts, one more
+        # addition on the way could fill the recipe without a craft receipt.
+        receipt = ["Potion Auto Added", "Your 1 Lucky Potion(s) was", "automatically added to Heavenly Potion"]
+        self.read.return_value = ["Lucky Potion (248/250)"]
+        for frames in ([receipt, []], [[], receipt]):
+            with self.subTest(frames=frames):
+                self.visible = True
+                self.receipts.side_effect = frames
+                with self.assertRaises(game.DialogError):
+                    self.run_check()
+                self.assertTrue(self.visible)
+
+    def test_other_ingredients_and_recipes_do_not_change_lucky_shortfall(self):
+        self.read.return_value = ["Lucky Potion (248/250)"]
+        self.receipts.side_effect = [
+            ["Potion Auto Added", "Your Quartz was", "automatically added to Heavenly Potion"],
+            ["Potion Auto Added", "Your 1 Lucky Potion(s) was", "automatically added to Fortune Potion I"],
+        ]
+        self.assertEqual(self.run_check(), 2)
+        self.assertFalse(self.visible)
+
     def test_disabled_blue_dark_and_insufficient_turquoise_are_rejected(self):
         for rgb in ([23, 73, 22], [8, 9, 9], [0, 70, 255], [0, 26, 25], [255, 255, 255]):
             with self.subTest(rgb=rgb):

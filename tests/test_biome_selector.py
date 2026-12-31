@@ -49,6 +49,76 @@ class SelectorTests(unittest.TestCase):
         self.current.return_value = "NORMAL"
         self.assertTrue(self.entry.due())
 
+    def test_winter_source_is_explicit_and_cannot_be_a_target_or_held(self):
+        winter = config("0=Sandstorm;60=HELL", selector_snowy=True, hold_normal=True)
+        self.assertEqual(bs.schedule(winter), [(0, "SAND STORM"), (60, "HELL")])
+        entry, = bs.make_visits(winter, self.current, False)
+        for name in ("NORMAL", "[EVENT] SNOWY", "AURORA", "EVENTNORMAL", "LOST FOREST", None):
+            self.current.return_value = name
+            self.assertFalse(entry.due(), name)
+        self.current.return_value = ("SNOWY", 9)
+        self.assertTrue(entry.due())
+        self.assertFalse(self.entry.due())
+        for settings in (dict(winter, hold_snowy=True), config(selector_snowy=True),
+                         config("0=WINDY", selector_snowy=1), config("0=LOST FOREST"),
+                         config("0=EVENT SNOWY")):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                bs.validate(settings)
+
+    def test_winter_waits_for_a_change_from_snowy_and_verifies_stack(self):
+        entry, = bs.make_visits(config("0=HELL", selector_snowy=True), self.current, False)
+        self.current.return_value = ("SNOWY", 9)
+
+        def switch(before, read, halt, timeout):
+            self.assertEqual(before, "SNOWY")
+            self.assertEqual(read(), before)
+            self.current.return_value = ("HELL", 10)
+            return read()
+
+        with patch.object(bs, "_open", return_value=3), patch.object(bs, "_press", return_value=True), \
+                patch.object(bs, "_drive_count", return_value=2) as count, \
+                patch.object(bs.game, "await_biome_change", side_effect=switch):
+            entry.visit(active, self.report)
+            count.assert_called_once_with("Infernal Flame Drive", active, self.report)
+        self.assertIn("×3 → ×2 · HELL", self.report.call_args.args[0])
+
+    def test_return_to_same_source_before_confirm_invalidates_the_visit(self):
+        self.current.return_value = ("NORMAL", 3)
+
+        def pick(*args):
+            self.current.return_value = ("NORMAL", 5)
+            return True
+
+        with patch.object(bs, "_open", return_value=3), patch.object(bs, "_press", side_effect=pick) as press:
+            with self.assertRaises(bs.game.DialogError):
+                self.entry.visit(active, self.report)
+            press.assert_called_once()
+            self.assertFalse(press.call_args.args[1])
+            self.report.assert_not_called()
+
+    def test_only_documented_replacements_with_one_verified_debit_succeed(self):
+        for target, outcome, after, success in (
+            ("STARFALL", "SINGULARITY", 2, True), ("STARFALL", "GLITCHED", 2, True),
+            ("HELL", "GLITCHED", 2, True), ("HELL", "SINGULARITY", 2, False),
+            ("HELL", "DREAMSPACE", 2, False), ("HELL", "CYBERSPACE", 2, False),
+            ("STARFALL", "SINGULARITY", 3, False), ("HELL", "GLITCHED", 1, False),
+            ("HELL", "GLITCHED", None, False),
+        ):
+            entry, = bs.make_visits(config("0=" + target), self.current, False)
+            report = Mock()
+            with (self.subTest(target=target, outcome=outcome, after=after),
+                  patch.object(bs, "_open", return_value=3), patch.object(bs, "_press", return_value=True),
+                  patch.object(bs, "_drive_count", return_value=after),
+                  patch.object(bs.game, "await_biome_change", return_value=outcome)):
+                if success:
+                    entry.visit(active, report)
+                    self.assertTrue(report.call_args.args[0].endswith("×3 → ×2 · " + outcome))
+                else:
+                    with self.assertRaises(bs.game.DialogError):
+                        entry.visit(active, report)
+                    report.assert_not_called()
+                self.assertFalse(entry.pending)
+
     def test_ignores_old_entries_after_long_absence(self):
         self.now.return_value += 7200
         with patch.object(bs, "_open", return_value=3) as pick, patch.object(bs, "_press", return_value=True), \
@@ -57,6 +127,20 @@ class SelectorTests(unittest.TestCase):
             self.entry.visit(active, self.report)
             self.assertEqual(pick.call_args[0][0], "Abyss Curse Drive")
         self.assertFalse(self.entry.pending)
+
+    def test_unopened_selector_skips_only_that_entry(self):
+        entry, = bs.make_visits(config("0=HELL;60=RAINY", selector_snowy=True), self.current, False)
+        self.current.return_value = ("SNOWY", 1)
+        self.now.return_value += 3590
+        with patch.object(bs, "_open", return_value=False) as attempt:
+            entry.visit(active, self.report)
+            self.assertFalse(entry.due())
+            self.now.return_value += 10
+            self.assertTrue(entry.due())
+            entry.visit(active, self.report)
+            self.assertEqual([c.args[0] for c in attempt.call_args_list],
+                             ["Infernal Flame Drive", "Abyss Curse Drive"])
+            self.assertFalse(entry.pending)
 
     def test_waits_full_hour_after_delayed_spend(self):
         self.now.return_value += 700

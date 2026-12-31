@@ -247,8 +247,7 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
                                                 arrivals=getattr(args, "merchant_arrivals", None), record=record))
     if getattr(args, "auto_selector", False):
         import biome_selector
-        settings = {**args.event_settings, "hold_normal": "NORMAL" in args.hold_biome}
-        visits.extend(biome_selector.make_visits(settings, lambda: log.current, args.vip))
+        visits.extend(biome_selector.make_visits(args.event_settings, log.snapshot, args.vip))
     if args.memory_match:
         visits.append(memory_match.MemoryMatch(args.vip, record=record, skip=getattr(args, "memory_skip", "")))
     settings = getattr(args, "event_settings", {}) or {}
@@ -797,7 +796,8 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
         elif not halt():
             failed_spot += 1
             if failed_spot >= 3:
-                return tr("Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим.")
+                return tr("Рыбалка остановлена: {reason}", reason=tr(
+                    "Три попытки не дали результата. Проверь маршрут, кнопку Fish у берега и VIP-режим."))
             stop.wait(0.75)
     return None
 
@@ -1185,7 +1185,9 @@ def main():
     if args.auto_selector:
         import biome_selector
         try:
-            plan = biome_selector.schedule({**args.event_settings, "hold_normal": "NORMAL" in args.hold_biome})
+            args.event_settings.update(hold_normal="NORMAL" in args.hold_biome,
+                                       hold_snowy="SNOWY" in args.hold_biome)
+            plan = biome_selector.schedule(args.event_settings)
         except ValueError as exc:
             parser.error(str(exc))
         args.hold_biome.extend(name for _, name in plan if name not in args.hold_biome)

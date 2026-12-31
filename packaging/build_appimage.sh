@@ -35,6 +35,7 @@ uv pip install --no-deps --link-mode=copy --python "$python" --target "$packages
 cp -- "$project"/*.py "$project/packaging/__main__.py" "$work/modules/"
 printf 'RELEASE = False\nREVISION = ""\n' > "$work/modules/_nlmacro_build.py"
 install -m 644 "$project/RELEASE-020.md" "$resources/RELEASE-020.md"
+install -m 644 "$project/RELEASE-021.md" "$resources/RELEASE-021.md"
 mkdir -p "$work/modules/installer" "$resources/ui"
 cp -- "$project"/installer/*.{py,html,css,js} "$work/modules/installer/"
 cp -- "$project"/ui/*.{html,js,py,css} "$project"/ui/LICENSE.lucide "$resources/ui/"

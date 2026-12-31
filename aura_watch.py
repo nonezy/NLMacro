@@ -24,7 +24,7 @@ def details(index, biome):
         return None, 0
     name, base, overrides = AURAS[index - 1]
     key = re.sub("[^a-z]", "", base_biome(biome or "").casefold())
-    if key == "glitched" and overrides:
+    if key == "glitched" and overrides and key not in overrides:
         return name, min(overrides.values())
     return name, overrides.get(key, overrides.get(key.removeprefix("the"), base))
 

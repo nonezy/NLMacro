@@ -2,7 +2,7 @@
 BETA = 6
 STAGE = 6
 BETA_VERSION = f"0.1.6-beta-{BETA}"
-RELEASE_VERSION = "0.2.0"
+RELEASE_VERSION = "0.2.1"
 # Packaging pins the channel in the zipapp. Environment variables cannot turn
 # a beta download into a stable build, or silently change a user's channel.
 RELEASE, REVISION = False, ""
@@ -12,6 +12,7 @@ if getattr(__loader__, "archive", None):
     except ModuleNotFoundError:
         pass  # Older zipapp recipes carry no channel metadata.
 VERSION = RELEASE_VERSION if RELEASE else BETA_VERSION
+# Patch updates keep the application ID of the first stable 0.2 release.
 APP_ID = "io.nlmacro.NLMacro020" if RELEASE else f"io.nlmacro.Beta016v{BETA}"
 # Beta 2 established the 0.1.6 update channel. Preserve the existing
 # launcher, pinned desktop ID, settings, session history and active buffs.
@@ -31,7 +32,7 @@ FEATURES = {
     5: dict(auto_craft=False, craft_route=False, auto_heavenly_fp=False, merchant_buy=False, merchant_auto=False,
             merchant_expchat=False, craft_rules="", craft_single="", buy_rules="", buy_budget=0, jester_budget=0),
     6: dict(daily_rewards=False, eden_watch=False, notify_eden=False, clip_eden=False, memory_skip="",
-            auto_selector=False, selector_schedule="", performance_mode=False, background_fps=0,
+            auto_selector=False, selector_snowy=False, selector_schedule="", performance_mode=False, background_fps=0,
             auto_delivery=False, auto_resonance=False, auto_chalice=False, chalice_biomes="",
             grail_check_inventory=False, grail_vip_checks=False),
 }

@@ -164,7 +164,11 @@ def load():
     if source != CONFIG:
         # Preserve readable plans from older desktop files for review. Only this
         # beta's own settings may authorize use, purchase, or transfer of items.
-        settings.update(dict.fromkeys((*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat"), False))
+        settings.update(dict.fromkeys((*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat",
+                                       "selector_snowy"), False))
+    if "selector_snowy" in saved and type(saved["selector_snowy"]) is not bool:
+        # A damaged source selection cannot authorize a Drive in NORMAL.
+        settings["auto_selector"] = False
     if "sell_limit" in saved and type(saved["sell_limit"]) is not int:
         # A damaged limit must not silently expand to selling every fish.
         settings["sell_limit"] = -1

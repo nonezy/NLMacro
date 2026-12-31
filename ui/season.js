@@ -127,7 +127,11 @@ function seasonControls({preview, head, hint, box, btn, esc}) {
       preview("Delivery и Resonance могут не распознать выполнение. Проверь прогресс 1/1. Для Auto Chalice сверь расход предмета.",
               "Delivery and Resonance may miss completion. Check for 1/1 progress. For Auto Chalice, verify item use.",
               '[data-season=auto_delivery], [data-season=auto_resonance], [data-season=auto_chalice]') +
-      box(flag("auto_delivery", text("Доставка предметов", "Delivery quests")) +
+      hint(text("Путь от спавна дольше 99 секунд действия NULL. Принести NULL? получится, если биом начнётся уже в пути и персонаж успеет к чаше.",
+                "Walking from spawn takes longer than the 99 seconds of NULL. You can offer NULL? if the biome starts on the way and you reach the Grail in time.")) +
+      box(flag("auto_delivery", text("Доставка предметов", "Delivery quests"),
+               text("II — Eternal Flame для Stella, IV — Potion of Bound для Lime, V — Warp Potion для Jake. Для Stella нужен открытый портал. I и III выполняй вручную.",
+                    "II — Eternal Flame for Stella, IV — Potion of Bound for Lime, V — Warp Potion for Jake. Unlock Stella’s portal first. Complete I and III manually.")) +
           flag("auto_resonance", text("Резонанс у Грааля", "Resonance quests")) +
           flag("auto_chalice", text("Подношение даже без квеста", "Offer even without a quest")) +
           flag("grail_check_inventory", text("Проверять инвентарь перед походом к Граалю", "Check inventory before walking to the Grail"),
@@ -162,7 +166,7 @@ function seasonControls({preview, head, hint, box, btn, esc}) {
       (ready.length ? hint(esc(ready.join(" · "))) : "");
   }
   function reset() {
-    for (const k of ["daily_rewards","eden_watch","notify_eden","clip_eden","auto_selector","auto_delivery","auto_resonance","auto_chalice","auto_play","auto_rejoin","auto_pop","auto_craft","auto_heavenly_fp","merchant_buy","merchant_auto","merchant_expchat","craft_route"])
+    for (const k of ["daily_rewards","eden_watch","notify_eden","clip_eden","auto_selector","selector_snowy","auto_delivery","auto_resonance","auto_chalice","auto_play","auto_rejoin","auto_pop","auto_craft","auto_heavenly_fp","merchant_buy","merchant_auto","merchant_expchat","craft_route"])
       if (k in values) values[k] = false;
     for (const k of ["keep_aura","clip_aura","stop_minutes"]) if (k in values) values[k] = 0;
   }

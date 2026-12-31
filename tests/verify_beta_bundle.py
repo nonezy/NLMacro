@@ -12,7 +12,7 @@ import zipfile
 def check(image):
     image = image.resolve(strict=True)
     number = 6
-    version = re.fullmatch(r"NLMacro-(0\.2\.0|0\.1\.6-beta-6)-x86_64\.AppImage", image.name)[1]
+    version = re.fullmatch(r"NLMacro-(0\.2\.1|0\.1\.6-beta-6)-x86_64\.AppImage", image.name)[1]
     project = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="nlm-test-") as directory:
         root = Path(directory)
@@ -62,7 +62,7 @@ def check(image):
             assert (share / src.relative_to(project)).read_bytes() == src.read_bytes(), src
         for src, dst in (("installer/README.md", "NL-Setup.md"), ("BETA-016.md", "BETA-016.md"),
                          ("VISION.md", "VISION.md"), ("RELEASE-020.md", "RELEASE-020.md"),
-                         ("packaging/nlmacro", "nlmacro")):
+                         ("RELEASE-021.md", "RELEASE-021.md"), ("packaging/nlmacro", "nlmacro")):
             assert (share / dst).read_bytes() == (project / src).read_bytes(), src
         no_display = dict(env)
         no_display.pop("DISPLAY", None)
@@ -82,9 +82,10 @@ def check(image):
                 assert mode in info["modes"] and info["backends"][mode] in ("X11", "XWayland")
             keys = data["features"]
             assert {"clip_aura", "auto_play", "auto_pop", "auto_craft", "auto_delivery", "memory_skip",
-                    "performance_mode", "auto_selector", "eden_watch", "daily_rewards",
+                    "performance_mode", "auto_selector", "selector_snowy", "eden_watch", "daily_rewards",
                     "auto_heavenly_fp"}.issubset(keys)
             settings = data["settings"]
+            assert settings["selector_snowy"] is False
             assert settings["auto_heavenly_fp"] is False and "auto_heavenly" not in keys
             settings.update(desktop_mode="mangowm", keep_aura=7, aura_floor=10000, notify_aura=True, stop_minutes=20, memory_skip="Coins")
             invalid = dict(settings, auto_pop=True, pop_rules="invalid")

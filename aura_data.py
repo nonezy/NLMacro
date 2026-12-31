@@ -1,6 +1,9 @@
-"""Local 1-in-N estimates from MMacro/auras.json. See NOTICE for the exact snapshot."""
+"""Local 1-in-N estimates based on MMacro/auras.json. See NOTICE for the snapshot."""
 
 # Game label, base denominator, biome overrides. Zero is unknown.
+# Christmas 2026 AURORA odds: https://solsrngwiki.com/wiki/biomes/
+# The Christmas FAQ excludes the AURORA bonus from GLITCHED.
+# https://discord.com/channels/1186570213077041233/1587707777311055952/1587818029213810832
 AURAS = (
     ('Nothing', 1, {'limbo': 1}),
     ('Common', 2, {}),
@@ -31,7 +34,7 @@ AURAS = (
     ('Glock', 1700, {}),
     ('Magnetic', 2048, {}),
     ('Ash', 2300, {}),
-    ('Glacier', 2304, {'snowy': 768}),
+    ('Glacier', 2304, {'snowy': 768, 'aurora': 384, 'glitched': 768}),
     ('PLAYER', 3000, {'cyberspace': 1500}),
     ('flora', 3700, {'lostforest': 1850}),
     ('> Cola <', 3999, {}),
@@ -69,7 +72,7 @@ AURAS = (
     ('Flushed : Lobotomy', 69000, {}),
     ('HAZARD : RAYS', 70000, {'corruption': 14000}),
     ('Nautilus', 70000, {}),
-    ('Permafrost', 73500, {'snowy': 24500}),
+    ('Permafrost', 73500, {'snowy': 24500, 'aurora': 12250, 'glitched': 24500}),
     ('Pulsar', 83345, {'singularity': 83345}),
     ('Constella', 86988, {'singularity': 86988}),
     ('✿ Flow ✿', 87000, {'windy': 29000}),
@@ -172,7 +175,7 @@ AURAS = (
     ('RUBYBRIMSTONE', 24060000, {}),
     ('APOTHEOSIS', 24691356, {}),
     ('CENTURION', 25000000, {'singularity': 25000000}),
-    ('Blizzard', 27315000, {'snowy': 9105000}),
+    ('Blizzard', 27315000, {'snowy': 9105000, 'aurora': 4552500, 'glitched': 9105000}),
     ('ARCANE : DARK', 30000000, {}),
     ('Flora : Florest', 32800000, {'lostforest': 16400000}),
     ('Ethereal', 35000000, {}),
@@ -228,7 +231,7 @@ AURAS = (
     ('ARCHANGEL', 350000000, {'heaven': 70000000}),
     ('ATLAS', 360000000, {'sandstorm': 90000000}),
     ('Flora : Evergreen', 370073730, {'lostforest': 185036865}),
-    ('CHILLSEAR', 375000000, {'snowy': 125000000}),
+    ('CHILLSEAR', 375000000, {'snowy': 125000000, 'aurora': 62500000, 'glitched': 125000000}),
     ('✧ - Celestial Eclipse -', 384400000, {}),
     ('Abyssal Hunter', 400000000, {'rainy': 100000000}),
     ('- Twilight -Withering Grace', 422656000, {'nighttime': 42265600}),
@@ -250,7 +253,7 @@ AURAS = (
     ('SOVEREIGN', 750000000, {}),
     ('⟪-WITHERED-⟫-RUINS-', 800000000, {'lostforest': 400000000}),
     ('﴾AEGIS﴿', 825000000, {'cyberspace': 412500000}),
-    ('Eisveil', 830000000, {'snowy': 276666666}),
+    ('Eisveil', 830000000, {'snowy': 276666666, 'aurora': 138333333, 'glitched': 276666666}),
     ('dreamscape', 850000000, {'limbo': 850000000}),
     ('POSEIDON : Atlantis', 850000000, {'rainy': 212500000}),
     ('ASCENDANT', 935000000, {'heaven': 187000000}),
@@ -478,6 +481,15 @@ AURAS = (
     ('Hollow', 2666666666, {'graveyard': 2666666666}),
     ('Observer of the Crimson Moon', 444444, {'theredfullmoon': 444444}),
     ('Seeker of the Crimson Moon', 666666, {'theredfullmoon': 666666}),
-    # Nightcap presence and in-game title, 2026-12-27. Append to keep existing IDs.
-    ('Gifted', 19000, {}),
+    # Gifted confirmed in Nightcap on 2026-12-27. Append new entries to preserve IDs.
+    # https://discord.com/channels/1186570213077041233/1587710975480696863/1587710975480696863
+    ('Gifted', 19000, {'aurora': 9500, 'glitched': 19000}),
+    ('Mellow', 880000, {'aurora': 440000, 'glitched': 880000}),
+    ('Krampus', 70000000, {'aurora': 35000000, 'glitched': 70000000}),
+    ('Snow Spirit', 1427001703, {'aurora': 713500851, 'glitched': 1427001703}),
+    # Presence reports equipment, which can change outside the roll window.
+    ('Eirlys', 279000000, {}),
+    ('Guiding Star', 1730000, {}),
+    ('Northern Dream', 47000000, {}),
+    ('Wishing Star', 650000056, {}),
 )

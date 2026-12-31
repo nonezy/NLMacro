@@ -48,6 +48,7 @@ class PotionQueues(TestCase):
 
     def test_developer_biomes_are_distinct_and_recognized_from_presence(self):
         for name, actual in (("THE HYPERSPACE REALM", "[ THE HYPERSPACE REALM ]"),
+                             ("THE CITADEL OF ORDERS", "[EVENT] The Citadel of Orders"),
                              ("THE NULL'S EXISTENCE", "The Null’s Existence")):
             self.assertIn(name, catalog()["developerBiomes"])
             visit, = actions.make_visits(dict(auto_pop=True, pop_rules=name+"=Speed Potion*1"),

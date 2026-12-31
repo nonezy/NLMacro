@@ -1,4 +1,4 @@
-"""Schedule one verified Drive from NORMAL and check the resulting biome.
+"""Schedule one verified Drive from the configured base biome.
 
 Drive names follow Manas' MMacro Linux selector.py (913d006f, GPL-3.0).
 """
@@ -18,29 +18,42 @@ ITEM = "biome selector"
 HOUR = 3600
 
 
+def _source(settings):
+    snowy = settings.get("selector_snowy", False)
+    if type(snowy) is not bool:
+        raise ValueError("selector_snowy")
+    return "SNOWY" if snowy else "NORMAL"
+
+
 def schedule(settings):
     enabled = settings.get("auto_selector", False)
     if type(enabled) is not bool:
         raise ValueError("auto_selector")
     if not enabled:
         return []
+    source = _source(settings)
+    if settings.get("hold_" + source.lower()):
+        raise ValueError(message(f"Для Biome Selector сними защиту {source}.",
+                                 f"Remove the {source} hold to use Biome Selector."))
     raw = settings.get("selector_schedule", "")
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 256:
-        raise ValueError("Biome Selector · 0=SNOWY;60=RAINY")
+        raise ValueError("Biome Selector · 0=STARFALL;60=RAINY")
     entries = []
     for row in raw.split(";"):
         minute, _, name = row.strip().partition("=")
         name = " ".join(name.upper().split())
+        if name == "SANDSTORM":
+            name = "SAND STORM"
         if not re.fullmatch(r"[0-9]{1,4}", minute.strip()) or name not in DRIVES:
-            raise ValueError("Biome Selector · 0=SNOWY;60=RAINY")
+            raise ValueError("Biome Selector · 0=STARFALL;60=RAINY")
+        if name == source:
+            raise ValueError(message("В зимнем режиме убери SNOWY из целей Biome Selector.",
+                                     "Remove SNOWY from the Biome Selector targets in winter mode."))
         minute = int(minute)
         if minute > 1440 or len(entries) >= 6 or (entries and minute < entries[-1][0] + 60):
             raise ValueError(message("До 6 записей, 0–1440 мин, шаг от 60 мин.",
                                      "Up to 6 entries, 0–1440 min, at least 60 min apart."))
         entries.append((minute, name))
-    if settings.get("hold_normal"):
-        raise ValueError(message("Для Biome Selector сними защиту NORMAL.",
-                                 "Remove the NORMAL hold to use Biome Selector."))
     return entries
 
 
@@ -73,17 +86,14 @@ def _screen(drive, prompt):
     text = " ".join(" ".join(ocr.read_lines(frame)).casefold().split())
     if labels.blocked(text):
         return {}
-    ready = labels.compact(labels.READY) in labels.compact(text)
     if prompt:
-        if (ready or "Confirm" not in boxes or "are you sure" not in text or
-                text.count("cancel") != 1 or text.count("confirm") != 1 or
-                not labels.names_drive(text, drive) or text.count("drive") != 1 or
+        if ("Confirm" not in boxes or not labels.confirmation_text(text, drive) or
                 any(name in boxes for name in labels.DRIVES if name != drive)):
             return {}
         targets = {"Confirm": boxes["Confirm"]}
     else:
-        if (not ready or "Confirm" in boxes or
-                any(word in labels.compact(text) for word in ("confirm", "cancel", "areyousure"))):
+        if (not labels.ready_text(text) or "Confirm" in boxes or
+                any(word in labels.compact(text) for word in ("confirm", "cancel", "areyousure", "youhaveselected"))):
             return {}
         targets = {name: box for name, box in lines if name in labels.DRIVES}
         if any(not labels.names_drive(text, name) for name in targets):
@@ -176,34 +186,47 @@ def _open(drive, halt, report):
 class Selector:
     activity = "controllers"
 
-    def __init__(self, plan, biome_now):
+    def __init__(self, plan, biome_now, source="NORMAL"):
         start = time.monotonic()
         self.pending = [(start + minute * 60, name) for minute, name in plan]
         self.biome_now = biome_now
+        self.source = source
         self.available = start
 
     @property
     def next_visit(self):
         return max(self.pending[0][0], self.available) if self.pending else 0
 
-    def normal(self):
-        return (self.biome_now() or "").strip().upper() == "NORMAL"
+    def _snapshot(self):
+        reading = self.biome_now()
+        return reading if isinstance(reading, tuple) else (reading, None)
+
+    def _ready(self):
+        if self.pending and time.monotonic() >= self.next_visit:
+            reading = self._snapshot()
+            # Only the literal base label authorizes a spend. Event aliases
+            # and unknown names may refer to a different, protected biome.
+            if (reading[0] or "").strip().upper() == self.source:
+                return reading
 
     def due(self):
-        return bool(self.pending and time.monotonic() >= self.next_visit and self.normal())
+        return self._ready() is not None
 
     def visit(self, halt, report):
-        if halt() or not self.due():
+        if halt():
+            return
+        initial = self._ready()
+        if initial is None:
             return
         # Skip stale entries on a late return. Never replay a possibly spent Drive.
         while len(self.pending) > 1 and self.pending[1][0] <= time.monotonic():
             self.pending.pop(0)
         _, target = self.pending.pop(0)
         drive = DRIVES[target]
-        self.available = time.monotonic() + HOUR
 
         def interrupted():
-            return halt() or not self.normal()
+            # The revision also catches a change away and back in one log poll.
+            return halt() or self._snapshot() != initial
 
         before = _open(drive, interrupted, report)
         if not before:
@@ -218,16 +241,20 @@ class Selector:
                 raise game.DialogError("Biome Selector · " + drive + message(
                     " не подтверждён, проверь окно", " not confirmed, inspect the dialogue"))
             return
+        # Opening the inventory can fail without ever sending a request.
+        # Only a Confirm click starts the cooldown for the next entry.
         self.available = time.monotonic() + HOUR
         # A toast can expire while the player log catches up. Larger stacks
         # can be counted after the biome changes and the selector disappears.
         spent = before == 1 and wait(lambda: _receipt(drive), halt, 6)
         if halt():
             return
-        changed = game.await_biome_change("NORMAL", lambda: base_biome(self.biome_now() or ""), halt, 22)
+        changed = game.await_biome_change(self.source, lambda: base_biome(self._snapshot()[0] or ""), halt, 22)
         if halt():
             return
-        if changed != target:
+        # GLITCHED can replace any biome change. Only STARFALL can roll
+        # SINGULARITY. Neither result on its own proves a Drive was spent.
+        if changed not in (target, "GLITCHED") and not (target == "STARFALL" and changed == "SINGULARITY"):
             raise game.DialogError("Biome Selector · " + target + message(
                 " не подтверждён в журнале", " not confirmed in log"))
         try:
@@ -241,9 +268,9 @@ class Selector:
             raise game.DialogError(f"Biome Selector · {target} · " + message(
                 f"расход 1 × {drive} не подтверждён. Повтора не будет.",
                 f"could not verify use of 1 × {drive}. No retry."))
-        report(f"Biome Selector · {drive} ×{before} → ×{before - 1} · {target}")
+        report(f"Biome Selector · {drive} ×{before} → ×{before - 1} · {changed}")
 
 
 def make_visits(settings, biome_now, vip):
     plan = schedule(settings)
-    return [Selector(plan, biome_now)] if plan else []
+    return [Selector(plan, biome_now, _source(settings))] if plan else []

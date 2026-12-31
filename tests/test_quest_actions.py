@@ -13,7 +13,7 @@ import quest_actions as qa
 import quest_routes as routes
 
 WIND = qa.Task("resonance of wind", "Wind Essence", biome="WINDY")
-LIME = qa.Task("delivery iv", "Icicle", npc="Lime")
+LIME = qa.Task("delivery iv", "Potion of Bound", npc="Lime")
 
 
 class QuestRecognition(TestCase):
@@ -95,6 +95,31 @@ class QuestRecognition(TestCase):
             self.assertEqual(qa._offer_receipt("NULL"), "item")
             self.assertNotEqual(qa._offer_receipt("Icicle"), "item")
 
+    def test_corruption_spelling_requires_the_whole_item(self):
+        item = qa.OFFERINGS["CORRUPTION"][1]
+        for label in ("Curruptaine", "Corruptaine", "Corruptain", "Corruptaine II", "Corruption"):
+            with (self.subTest(label=label), patch.object(qa, "read") as read, patch.object(game, "client_box")):
+                expected = label in ("Curruptaine", "Corruptaine")
+                self.assertEqual(qa.prompt_matches([f"x1 {label} required", "Offer"], item), expected)
+                read.return_value = [f"offered x1 {label.lower()}"]
+                self.assertEqual(qa._offer_receipt(item) == "item", expected)
+                read.return_value = ["item required", f"you don't have {label.lower()}"]
+                self.assertEqual(qa._offer_receipt(item) == "missing", expected)
+
+    def test_inventory_rechecks_the_exact_found_variant_before_walking(self):
+        for item, attempts, slot in (("NULL?", ["null"], 0),
+                                     ("Curruptaine", ["curruptaine", "corruptaine"], 1)):
+            with (self.subTest(item=item), patch.object(game, "open_by_click", return_value=True),
+                  patch.object(game, "select_items", return_value=True),
+                  patch.object(game, "search_item", side_effect=[None] * (len(attempts) - 1) + [0]) as search,
+                  patch.object(game, "find_item", return_value=(slot, [])) as verify,
+                  patch.object(game, "inventory_shown", return_value=True),
+                  patch.object(game, "close_inventory", return_value=True) as close):
+                self.assertEqual(qa._has_item(item, lambda: False, Mock()), slot == 0)
+                self.assertEqual([call.args[0] for call in search.call_args_list], attempts)
+                verify.assert_called_once_with(attempts[-1])
+                close.assert_called_once()
+
     def test_frost_needs_exact_standalone_read_for_ambiguous_icicle(self):
         image = np.zeros((200, 320, 3), dtype=np.uint8)
         for i in range(7):
@@ -119,7 +144,7 @@ class QuestRecognition(TestCase):
             if not suffix:
                 continue
             title = f"Resonance of {suffix}"
-            task = qa.Task(title.casefold(), item, biome=biome)
+            task = qa.Task(title.casefold(), item, biome=biome, number="3")
             rows = [title.replace(" ", "") + "#3", "Offerx1" + item.replace(" ", ""),
                     "totheGrailofResonance.", "0 / 1"]
             with self.subTest(biome=biome):
@@ -165,76 +190,104 @@ class QuestRecognition(TestCase):
             self.assertEqual(qa.read((0, 0, 345, 185)), ["quests"])
             self.assertEqual(sizes, [2, 1, 6])
 
-    def test_delivery_icicle_needs_a_separate_exact_read_when_the_initial_is_unclear(self):
+    def test_delivery_dialogue_needs_one_exact_choice(self):
         image = np.zeros((40, 260, 3), np.uint8)
-        for left, right in ((10, 52), (66, 122), (136, 158), (172, 238)):
-            image[10:30, left:right, 1] = 220
         polygon = [(4, 6), (244, 6), (244, 34), (4, 34)]
-        row = (polygon, "Give lcicle to Lime", .96)
+        row = (polygon, "Give Potion of Bound to Lime", .96)
         with (patch.object(qa.points, "box", return_value=(0, 100, 260, 140)),
               patch.object(qa, "read", return_value=["skip"]),
               patch.object(qa.game, "grab", return_value=image),
-              patch.object(qa.ocr, "reader") as reader, patch.object(qa.ocr, "read_word") as word):
+              patch.object(qa.ocr, "reader") as reader):
             reader.return_value.return_value = ([row], None)
-            for wrong in ("lcicle", "Icicle x2", "Wind Essence", ""):
-                word.return_value = wrong
-                self.assertIsNone(qa._choice(LIME))
-            word.return_value = "Icicle"
             self.assertEqual(qa._choice(LIME), (124, 120))
-            self.assertLess(word.call_args.args[0].shape[1], 80)
-            for unsafe in ([row, row], [(polygon, row[1], .75)], [(polygon, "Give lcicle to Jake", .95)]):
+            for unsafe in ([row, row], [(polygon, row[1], .75)], [(polygon, "Give Potion of Bound to Jake", .95)],
+                           [(polygon, "Give x2 Potion of Bound", .99)], [(polygon, "Give Icicle to Lime", .99)]):
                 reader.return_value.return_value = (unsafe, None)
                 self.assertIsNone(qa._choice(LIME))
-            reader.return_value.return_value = ([row], None)
-            image[10:30, 52:66, 1] = 220
-            self.assertIsNone(qa._choice(LIME))
+
+    def test_only_single_item_deliveries_with_matching_tier_and_npc(self):
+        pairs = (("II", "Eternal Flame", "Stella"), ("IV", "Potion of Bound", "Lime"), ("V", "Warp Potion", "Jake"))
+        for tier, item, npc in pairs:
+            for level in ("I", "II", "III", "IV", "V"):
+                for recipient in ("Stella", "Lime", "Jake", "Mari"):
+                    card = [f"Delivery {level} #3", f"Give {item} to {recipient}.", "0/1"]
+                    expected = {qa.Task("delivery " + tier.lower(), item, npc=npc, number="3")}
+                    if (tier, npc) != (level, recipient):
+                        expected = set()
+                    with self.subTest(card=card):
+                        self.assertEqual(qa.parse_tasks(card), expected)
+                        self.assertEqual(qa.parse_tasks([*card[:-1], "1/1"], completed=True), expected)
+        for title, objective in (
+            ("Delivery I", "Give 10 Lucky Potions and 10 Speed Potions to Lime"),
+            ("Delivery III", "Give Strange Potion I to Mari"),
+            ("Delivery III", "Give Oblivion Potion to Stella"),
+            ("Delivery I", "Give Heavenly Potion to Jake"),
+            ("Delivery IV", "Give Icicle to Lime"),
+        ):
+            self.assertFalse(qa.parse_tasks([title, objective, "0/1"]))
+
+    def test_known_heading_misreads_still_require_the_exact_objective(self):
+        flame = ["Delivery Il #2", "Give Eternal Flame to Stella.", "0/1"]
+        wind = ["Resononce of Wind", "Offer Wind Essence to the Grail of Resonance.", "0/1"]
+        self.assertEqual(qa.parse_tasks(flame + wind), {qa.Task("delivery ii", "Eternal Flame", npc="Stella",
+                                                              number="2"), WIND})
+        self.assertFalse(qa.parse_tasks([flame[0], "Give Warp Potion to Jake.", "0/1"]))
+        self.assertFalse(qa.parse_tasks([wind[0], "Offer Icicle to the Grail of Resonance.", "0/1"]))
+
+    def test_an_invalid_delivery_never_enters_npc_dialogue(self):
+        for bad in (replace(LIME, title="delivery i"), replace(LIME, item="Icicle"), replace(LIME, npc="Jake")):
+            with self.subTest(task=bad), patch.object(qa, "wait") as wait, patch.object(game, "tap") as tap:
+                self.assertFalse(qa._deliver(bad, lambda: False, object()))
+                wait.assert_not_called()
+                tap.assert_not_called()
 
     def test_compact_delivery_needs_its_own_single_counter(self):
-        for text in ("GiveIcicletoLime.", "Give x1 Icicle to Lime", "Give 1 Icicle to Lime"):
+        for text in ("GivePotionofBoundtoLime.", "Give x1 Potion of Bound to Lime",
+                     "Give 1 Potion of Bound to Lime", '- Give "Potion of Bound" to Lime.'):
             with self.subTest(objective=text):
                 card = ["DeliveryIV #18", text, "0/1"]
                 self.assertEqual(qa.parse_tasks(card), {replace(LIME, number="18")})
                 for other in ("1/1", "0 / 2", "5/5"):
                     self.assertFalse(qa.parse_tasks([*card, other]))
-        self.assertFalse(qa.parse_tasks(["DeliveryIV", "Givex10IcicletoLime.", "0/1"]))
-        self.assertFalse(qa.parse_tasks(["DeliveryIV", "GiveIcicletoLime!", "0/1"]))
-        with patch.dict(qa.DELIVERABLES, {"ic icle": "Ic Icle"}):
-            self.assertFalse(qa.parse_tasks(["DeliveryIV", "GiveIcicletoLime.", "0/1"]))
+        for text in ("Givex10PotionofBoundtoLime.", "GivePotionofBoundtoLime!", 'Give "Potion of Bound to Lime'):
+            self.assertFalse(qa.parse_tasks(["DeliveryIV", text, "0/1"]))
 
-    def test_task_delivery_rechecks_ambiguous_icicle_in_the_same_word(self):
-        image = np.zeros((170, 390, 3), np.uint8)
-        box = [[8, 41], [350, 41], [350, 75], [8, 75]]
-        for confidence, reread, expected in ((.95, "icicle", {LIME}), (.60, "icicle", set()),
-                                              (.95, "lcicle", set()), (.95, "", set())):
-            with (self.subTest(confidence=confidence, reread=reread),
-                  patch.object(qa.ocr, "read_regions", return_value=[(box, "Give lcicle to Lime.", confidence)]),
-                  patch.object(qa, "_isolated_word", return_value=reread) as verify):
-                lines = qa._task_lines(image)
-                self.assertEqual(qa.parse_tasks(["DeliveryIV", *lines, "0/1"]), expected)
-                if confidence >= .85:
-                    verify.assert_called_once_with(image, box, 1, word_count=4)
-                else:
-                    verify.assert_not_called()
+    def test_resonance_only_recognizes_the_correct_item_and_number(self):
+        items = {"Wind": "Wind Essence", "Frost": "Icicle", "Sea": "Rainy Bottle", "Sand": "Hour Glass",
+                 "Flame": "Eternal Flame", "Star": "Piece of Star", "Darkness": "NULL?", "Corruption": "Corruptaine"}
+        for suffix, expected in items.items():
+            for item in (*items.values(), "Feather Vial"):
+                card = [f"Resonance of {suffix} #42", f'Offer "{item}" to the Grail of Resonance.', "0/1"]
+                with self.subTest(card=card):
+                    tasks = qa.parse_tasks(card)
+                    self.assertEqual(len(tasks), int(item == expected))
+                    if tasks:
+                        task, = tasks
+                        self.assertEqual(task.number, "42")
+                        self.assertTrue(qa.prompt_matches([f"x1 {item} required", "Offer"], task.item))
+                        self.assertFalse(qa.prompt_matches([f"x2 {item} required", "Offer"], task.item))
+                        self.assertIn(task, qa.parse_tasks([*card[:-1], "1/1"], completed=True))
+                        self.assertNotIn(task, qa.parse_tasks([card[0][:-1], card[1], "1/1"], completed=True))
 
     def test_scoped_delivery_and_offer(self):
-        rows = ["Quests", "Delivery IV #3", "Give Icicle", "to Lime.", "0 / 1",
+        rows = ["Quests", "Delivery IV #3", "Give Potion of Bound", "to Lime.", "0 / 1",
                 "Resonance of Wind", "Offer Wind Essence to the Grail of Resonance.", "0/1"]
         self.assertEqual(qa.parse_tasks(rows), {WIND, replace(LIME, number="3")})
         self.assertFalse(qa.parse_tasks(rows, completed=True))
-        self.assertEqual(qa.parse_tasks(["Delivery IV", "Give Icicle to Lime", "1/1"],
+        self.assertEqual(qa.parse_tasks(["Delivery IV", "Give Potion of Bound to Lime", "1/1"],
                                         completed=True), {LIME})
 
     def test_reject_incomplete_or_inconsistent(self):
         cases = [
-            ["Delivery IV #", "Give Icicle to Lime.", "0/1"],
-            ["Delivery IV #1B", "Give Icicle to Lime.", "0/1"],
+            ["Delivery IV #", "Give Potion of Bound to Lime.", "0/1"],
+            ["Delivery IV #1B", "Give Potion of Bound to Lime.", "0/1"],
             ["Delivery V", "Give Icicle to Mari.", "0/1"],
-            ["Delivery VI", "Give Icicle to Lime.", "0/1"],
+            ["Delivery VI", "Give Potion of Bound to Lime.", "0/1"],
             ["Delivery I", "Give 5 Icicle to Lime.", "0/1"],
             ["Delivery I", "Give something to Lime.", "0/1"],
-            ["Delivery I", "Give Icicle to Lime.", "1/1"],
-            ["Delivery I", "Give Icicle to Lime.", "0/2"],
-            ["Delivery I", "Give Icicle to Lime.", "Delivery II", "0/1"],
+            ["Delivery IV", "Give Potion of Bound to Lime.", "1/1"],
+            ["Delivery IV", "Give Potion of Bound to Lime.", "0/2"],
+            ["Delivery IV", "Give Potion of Bound to Lime.", "Delivery II", "0/1"],
             ["Resonance of Frost", "Offer Wind Essence to the Grail of Resonance.", "0/1"],
             ["Resonance of Wind", "Offer Wind Essence to the Grail of Resonance."],
         ]
@@ -243,15 +296,15 @@ class QuestRecognition(TestCase):
                 self.assertFalse(qa.parse_tasks(rows))
 
     def test_completion_must_belong_to_this_delivery_number(self):
-        task, = qa.parse_tasks(["Delivery IV #3", "Give Icicle to Lime", "0/1"])
+        task, = qa.parse_tasks(["Delivery IV #3", "Give Potion of Bound to Lime", "0/1"])
         for title, matches in (("DeliveryIV#3", True), ("Delivery IV #18", False), ("Delivery IV", False)):
-            done = qa.parse_tasks([title, "Give Icicle to Lime", "1/1"], completed=True)
+            done = qa.parse_tasks([title, "Give Potion of Bound to Lime", "1/1"], completed=True)
             with (self.subTest(title=title), patch.object(fishing, "nap", return_value=True),
                   patch.object(qa.points, "box", return_value=(0, 80, 200, 120)),
                   patch.object(qa, "read", return_value=[]), patch.object(qa, "_tasks", return_value=done) as scans):
                 halt = lambda: False
                 self.assertEqual(qa._confirmed(task, halt), matches)
-                scans.assert_called_once_with(halt, completed=True)
+                scans.assert_called_once_with(halt, completed=True, headers=qa.DELIVERY_HEADERS)
 
     def test_offer_requires_single_exact_item(self):
         self.assertTrue(qa.prompt_matches(["x1 Wind Essence required", "Offer"], "Wind Essence"))
@@ -305,18 +358,53 @@ class QuestList(TestCase):
               patch.object(qa, "_quest_progress", return_value="0/1"),
               patch.object(qa, "_task_lines", side_effect=[
                   ["Resonance of Wind"], ["Offer Wind Essence to the Grail of Resonance"], []])):
+            self.assertIsNone(qa._card_tasks(image, rows, False))
+            title.assert_called_once()
+        with patch.object(qa, "_row_word", return_value="Other") as title:
             self.assertEqual(qa._card_tasks(image, rows, False), (set(), set()))
             self.assertEqual(title.call_count, 3)
 
+    def test_ambiguous_second_resonance_blocks_the_page_in_both_ocr_modes(self):
+        first = ["Resonance of Wind #3", "Offer Wind Essence to the Grail of Resonance."]
+        for second, count in ((first, "0/1"), (["Resonance of Wind #5", first[1]], ""),
+                              (["Resonance of Wind #5", "Offer Wind ..."], "0/1"),
+                              (["ResononceofWind#5", "Offer Wind ..."], "1/1"),
+                              (["Resonance of Wind #?", first[1]], "1/1")):
+            with (self.subTest(second=second, count=count, rows=True),
+                  patch.object(game, "grab", return_value=self.panel(95, 231)),
+                  patch.object(qa, "_row_word", side_effect=[first[0], second[0]] * 2),
+                  patch.object(qa, "_quest_progress", side_effect=["0/1", count] * 2),
+                  patch.object(qa, "_task_lines", side_effect=[first, second] * 2)):
+                self.assertIsNone(qa._same_quest_page((0, 0, 633, 509), lambda: False))
+            with (self.subTest(second=second, count=count, rows=False),
+                  patch.object(game, "grab", return_value=self.panel()),
+                  patch.object(qa, "_task_lines", return_value=[*first, "0/1", *second, count])):
+                self.assertIsNone(qa._same_quest_page((0, 0, 633, 509), lambda: False))
+
+    def test_resonance_alone_ignores_manual_deliveries_on_both_reads(self):
+        wind = ["Resonance of Wind #3", "Offer Wind Essence to the Grail of Resonance."]
+        for manual in (["Delivery III", "Give Strange Potion I to Mari."],
+                       ["Delivery I", "Give 10 Lucky Potions and 10 Speed Potions to Lime."]):
+            for completed, count in ((False, "0/1"), (True, "1/1")):
+                for rows in (True, False):
+                    with (self.subTest(quest=manual[0], rows=rows, count=count),
+                          patch.object(game, "grab", return_value=self.panel(95, 231) if rows else self.panel()),
+                          patch.object(qa, "_row_word", side_effect=[manual[0], wind[0]] * 2),
+                          patch.object(qa, "_quest_progress", return_value=count),
+                          patch.object(qa, "_task_lines", return_value=wind if rows else [*manual, "0/1", *wind, count])):
+                        pair = qa._same_quest_page((0, 0, 633, 509), lambda: False, headers=qa.RESONANCE_HEADERS)
+                        self.assertEqual(pair[1 + completed], {replace(WIND, number="3")})
+                        self.assertFalse(pair[2 - completed])
+
     def test_unreadable_second_delivery_never_makes_the_first_unique(self):
         image = self.panel(95, 231)
-        for count, objective in (("", "Give Icicle to Jake."), ("0/1", "Give Icicle to ...")):
+        for count, objective in (("", "Give Eternal Flame to Stella."), ("0/1", "Give Eternal Flame to ...")):
             with (self.subTest(counter=count),
                   patch.object(game, "grab", return_value=image),
                   patch.object(qa, "_row_word", side_effect=["DeliveryIV", "DeliveryII"]),
                   patch.object(qa, "_quest_progress", side_effect=["0/1", count]),
                   patch.object(qa, "_task_lines", side_effect=[
-                      ["DeliveryIV", "Give Icicle to Lime."], ["DeliveryII", objective]])):
+                      ["DeliveryIV", "Give Potion of Bound to Lime."], ["DeliveryII", objective]])):
                 self.assertIsNone(qa._same_quest_page((0, 0, 633, 509), lambda: False))
 
     def test_repeated_delivery_or_mismatched_number_cannot_authorize_a_visit(self):
@@ -324,12 +412,21 @@ class QuestList(TestCase):
         for header in ("DeliveryIV#3", "DeliveryIV#8", "DeliveryIV"):
             with (self.subTest(header=header), patch.object(qa, "_row_word", side_effect=["DeliveryIV#3", header]),
                   patch.object(qa, "_quest_progress", return_value="0/1"),
-                  patch.object(qa, "_task_lines", return_value=["Delivery IV #3", "Give Icicle to Lime."])):
+                  patch.object(qa, "_task_lines", return_value=["Delivery IV #3", "Give Potion of Bound to Lime."])):
                 self.assertIsNone(qa._card_tasks(image, [95, 231], False))
 
+    def test_resonance_card_title_must_match_the_read_objective_and_number(self):
+        image = self.panel(95)
+        for header in ("ResonanceofWind#8", "ResonanceofWind", "ResonanceofSea#3"):
+            with (self.subTest(header=header), patch.object(qa, "_row_word", return_value=header),
+                  patch.object(qa, "_quest_progress", return_value="0/1"),
+                  patch.object(qa, "_task_lines", return_value=["Resonance of Wind #3",
+                                                               "Offer Wind Essence to the Grail of Resonance."])):
+                self.assertIsNone(qa._card_tasks(image, [95], False))
+
     def test_plain_ocr_does_not_merge_identical_or_unreadable_delivery_rows(self):
-        first = ["Delivery IV", "Give Icicle to Lime.", "0/1"]
-        for other in (first, ["Delivery IV #?", "Give Icicle to Lime.", "0/1"]):
+        first = ["Delivery IV", "Give Potion of Bound to Lime.", "0/1"]
+        for other in (first, ["Delivery IV #?", "Give Potion of Bound to Lime.", "0/1"]):
             with (patch.object(game, "grab", return_value=self.panel()),
                   patch.object(qa, "_task_lines", return_value=first + other)):
                 self.assertIsNone(qa._same_quest_page((0, 0, 633, 509), lambda: False))
@@ -458,8 +555,8 @@ class Visits(TestCase):
         self._confirmed.assert_called_once_with(LIME, self.halt)
 
     def test_numbered_delivery_cannot_be_replaced_or_merged(self):
-        first = ["Delivery IV #3", "Give Icicle to Lime.", "0/1"]
-        other = ["Delivery IV #18", "Give Icicle to Lime.", "0/1"]
+        first = ["Delivery IV #3", "Give Potion of Bound to Lime.", "0/1"]
+        other = ["Delivery IV #18", "Give Potion of Bound to Lime.", "0/1"]
         for start, finish in ((first, other), (first, first + other), (first + other, first)):
             with self.subTest(start=start, finish=finish):
                 self._tasks.side_effect = [qa.parse_tasks(start), qa.parse_tasks(finish)]
@@ -528,7 +625,7 @@ class Visits(TestCase):
 
     def test_new_second_delivery_at_destination_blocks_the_first(self):
         visit = self.make(auto_delivery=True)
-        other = qa.Task("delivery i", "Icicle", npc="Jake")
+        other = qa.Task("delivery v", "Warp Potion", npc="Jake")
         self._tasks.side_effect = [{LIME}, {LIME, other}]
         visit.visit(self.halt, self.report)
         self._deliver.assert_not_called()
@@ -607,6 +704,24 @@ class Visits(TestCase):
                 self.now = "WINDY"
                 self.assertTrue(visit.due())
 
+    def test_resonance_only_scan_and_arrival_request_no_deliveries(self):
+        self.now = "WINDY"
+        self._tasks.return_value = {WIND}
+        self.make(auto_resonance=True).visit(self.halt, self.report)
+        self.assertEqual([call.kwargs["headers"] for call in self._tasks.call_args_list],
+                         [qa.RESONANCE_HEADERS, qa.RESONANCE_HEADERS])
+        self._offer.assert_called_once()
+
+    def test_numbered_resonance_cannot_be_replaced_or_merged(self):
+        self.now = "WINDY"
+        first, other = replace(WIND, number="3"), replace(WIND, number="18")
+        for start, finish in (({first}, {other}), ({first}, {first, other}), ({first, other}, {other})):
+            with self.subTest(start=start, finish=finish):
+                self._tasks.side_effect = [start, finish]
+                self.make(auto_resonance=True).visit(self.halt, self.report)
+                self._offer.assert_not_called()
+                self._confirmed.assert_not_called()
+
     def test_arrival_uses_current_active_quest_without_losing_the_original(self):
         self.now = "WINDY"
         frost = qa.Task("resonance of frost", "Icicle", biome="SNOWY")
@@ -618,6 +733,17 @@ class Visits(TestCase):
         self.assertEqual(self._confirmed.call_args.args[0], frost)
         self.assertEqual(visit.boosts, {"SNOWY"})
         self.assertEqual(visit.pending, {"WINDY": WIND})
+
+    def test_new_biome_does_not_renumber_the_departure_quest(self):
+        self.now = "WINDY"
+        wind = replace(WIND, number="3")
+        frost = qa.Task("resonance of frost", "Icicle", biome="SNOWY", number="4")
+        self._tasks.side_effect = [{wind}, {replace(wind, number="5"), frost}]
+        self._approach.side_effect = lambda *a, **k: setattr(self, "now", "SNOWY") or True
+        visit = self.make(auto_resonance=True)
+        visit.visit(self.halt, self.report)
+        self.assertEqual(self._confirmed.call_args.args[0], frost)
+        self.assertEqual(visit.pending, {"WINDY": wind})
 
     def test_quest_only_never_offers_for_a_different_unassigned_biome(self):
         self.now = "WINDY"

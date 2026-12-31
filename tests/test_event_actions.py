@@ -18,6 +18,15 @@ def running():
 
 
 class Rules(unittest.TestCase):
+    def test_dust_requires_an_explicit_jester_order_and_budget(self):
+        config = dict(merchant_buy=True, buy_rules="Jester=Rune of Dust*1@50", jester_budget=50)
+        visit, = actions.make_visits(config, Mock(), False)
+        self.assertEqual(visit.buy, {"Jester": actions.ShoppingList((actions.Order("Rune of Dust", 1, 50),), 50)})
+        with self.assertRaises(ValueError):
+            actions.validate(dict(config, buy_rules="Mari=Rune of Dust*1@50", buy_budget=50))
+        with self.assertRaises(ValueError):
+            actions.validate(dict(config, jester_budget=0))
+
     def test_inactive_or_only_route_never_visits(self):
         for config in ({}, {"craft_route": True}, {"auto_pop": False, "pop_rules": "nonsense"}):
             self.assertEqual(actions.make_visits(config, Mock(), False), [])

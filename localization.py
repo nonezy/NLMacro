@@ -291,6 +291,8 @@ ENGLISH = {
     "Биомы": "Biomes",
     "Biome Selector · экспериментально, один Drive на смену":
         "Biome Selector · experimental, one Drive per change",
+    "Зимний режим · запуск Biome Selector из SNOWY":
+        "Winter mode · start Biome Selector from SNOWY",
     "Когда приостановить контроллеры": "When to pause controllers",
     "Отметь биомы, в которых макрос должен отложить Biome Randomizer и Strange Controller. Рыбалка и квесты продолжатся.":
         "Select biomes where Biome Randomizer and Strange Controller should wait. Fishing and quests will continue.",
@@ -430,8 +432,8 @@ ENGLISH = {
         "Could not verify the previous server or solo play. Automation stopped.",
     "Пропускаю контроллер: окно результата рыбалки ещё открыто.":
         "Skipping the controller because the fishing result window is still open.",
-    "Рыбалка остановлена: три попытки не дали результата. Проверь маршрут, удочку и VIP-режим.":
-        "Fishing stopped: three attempts failed. Check the route, rod, and VIP setting.",
+    "Три попытки не дали результата. Проверь маршрут, кнопку Fish у берега и VIP-режим.":
+        "Three attempts failed. Check the route, the Fish button by the water and the VIP setting.",
     "Макрос уже запущен.":
         "The macro is already running.",
     "NLMacro для Nightcap в Linux · X11, XWayland и Hyprland":

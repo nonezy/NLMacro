@@ -15,7 +15,7 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux project.
   their respective creators. These remotely hosted images are not bundled.
 - The AppImage bundles tun2proxy under its MIT license. Its notice is in
   .bin/tun2proxy-LICENSE and is included in the AppImage.
-- The integrated Beta 6 and 0.2.0 AppImages use the unmodified uruntime 0.8.5
+- The Beta 6, 0.2.0 and 0.2.1 AppImages use the unmodified uruntime 0.8.5
   appimage-squashfs-lite launcher by VHSgunzo. The MIT notice is included
   in LICENSES/uruntime-LICENSE. Source and bundled utility build scripts:
   https://github.com/VHSgunzo/uruntime/tree/v0.8.5
@@ -69,3 +69,7 @@ still apply.
 NLMacro Beta 6 and 0.2.0 were modified on 2026-12-31. They update fishing
 and inventory recognition, phone control, scenarios, merchants, quests,
 statistics, setup and packaging. All upstream notices still apply.
+
+NLMacro 0.2.1 was modified on 2026-12-31. It updates Biome Selector,
+seasonal aura estimates, potion and merchant checks, quest recognition
+and stable updates from 0.2.0. All upstream notices still apply.

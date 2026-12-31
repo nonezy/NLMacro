@@ -450,6 +450,14 @@ function news() {
       release.version.replace("-beta-", " Beta ") + " • In development · fishing at 2496 × 1664, overnight scenarios, Jester purchases, using the last Drive and phone control. Check them before a long run. Background mode, proxy support and Auto Rejoin require Nightcap Flatpak.",
     )
   }</p>` + infoList([
+    ...(release.version === "0.2.1" ? [[
+      "spark",
+      tr("Зимний режим Biome Selector", "Biome Selector winter mode"),
+      tr(
+        "Во время XMAS включи зимний режим в разделе «Биомы». Сними защиту SNOWY и убери его из целей. После события отключи зимний режим. По умолчанию макрос ждёт NORMAL.",
+        "During XMAS, enable winter mode in Biomes. Remove the SNOWY hold and any SNOWY targets. Turn winter mode off after the event. By default the macro waits for NORMAL.",
+      ),
+    ]] : []),
     [
       "spark",
       tr("Сценарии и торговцы", "Scenarios and merchants"),
@@ -470,7 +478,7 @@ function news() {
       "screen",
       release.version.includes("-beta-")
         ? tr("Обновление с Beta 2, 3, 4 и 5", "Updating from Beta 2, 3, 4 and 5")
-        : tr("Обновление с Beta 2, 3, 4, 5 и 6", "Updating from Beta 2, 3, 4, 5 and 6"),
+        : tr("Обновление с 0.2.0 и Beta 2, 3, 4, 5 и 6", "Updating from 0.2.0 and Beta 2, 3, 4, 5 and 6"),
       tr(
         "Закрой прежнюю версию и выбери «Обновить и открыть». Сохранятся ярлык, профили, калибровка и история. Проверь разрешённые действия. Маршруты Resonance и Auto Chalice остаются экспериментальными.",
         "Close the previous version and select Update and open. Your shortcut, presets, calibration and history stay in place. Review enabled actions. Resonance and Auto Chalice routes remain experimental.",
@@ -524,8 +532,8 @@ function faq() {
     [
       tr("Где найти NLMacro после установки?", "Where will I find NLMacro?"),
       tr(
-        `В меню приложений выбери NLMacro ${release.version}. Прежний ярлык беты обновится на месте.`,
-        `Select NLMacro ${release.version} in the app menu. Your previous beta shortcut updates in place.`,
+        `В меню приложений выбери NLMacro ${release.version}. Прежний ярлык обновится на месте.`,
+        `Select NLMacro ${release.version} in the app menu. Your previous shortcut updates in place.`,
       ),
     ],
   ];

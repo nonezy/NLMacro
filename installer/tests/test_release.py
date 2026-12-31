@@ -335,8 +335,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.installation_state(), "update")
 
     def test_beta_cannot_overwrite_stable_and_stable_can_update_beta(self):
-        self.assertIn(release.VERSION, ("0.1.6-beta-6", "0.2.0"))
-        if release.VERSION == "0.2.0":
+        self.assertIn(release.VERSION, ("0.1.6-beta-6", "0.2.1"))
+        if release.VERSION == "0.2.1":
             self.previous_beta(6)
             previous = self.target.read_bytes()
             self.assertEqual(release.installation_state(), "update")
@@ -349,15 +349,36 @@ class ReleaseTests(unittest.TestCase):
             self.install()
             self.assertIn("StartupWMClass=io.nlmacro.Beta016v6", self.entry.read_text())
             receipt = json.loads(self.receipt.read_text())
-            self.receipt.write_text(json.dumps(dict(receipt, version="0.2.0")))
             self.source.write_bytes(image(b"older beta"))
+            for stable in ("0.2.0", "0.2.1"):
+                self.receipt.write_text(json.dumps(dict(receipt, version=stable)))
+                self.rejected("conflict")
+
+    def test_upgrade_from_first_stable_and_restore_its_shortcut(self):
+        self.install()
+        old_image = self.target.read_bytes()
+        old_entry = self.entry.read_text().replace(release.VERSION, "0.2.0").replace(
+            release.APP_ID, "io.nlmacro.NLMacro020")
+        self.entry.write_text(old_entry)
+        self.receipt.write_text(json.dumps(dict(version="0.2.0", sha256=release._digest(self.target))))
+        self.source.write_bytes(image(b"patch"))
+        if not release.RELEASE:
             self.rejected("conflict")
+        else:
+            self.assertEqual(release.installation_state(), "update")
+            self.install()
+            self.assertEqual(self.target.read_bytes(), self.source.read_bytes())
+            self.assertIn("Name=NLMacro 0.2.1\n", self.entry.read_text())
+            self.assertEqual(self.rollback(), "0.2.0")
+        self.assertEqual(self.target.read_bytes(), old_image)
+        self.assertEqual(self.entry.read_text(), old_entry)
+        self.assertEqual(json.loads(self.receipt.read_text())["version"], "0.2.0")
 
     def test_reject_foreign_versions_and_modified_beta_two(self):
         self.previous_beta()
         original = self.receipt.read_bytes()
         record = json.loads(original)
-        for version in ("0.1.6-beta-7", "0.1.6-beta-1", "0.1.5", None, []):
+        for version in ("0.1.6-beta-7", "0.1.6-beta-1", "0.1.5", "0.2.2", None, []):
             self.receipt.write_text(json.dumps(dict(record, version=version)))
             self.rejected("conflict")
         self.receipt.write_bytes(original)

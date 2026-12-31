@@ -55,7 +55,7 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
     schedule = [];
     for (const line of values.selector_schedule ? values.selector_schedule.split(";") : []) {
       const m = line.trim().match(/^(\d{1,4})\s*=\s*(.+)$/);
-      const target = m && m[2].trim().toUpperCase().replace(/\s+/g," ");
+      const target = m && m[2].trim().toUpperCase().replace(/\s+/g," ").replace(/^SANDSTORM$/, "SAND STORM");
       if (!m || !Object.hasOwn(data.drives, target) || schedule.length === 6 ||
           +m[1] > 1440 || +m[1] < (schedule.at(-1)?.minute ?? -60) + 60) {
         schedule = null;
@@ -209,8 +209,8 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
                      '[data-season=auto_pop]') +
         box(flag("auto_pop", "Auto Pop", text("Один раз за сеанс для каждого биома. Зелья применяются сверху вниз по одному. Введи от 1 до " + data.maxPop + " в каждой строке.",
         "Once per biome per session. Uses potions one at a time, top to bottom. Enter 1 to " + data.maxPop + " per row."))) +
-        orderList("pop") + hint(text("При смене биома или неподтверждённом применении остаток этой очереди пропускается.",
-          "A biome change or an unverified use skips the rest of that queue."));
+        orderList("pop") + hint(text("Разные уровни Fortune между собой не суммируются. Для Haste действует то же правило. При смене биома или неподтверждённом применении макрос пропустит остаток очереди.",
+          "Different tiers of Fortune do not stack with each other. The same applies to Haste. A biome change or an unverified use skips the rest of the queue."));
     } else if (tab === "craft") {
       const single = values.craft_single;
       const mode = text("Что скрафтить", "What to craft");
@@ -239,8 +239,8 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
           "Auto Heavenly · " + count + " Lucky Potions from Flarg for " + total + " FP"),
           text("Включи Auto у Стеллы. При любой нехватке — вся партия по " + unit + " FP за штуку. Одна попытка за запуск.",
             "Enable Auto at Stella. Any shortfall triggers the full batch at " + unit + " FP each. One attempt per run."))) +
-        hint(text("Списание FP и уведомление о крафте проверяются отдельно. Повторных покупок в этом сеансе нет.",
-          "Payment and the crafting notification are checked separately. No repeat purchase in this session."));
+        hint(text("Оставь игровые уведомления видимыми. Если у Стеллы видно пополнение Lucky Potion для Heavenly, макрос остановится до покупки. Списание FP и уведомление о крафте проверяются отдельно.",
+          "Keep game notifications visible. A Lucky Potion addition to Heavenly at Stella stops the macro before purchase. Payment and the crafting notification are checked separately."));
     } else {
       page = preview("Поездки к Mari и Jester и распознавание чека Jester могут работать некорректно. Перед повторной покупкой проверь баланс и инвентарь.",
                      "Trips to Mari and Jester and Jester receipt detection may fail. Check your balance and inventory before buying again.",
@@ -272,7 +272,10 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
       box(flag("auto_selector",
       text("Менять биом по расписанию", "Change biome on a schedule"),
       text("Экспериментальная функция. Смена биома с расходом Drive пока не проверена в игре. Нужны Biome Selector и один подходящий Drive на каждую смену. Время считается от запуска сеанса.",
-           "Experimental. Switching biomes with a Drive has not been tested in game. You need a Biome Selector and one matching Drive per change. Times are relative to session start.")));
+           "Experimental. Switching biomes with a Drive has not been tested in game. You need a Biome Selector and one matching Drive per change. Times are relative to session start.")) +
+        flag("selector_snowy", text("Зимний режим · запуск из SNOWY", "Winter mode · start from SNOWY"),
+          text("Во время XMAS базовый биом — SNOWY. Сними с него защиту и убери SNOWY из целей. После события выключи этот режим.",
+               "During XMAS the base biome is SNOWY. Remove the SNOWY hold and any SNOWY targets. Turn this off after the event.")));
     if (!schedule) return title + legacy("drive");
     const rows = schedule.map(({minute, target}, i) =>
       '<div class="row plan-entry"><label class="plan-price"><small>' + text("Через, мин", "After, min") +
@@ -284,8 +287,10 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
     return title + box(rows + '<div class="row plan-add">' + button("drive", add, glyph("plus") + add,
       schedule.length >= 6 || schedule.at(-1)?.minute > 1380 ? "disabled" : "") + '<small>' +
       text("До 6 смен с интервалом от 60 минут", "Up to 6 changes at least 60 minutes apart") + '</small></div>') +
-      hint(text("Начало в 0 минут означает первую возможность после запуска. Макрос ждёт NORMAL без защиты. Из пропущенных смен выполняется только последняя.",
-        "0 minutes means the first opportunity after launch. Waits for unprotected NORMAL. Only the latest missed entry runs."));
+      hint(text("0 минут — первая возможность после запуска. Макрос ждёт незащищённый NORMAL, в зимнем режиме — только SNOWY. Из пропущенных смен выполняется последняя.",
+        "0 minutes means the first opportunity after launch. Waits for unprotected NORMAL, or only SNOWY in winter mode. Only the latest missed entry runs.")) +
+      hint(text("Личная перезарядка длится час, серверная — 20 минут. Любая смена может дать GLITCHED, а STARFALL — ещё и SINGULARITY.",
+        "Personal cooldown lasts one hour and server cooldown lasts 20 minutes. Any change can yield GLITCHED. STARFALL can also yield SINGULARITY."));
   }
 
   function click(el, content) {
@@ -305,7 +310,7 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
     } else if (op === "drive") {
       const minute = (schedule.at(-1)?.minute ?? -60) + 60;
       if (schedule.length < 6 && minute <= 1440) {
-        schedule.push({minute, target:"SNOWY"});
+        schedule.push({minute, target:values.selector_snowy ? "STARFALL" : "SNOWY"});
         write("drive");
       }
     } else if (op === "remove") {

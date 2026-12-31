@@ -13,16 +13,18 @@ import zipfile
 
 from install_desktop import desktop_entry, menu_entry
 from runtime_paths import install_dir, resource
-from season import APP_ID, BETA_VERSION, VERSION
+from season import APP_ID, BETA_VERSION, RELEASE, VERSION
 
 
 _IMAGE = "NLMacro-x86_64.AppImage"
 _RECEIPT = "installation.json"
 _PREVIOUS = "previous.zip"
+# A beta must never replace a stable installation.
+_PREVIOUS_STABLE = ("0.2.0",) if RELEASE else ()
 # Earlier builds cannot read the format-2 scenario library.
-_RESTORABLE = ("0.1.6-beta-5", BETA_VERSION, VERSION)
+_RESTORABLE = ("0.1.6-beta-5", BETA_VERSION, *_PREVIOUS_STABLE, VERSION)
 # Only releases that use the same install location and settings schema.
-_COMPATIBLE = ("0.1.6-beta-2", "0.1.6-beta-3", "0.1.6-beta-4", "0.1.6-beta-5", BETA_VERSION, VERSION)
+_COMPATIBLE = ("0.1.6-beta-2", "0.1.6-beta-3", "0.1.6-beta-4", *_RESTORABLE)
 # Local Beta 2 builds that predate NL Setup's installation receipt.
 _LEGACY = {
     "26976a0018b6f9275cceb3489b418285703fd0b74caa77d79a1b6ca3c504adae",
@@ -77,11 +79,12 @@ def _assets(version=VERSION):
     if version != VERSION:
         # The compatible builds share a launcher and icon. Derive the old
         # shortcut locally, never trust executable paths from the archive.
-        if version not in _RESTORABLE or "-beta-" not in version:
+        if version not in _RESTORABLE:
             raise InstallError("conflict")
         entry = entry.replace(f"\nName=NLMacro {VERSION}\n", f"\nName=NLMacro {version}\n")
-        entry = entry.replace(f"\nStartupWMClass={APP_ID}\n",
-                              f"\nStartupWMClass=io.nlmacro.Beta016v{version.rsplit('-', 1)[1]}\n")
+        if "-beta-" in version:
+            entry = entry.replace(f"\nStartupWMClass={APP_ID}\n",
+                                  f"\nStartupWMClass=io.nlmacro.Beta016v{version.rsplit('-', 1)[1]}\n")
     return {
         launcher: (resource("nlmacro").read_bytes(), 0o755),
         icon: (resource("mmacro.png").read_bytes(), 0o644),

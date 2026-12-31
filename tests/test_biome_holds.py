@@ -40,6 +40,21 @@ class BiomePickTests(unittest.TestCase):
             app.main()
         self.assertEqual(exc.exception.code, 2)
 
+    def test_winter_selector_respects_cli_hold_and_protects_destinations(self):
+        config = dict(desktop_config.DEFAULTS, auto_selector=True, selector_snowy=True,
+                      selector_schedule="0=STARFALL;60=SANDSTORM")
+        argv = ["mmacro", "run", "--desktop-config", "--hold-biome", "SNOWY"]
+        with (patch.object(app.sys, "argv", argv), patch.object(desktop_config, "load", return_value=config),
+              patch.object(app.signal, "signal"), patch.object(app, "run_instance", return_value=0) as run,
+              patch.object(game.desktop, "commands", ()), patch.object(game.desktop, "close"),
+              patch.object(game, "ABORT", False), patch.object(app, "say")):
+            with contextlib.redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                app.main()
+            run.assert_not_called()
+            argv[-1] = "NORMAL"
+            self.assertEqual(app.main(), 0)
+            self.assertEqual(run.call_args.args[0].hold_biome, ["NORMAL", "STARFALL", "SAND STORM"])
+
 
 class ControllerHoldTests(unittest.TestCase):
     def setUp(self):

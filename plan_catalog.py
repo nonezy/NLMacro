@@ -10,7 +10,7 @@ def catalog():
         biomes=ordinary + sorted(KNOWN_BIOMES.difference(ordinary)),
         developerBiomes=sorted(DEVELOPER_BIOMES),
         drives=DRIVES,
-        offerings={name: row[1] for name, row in OFFERINGS.items()},
+        offerings={name: "NULL?" if name == "NULL" else row[1] for name, row in OFFERINGS.items()},
         potions=actions.POTIONS, recipes=actions.RECIPES,
         shops=actions.MERCHANT_PRODUCTS, currencies=actions.MERCHANT_CURRENCY,
         maxRows=actions.ORDER_LIMIT, maxCount=actions.COUNT_LIMIT, maxPop=actions.POP_LIMIT,

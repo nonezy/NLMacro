@@ -119,6 +119,9 @@ class RecordedHistory(unittest.TestCase):
 
     def test_timing_groups_only_differ_for_effective_changes(self):
         key = lambda **kw: stats.profile_key(SimpleNamespace(fishing=True, **kw))
+        self.assertEqual(key(), key(selector_snowy=True))
+        self.assertEqual(key(auto_selector=True), key(auto_selector=True, selector_snowy=False))
+        self.assertNotEqual(key(auto_selector=True), key(auto_selector=True, selector_snowy=True))
         self.assertEqual(key(), key(pc_speed=1.0, action_speeds={"sale": 1.0}, background_fps=0))
         self.assertEqual(len({key(), key(pc_speed=1.5), key(action_speeds={"sale": .7}),
                               key(background_fps=30), key(background_fps=60), key(performance_mode=True)}), 6)

@@ -900,7 +900,7 @@ class RouteChecks(TestCase):
                                   (98.161, "up", "s"), (99.028, "up", "a")])
 
     def test_delivery_cannot_combine_a_name_and_a_remote_talk_label(self):
-        task = qa.Task("delivery iv", "Icicle", npc="Stella")
+        task = qa.Task("delivery ii", "Eternal Flame", npc="Stella")
         with (patch.object(qa, "read", return_value=["stella", "talk"]),
               patch.object(game, "grab", return_value=np.zeros((80, 320, 3), np.uint8)),
               patch.object(qa, "wait", side_effect=lambda check, *args: check()),
@@ -912,9 +912,9 @@ class RouteChecks(TestCase):
 
     def test_delivery_requires_identical_scans_with_no_conflicting_completion(self):
         from linux_desktop import Window
-        task = ["Delivery IV", "Give Icicle to Lime", "0/1"]
-        other = ["Delivery V", "Give Icicle to Jake", "0/1"]
-        done = ["Delivery IV", "Give Icicle to Lime", "1/1"]
+        task = ["Delivery IV", "Give Potion of Bound to Lime", "0/1"]
+        other = ["Delivery V", "Give Warp Potion to Jake", "0/1"]
+        done = ["Delivery IV", "Give Potion of Bound to Lime", "1/1"]
         for first, second, authorized in ((task, task, True), (task + other, task, False),
                                          (task, task + done, False), (task + done, task + done, False)):
             with (self.subTest(first=first, second=second),

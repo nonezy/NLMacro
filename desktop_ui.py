@@ -258,7 +258,9 @@ class Window:
         if self.config.get("auto_selector"):
             self.check(holds, tr("Biome Selector · экспериментально, один Drive на смену"),
                        "auto_selector", 9, 0, span=4)
-            self.preview(holds, 10, tr("Списание последнего Drive может остаться без подтверждения. Проверь инвентарь."))
+            self.check(holds, tr("Зимний режим · запуск Biome Selector из SNOWY"),
+                       "selector_snowy", 10, 0, span=4)
+            self.preview(holds, 11, tr("Списание последнего Drive может остаться без подтверждения. Проверь инвентарь."))
 
         quick = self.section(presets, tr("Быстрый выбор"))
         self.profile_controls = []
@@ -553,7 +555,7 @@ class Window:
     def _apply_gameplay(self, settings):
         # Legacy profiles cannot authorize any seasonal action. Match the WebKit UI.
         for key in (*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat",
-                    "craft_route", "daily_rewards", "eden_watch",
+                    "selector_snowy", "craft_route", "daily_rewards", "eden_watch",
                     "notify_eden", "clip_eden", "auto_play", "auto_rejoin",
                     "keep_aura", "clip_aura", "stop_minutes"):
             self.fields[key].set(season.DEFAULTS[key])

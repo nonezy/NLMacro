@@ -27,7 +27,8 @@ class EquippedTests(TestCase):
         self.watch = aw.AuraWatch(1_000_000, self.alert)
 
     def test_dictionary_exact_label_and_biome_odds(self):
-        self.assertEqual(len(aw.AURAS), 477)
+        self.assertEqual(aw.equipped_id('Equipped "Gifted"'), 477)
+        self.assertEqual(len(aw.AURAS), 484)
         for i, (name, odds, regions) in enumerate(aw.AURAS, 1):
             self.assertEqual(aw.equipped_id(f'Equipped "{name}"'), i)
             self.assertEqual(aw.details(i, "NORMAL"), (name, odds))
@@ -45,6 +46,35 @@ class EquippedTests(TestCase):
         watch.read("Equipped _None_", "SNOWY", fresh=True)
         watch.read('Equipped "Gifted"', "SNOWY", fresh=True)
         alert.assert_called_once_with("Gifted", 19_000)
+
+    def test_christmas_aurora_bonus_is_separate_from_snowy_and_glitched(self):
+        for name, snowy, aurora in (
+            ("Gifted", 19_000, 9_500),
+            ("Mellow", 880_000, 440_000),
+            ("Krampus", 70_000_000, 35_000_000),
+            ("Snow Spirit", 1_427_001_703, 713_500_851),
+            ("Glacier", 768, 384),
+            ("Permafrost", 24_500, 12_250),
+            ("Blizzard", 9_105_000, 4_552_500),
+            ("CHILLSEAR", 125_000_000, 62_500_000),
+            ("Eisveil", 276_666_666, 138_333_333),
+        ):
+            with self.subTest(name=name):
+                index = aw.equipped_id(f'Equipped "{name}"')
+                self.assertEqual(aw.details(index, "[EVENT] AURORA"), (name, aurora))
+                self.assertEqual(aw.details(index, "SNOWY"), (name, snowy))
+                self.assertEqual(aw.details(index, "GLITCHED"), (name, snowy))
+
+    def test_christmas_equips_use_the_current_biome_for_the_threshold(self):
+        watch = aw.AuraWatch(10_000, self.alert)
+        watch.read("Equipped _None_", "AURORA", fresh=False)
+        watch.read('Equipped "Gifted"', "AURORA", fresh=True)
+        self.alert.assert_not_called()
+        for name, odds in (("Eirlys", 279_000_000), ("Guiding Star", 1_730_000),
+                           ("Northern Dream", 47_000_000), ("Wishing Star", 650_000_056)):
+            watch.read(f'Equipped "{name}"', "AURORA", fresh=True)
+            self.alert.assert_called_once_with(name, odds)
+            self.alert.reset_mock()
 
     def test_never_echo_unknown_or_unrelated_text(self):
         for state in (None, {}, "Ready", 12, "Equipped", 'Equipped "meta" | extra', "Equipped alias\n"):

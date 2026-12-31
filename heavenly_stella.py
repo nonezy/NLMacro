@@ -6,7 +6,7 @@ import numpy as np
 import event_crafting as stella
 from event_actions import HEAVENLY_BATCH as COUNT, message
 import game
-from heavenly_progress import checked_additions, require_shortfall
+from heavenly_progress import checked_additions
 
 
 _RECIPE = "Heavenly Potion"
@@ -59,11 +59,12 @@ def _check(boxes):
     if count is None:
         raise game.DialogError(message(f"Стелла · не удалось прочитать количество Lucky Potion из {COUNT}.",
                                        f"Stella · could not read the Lucky Potion count out of {COUNT}."))
-    if count < COUNT:
-        # A fresh 0/250 can already be the NEXT recipe. A toast may disappear
-        # before closing the workshop and starting the read-only route observer.
-        additions = checked_additions(stella.read(boxes["toast"]))
-        require_shortfall(COUNT - count - sum(additions.elements()))
+    # The count and the toast come from separate frames. A partial addition
+    # may post after the count and disappear before the route observer starts.
+    if count < COUNT and checked_additions(stella.read(boxes["toast"])):
+        raise game.DialogError(message(
+            "Стелла · вижу уведомление о добавлении Lucky Potion в рецепт Heavenly Potion. Покупка отменена.",
+            "Stella · detected a Lucky Potion addition notice for Heavenly Potion. Purchase cancelled."))
     return count
 
 

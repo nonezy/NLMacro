@@ -20,7 +20,8 @@ class ReleaseTests(unittest.TestCase):
         import profiles
         import session_stats
         self.assertEqual(season.BETA, 6)
-        self.assertEqual(season.VERSION, "0.2.0" if season.RELEASE else "0.1.6-beta-6")
+        self.assertEqual(season.RELEASE_VERSION, "0.2.1")
+        self.assertEqual(season.VERSION, "0.2.1" if season.RELEASE else "0.1.6-beta-6")
         self.assertEqual(config.CONFIG.name, "desktop-016-beta2.json")
         self.assertEqual(session_stats.path().name, "stats-016-beta2.sqlite3")
         self.assertEqual(profiles.path().name, "profiles-016-beta2.json")
@@ -157,6 +158,18 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(loaded["craft_rules"], data["craft_rules"])
         config.CONFIG.write_text(json.dumps(data))
         self.assertTrue(config.load()["auto_craft"])
+
+    def test_selector_defaults_to_normal_and_rejects_a_damaged_source(self):
+        settings = dict(auto_selector=True, selector_schedule="0=RAINY")
+        config.CONFIG.write_text(json.dumps(settings))
+        self.assertFalse(config.load()["selector_snowy"])
+        for value in (1, "false", None):
+            config.CONFIG.write_text(json.dumps(dict(settings, selector_snowy=value)))
+            self.assertFalse(config.load()["auto_selector"])
+        values = dict(config.DEFAULTS, **settings, selector_snowy=True)
+        season.validate(values)
+        config.save(values)
+        self.assertEqual(config.load(), values)
 
     def test_launch_client_is_persistent_and_limited_to_supported_clients(self):
         for value, expected in (("Sober", "Nightcap"), ("Nightcap", "Nightcap"), ("unknown", "Nightcap")):

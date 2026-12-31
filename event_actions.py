@@ -38,13 +38,13 @@ MERCHANT_PRODUCTS = {
     "Jester": (
         "Lucky Potion", "Speed Potion", "Random Potion Sack", "Strange Potion I", "Strange Potion II",
         "Stella's Star", "Stella's Candle", "Potion of Bound", "Heavenly Potion", "Merchant Tracker",
-        *(f"Rune of {kind}" for kind in ("Wind", "Frost", "Rainstorm", "Hell", "Galaxy",
+        *(f"Rune of {kind}" for kind in ("Wind", "Frost", "Rainstorm", "Dust", "Hell", "Galaxy",
                                         "Corruption", "Nothing", "Everything")),
     ),
 }
 MERCHANT_CURRENCY = {"Mari": "Coins", "Jester": "Dark Points"}
 _BUDGET_KEY = {"Mari": "buy_budget", "Jester": "jester_budget"}
-# Delivery recognition also needs items that are not eligible for automatic purchases.
+# A competing shop label must veto a purchase even for items outside the order catalog.
 PRODUCTS = tuple(dict.fromkeys((*MERCHANT_PRODUCTS["Mari"], *MERCHANT_PRODUCTS["Jester"], "Oblivion Potion")))
 
 
@@ -151,7 +151,7 @@ def _plan(settings):
     buy = {}
     if settings.get("merchant_buy"):
         grouped = {}
-        for shop, order in _orders(settings, "buy_rules", MERCHANT_PRODUCTS, "Mari=Lucky Potion*2@100"):
+        for shop, order in _orders(settings, "buy_rules", MERCHANT_PRODUCTS, "Mari=Lucky Potion*2@1000"):
             grouped.setdefault(shop, []).append(order)
         for shop, orders in grouped.items():
             limit = _integer(settings.get(_BUDGET_KEY[shop]), PRICE_LIMIT, f"{shop} · {MERCHANT_CURRENCY[shop]}")

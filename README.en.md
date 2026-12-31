@@ -14,25 +14,25 @@
 
 </div>
 
-## NLMacro 0.2.0 Stable
+## NLMacro 0.2.1 Stable
 
-[Get the 0.2.0 release](https://github.com/nonezy/NLMacro/releases/tag/v0.2.0) for Linux x86-64. The AppImage includes NLMacro and NL Setup. This version supports **Nightcap only**.
+[Get the 0.2.1 release](https://github.com/nonezy/NLMacro/releases/tag/v0.2.1) for Linux x86-64. The AppImage includes NLMacro and NL Setup. This version supports **Nightcap only**.
 
-## What’s new
+## What’s new in 0.2.1
 
-- **Scenarios.** Chain up to 12 steps and choose what happens when a condition is met or time runs out. Try **Scenarios → Library → Wait for WINDY**. If WINDY appears within 15 minutes, the macro fishes for 30 minutes. Otherwise, it runs Anti-AFK for 10 minutes.
-- **Phone control.** Check your session, view statistics and stop the macro from Discord. Starting a profile remotely requires separate permission on your PC.
-- **Fishing** now detects the line, catch results and sale prices more reliably in a 2496×1664 game window. **Session** shows confirmed Fish Point income, spending and net earnings. Sales with unreadable amounts appear separately.
-- **Auto Pop** queues potions by biome and checks whether fishing can resume after the inventory closes. Queue recipes in Auto Craft and set separate shopping budgets for Mari and Jester.
+- **Biome Selector.** During XMAS, enable **Biomes → Winter mode · start from SNOWY**, remove the SNOWY hold and take SNOWY out of the target list. Turn winter mode off after the event. This patch fixes confirmation detection and cooldown timing.
+- **Quests.** Delivery checks the item and recipient for II, IV and V. Complete I and III manually. Resonance rechecks the quest number.
+- **Auto Heavenly.** A visible Lucky Potion addition to an incomplete Heavenly recipe at Stella now stops the macro before payment.
+- **Auras.** The catalog now has 484 entries, including seven new winter auras. We updated rarity estimates for AURORA.
 
 ## AppImage for Linux x86-64
 
-Save the [AppImage](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-x86_64.AppImage) and its [SHA-256 checksum](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-x86_64.AppImage.sha256) in the same folder. Close any running copy of NLMacro, then open a terminal in that folder and run the commands as your regular user.
+Save the [AppImage](https://github.com/nonezy/NLMacro/releases/download/v0.2.1/NLMacro-0.2.1-x86_64.AppImage) and its [SHA-256 checksum](https://github.com/nonezy/NLMacro/releases/download/v0.2.1/NLMacro-0.2.1-x86_64.AppImage.sha256) in the same folder. Close any running copy of NLMacro, then open a terminal in that folder and run the commands as your regular user.
 
 ```sh
-sha256sum --check NLMacro-0.2.0-x86_64.AppImage.sha256 &&
-chmod +x NLMacro-0.2.0-x86_64.AppImage &&
-./NLMacro-0.2.0-x86_64.AppImage
+sha256sum --check NLMacro-0.2.1-x86_64.AppImage.sha256 &&
+chmod +x NLMacro-0.2.1-x86_64.AppImage &&
+./NLMacro-0.2.1-x86_64.AppImage
 ```
 
 The desktop interface needs system Python 3.11 or later with PyGObject and either GTK 4 with WebKitGTK 6.0 or GTK 3 with WebKitGTK 4.1. The AppImage bundles the macro’s Python runtime and OCR models. It extracts automatically if FUSE is unavailable.
@@ -40,10 +40,10 @@ The desktop interface needs system Python 3.11 or later with PyGObject and eithe
 ## Install or update
 
 - **First install** — Choose **Install and open** in NL Setup, or **Run without installing** to try it first. Installation works offline without `sudo`.
-- **Upgrading from Beta 2–6** — Choose **Update and open**. Your profiles, calibration, scenarios, session history and spending permissions carry over. Review these permissions before starting a session. Versions 0.1.5 and Beta 1 stay installed separately.
-- **Rollback** — After a compatible update from Beta 5 or 6, close all sessions and windows. With the default installation path, run `~/.local/share/nlmacro-016-beta2/nlmacro --setup --rollback`. This restores the previous app and keeps your current data. Early Beta 5 builds may be unable to open branching scenarios.
+- **Upgrading from 0.2.0 or Beta 2–6** — Choose **Update and open**. Your profiles, calibration, scenarios, session history and spending permissions carry over. Review these permissions before starting a session. Versions 0.1.5 and Beta 1 stay installed separately.
+- **Rollback** — After a compatible update from 0.2.0, Beta 5 or Beta 6, close all sessions and windows. With the default installation path, run `~/.local/share/nlmacro-016-beta2/nlmacro --setup --rollback`. This restores the previous app and keeps your current data. Early Beta 5 builds may be unable to open branching scenarios.
 
-After installation, launch **NLMacro 0.2.0** from your application menu. To reopen the installer, stop the session and choose **Connection → NL Setup**.
+After installation, launch **NLMacro 0.2.1** from your application menu. To reopen the installer, stop the session and choose **Connection → NL Setup**.
 
 ## First session
 
@@ -65,7 +65,7 @@ Leave **Connection → Desktop environment** set to **Auto**. If the game is alr
 
 ## Device permissions
 
-Run `./NLMacro-0.2.0-x86_64.AppImage --doctor` as your regular user to check device access. X11 and XWayland can use XTEST alone. Native Hyprland input needs write access to `/dev/uinput`. The SOCKS5 proxy also needs read and write access to `/dev/net/tun`.
+Run `./NLMacro-0.2.1-x86_64.AppImage --doctor` as your regular user to check device access. X11 and XWayland can use XTEST alone. Native Hyprland input needs write access to `/dev/uinput`. The SOCKS5 proxy also needs read and write access to `/dev/net/tun`.
 
 If a required device is unavailable, see the [device permission setup commands](https://github.com/nonezy/NLMacro/blob/v0.1.5-hotfix/README.en.md#device-permissions).
 
@@ -79,7 +79,7 @@ Check **Session** for enabled features marked **In development**. Try a short su
 
 ## Documentation and source
 
-- [Release notes](RELEASE-020.md), [feature guide](BETA-016.md) and [NL Setup guide](installer/README.md) are in Russian.
-- [Source archive for build `672e8c7`](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-sources-672e8c7.zip) · [Archive SHA-256](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-sources-672e8c7.zip.sha256) · [AppImage build instructions](packaging/README.md). Use `--release` for the stable build.
+- [Release notes](RELEASE-021.md), [feature guide](BETA-016.md) and [NL Setup guide](installer/README.md) are in Russian.
+- [Source archive and SHA-256](https://github.com/nonezy/NLMacro/releases/tag/v0.2.1) · [AppImage build instructions](packaging/README.md). Use `--release` for the stable build.
 - See [NOTICE](NOTICE) for credits and [LICENSE](LICENSE) for the GPL-3.0 license.
 - [Archived 0.1.5 hotfix guide](https://github.com/nonezy/NLMacro/blob/v0.1.5-hotfix/README.en.md)
