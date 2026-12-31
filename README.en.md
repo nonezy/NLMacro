@@ -14,319 +14,72 @@
 
 </div>
 
-[0.2.0 and Beta 6 release notes](RELEASE-020.md) · [Feature guide in Russian](BETA-016.md)
+## NLMacro 0.2.0 Stable
 
-0.2.0 supports **Nightcap only**. Native Nightcap is available for foreground play. Use Flatpak for background play, proxy support or Auto Rejoin. 0.2.0 detects 43 desktops and window managers. Select **Desktop environment → Auto**. Native X11 uses XTEST, with Xephyr for background mode. On Wayland, launch the game through NLMacro to use XWayland. Hyprland also supports native capture. The Tk controller needs a working X11 display. On [niri](https://niri-wm.github.io/niri/Xwayland.html), check xwayland-satellite. The guide below covers stable 0.1.5.
+[Get the 0.2.0 release](https://github.com/nonezy/NLMacro/releases/tag/v0.2.0) for Linux x86-64. The AppImage includes NLMacro and NL Setup. This version supports **Nightcap only**.
 
-**In development.** Features with this label may not work correctly. Check your balance and inventory after Jester purchases or using the last Drive. Test overnight scenarios on a short run first. Check the session status after using Stop in Discord. If disconnected, stop the macro on your PC.
+## What’s new
 
-### Stable 0.1.5 reference
-
-**NLMacro** is a free, independently developed Linux macro for **Sol’s RNG**. It works with **Sober** and **Nightcap**. Run a fishing session, automate fish sales at Captain Flarg, or use monitor-only mode to get Discord alerts while you play.
-
-## NLMacro 0.1.5 Stable
-
-Quest Board automation, Memory Match, daily reward collection, session statistics and background mode on Wayland through a separate Xwayland window.
+- **Scenarios.** Chain up to 12 steps and choose what happens when a condition is met or time runs out. Try **Scenarios → Library → Wait for WINDY**. If WINDY appears within 15 minutes, the macro fishes for 30 minutes. Otherwise, it runs Anti-AFK for 10 minutes.
+- **Phone control.** Check your session, view statistics and stop the macro from Discord. Starting a profile remotely requires separate permission on your PC.
+- **Fishing** now detects the line, catch results and sale prices more reliably in a 2496×1664 game window. **Session** shows confirmed Fish Point income, spending and net earnings. Sales with unreadable amounts appear separately.
+- **Auto Pop** queues potions by biome and checks whether fishing can resume after the inventory closes. Queue recipes in Auto Craft and set separate shopping budgets for Mari and Jester.
 
 ## AppImage for Linux x86-64
 
-Download `NLMacro-0.1.5-x86_64.AppImage` from [GitHub Releases](https://github.com/nonezy/NLMacro/releases/latest):
+Save the [AppImage](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-x86_64.AppImage) and its [SHA-256 checksum](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-x86_64.AppImage.sha256) in the same folder. Close any running copy of NLMacro, then open a terminal in that folder and run the commands as your regular user.
 
 ```sh
-chmod +x NLMacro-0.1.5-x86_64.AppImage
-./NLMacro-0.1.5-x86_64.AppImage --appimage-extract-and-run --doctor
-./NLMacro-0.1.5-x86_64.AppImage --appimage-extract-and-run
+sha256sum --check NLMacro-0.2.0-x86_64.AppImage.sha256 &&
+chmod +x NLMacro-0.2.0-x86_64.AppImage &&
+./NLMacro-0.2.0-x86_64.AppImage
 ```
 
-Add `--install` to install the AppImage and register it in the application menu for your user. Python, Tkinter, OpenCV, OCR models, and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
+The desktop interface needs system Python 3.11 or later with PyGObject and either GTK 4 with WebKitGTK 6.0 or GTK 3 with WebKitGTK 4.1. The AppImage bundles the macro’s Python runtime and OCR models. It extracts automatically if FUSE is unavailable.
+
+## Install or update
+
+- **First install** — Choose **Install and open** in NL Setup, or **Run without installing** to try it first. Installation works offline without `sudo`.
+- **Upgrading from Beta 2–6** — Choose **Update and open**. Your profiles, calibration, scenarios, session history and spending permissions carry over. Review these permissions before starting a session. Versions 0.1.5 and Beta 1 stay installed separately.
+- **Rollback** — After a compatible update from Beta 5 or 6, close all sessions and windows. With the default installation path, run `~/.local/share/nlmacro-016-beta2/nlmacro --setup --rollback`. This restores the previous app and keeps your current data. Early Beta 5 builds may be unable to open branching scenarios.
+
+After installation, launch **NLMacro 0.2.0** from your application menu. To reopen the installer, stop the session and choose **Connection → NL Setup**.
+
+## First session
+
+1. Select **Open Nightcap**, join Sol’s RNG and set the game interface to English.
+2. Choose **Profiles → Monitoring** and click **Start**. This preset reads game events without sending keyboard or mouse input.
+3. Check **Session** and **Log**, then click **Stop**. Test fishing and selling one at a time. Watch a complete cycle at your usual window size.
+
+With the NLMacro window in focus, press **F1** to start or **F2** to stop.
+
+## Nightcap and desktop environments
+
+NLMacro looks for the Nightcap Flatpak first, then the native `nightcap` or `mocktail` command. **Background play, SOCKS5 proxy support and Auto Rejoin require the Flatpak.**
+
+Leave **Connection → Desktop environment** set to **Auto**. If the game is already running on Wayland, close it and reopen it through NLMacro. Choose **Diagnostics** and switch to the game window to test the connection.
+
+- **X11** uses XTEST for input and Xephyr for background play.
+- **Wayland** uses XWayland. The Tk controller needs a working X11 display through `DISPLAY`.
+- **Hyprland** uses `hyprctl`, `grim` and `/dev/uinput` by default. To use XWayland instead, select it in the desktop settings and restart Nightcap.
 
 ## Device permissions
 
-Open a terminal as your regular user. If `--doctor` reports `OK` for the device you need, skip its setup. Use `sudo` for the system setup commands and launch NLMacro from your regular desktop session.
+Run `./NLMacro-0.2.0-x86_64.AppImage --doctor` as your regular user to check device access. X11 and XWayland can use XTEST alone. Native Hyprland input needs write access to `/dev/uinput`. The SOCKS5 proxy also needs read and write access to `/dev/net/tun`.
 
-### Keyboard and mouse — `/dev/uinput`
+If a required device is unavailable, see the [device permission setup commands](https://github.com/nonezy/NLMacro/blob/v0.1.5-hotfix/README.en.md#device-permissions).
 
-This device lets NLMacro send key presses and pointer movement. The commands below load the module now and at boot, and give users in the `nlmacro` group access. [Linux kernel documentation](https://docs.kernel.org/input/uinput.html) · [udev rules](https://www.freedesktop.org/software/systemd/man/latest/udev.html)
+## Limitations
 
-```sh
-sudo modprobe uinput
-printf '%s\n' uinput | sudo tee /etc/modules-load.d/nlmacro-uinput.conf
-getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
-sudo usermod -aG nlmacro "$(id -un)"
-printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="nlmacro", MODE="0660"' \
-  | sudo tee /etc/udev/rules.d/99-nlmacro-uinput.rules
-sudo udevadm control --reload
-sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput
-```
+Check **Session** for enabled features marked **In development**. Try a short supervised run before leaving a scenario overnight.
 
-Log out of the desktop and back in to apply the group membership. Check access without `sudo`:
+- Merchant trips, Grail routes and Biome Selector are experimental. ExpChat does not identify the sender, so a copied announcement can trigger a merchant trip.
+- Verify your inventory and balance after purchases or crafting. Auto Heavenly can spend **6,250 FP** on 250 Lucky Potions even if the game never crafts a Heavenly Potion.
+- A Discord **Stop** reply confirms receipt of the request. Check the session status and stop the macro locally if the connection drops.
 
-```sh
-test -w /dev/uinput && echo "uinput: OK"
-```
+## Documentation and source
 
-### SOCKS5 tunnel — `/dev/net/tun`
-
-This setup is only needed for **Nightcap via proxy** or **Sober via proxy**. If the device is missing, load the module and enable it at boot. [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html) · [Loading kernel modules at boot](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html)
-
-```sh
-sudo modprobe tun
-printf '%s\n' tun | sudo tee /etc/modules-load.d/nlmacro-tun.conf
-test -r /dev/net/tun && test -w /dev/net/tun && echo "TUN: OK"
-```
-
-If the device exists and you still do not see `TUN: OK`, grant access to the `nlmacro` group:
-
-```sh
-getent group nlmacro >/dev/null || sudo groupadd --system nlmacro
-sudo usermod -aG nlmacro "$(id -un)"
-printf '%s\n' 'SUBSYSTEM=="misc", KERNEL=="tun", GROUP="nlmacro", MODE="0660"' \
-  | sudo tee /etc/udev/rules.d/99-nlmacro-tun.rules
-sudo udevadm control --reload
-sudo udevadm trigger --action=add --subsystem-match=misc --sysname-match=tun
-```
-
-Log out and back in, then run the check again. The tunnel also needs unprivileged user namespaces. Run `unshare --user --map-root-user --net --mount true` without `sudo` to test them. If it reports `Operation not permitted`, consult your distribution’s documentation.
-
-## Run from source and switch to English
-
-You need Sober or Nightcap, write access to `/dev/uinput` for foreground control, system Python with Tkinter, and either `uv` or Python 3.12 with `venv`. On CachyOS and Arch, system Tkinter requires the `tk` package.
-
-```sh
-./setup --desktop
-./mmacro
-```
-
-In the **Макрос** tab, choose **English** under **Язык / Language**, then reopen NLMacro. The saved language also applies to the command-line tools. Use `NLMACRO_LANG=en ./mmacro` for one run in English.
-
-The **Desktop environment** setting selects the capture and input backend. Hyprland 0.56 or newer requires `grim`. KDE Plasma Wayland and labwc require XWayland. Use English in-game and an English keyboard layout. Keep Sol’s RNG focused unless you use [background mode](#background-mode).
-
-### Window resolutions
-
-Detection works with the Roblox **window size**. NLMacro ships 53 reference sizes, including 1280×720, 1920×1080, 2560×1440, 3840×2160, and 3440×1440. For other sizes, it scales the nearest reference and uses screen recognition to refine positions. A reference size does not mean every gameplay workflow was tested at that size. If detection is unreliable, try a 1920×1080 game window at 100% display scaling and run `./mmacro check`.
-
-### PC speed
-
-Use the **PC speed** slider under **Macro** to adjust pointer speed and waits in menus. Start at the default 1.0× and try 0.8× if menus lag. The range is 0.5× to 2.0× in 0.1 increments. Your choice applies to the next session and stays in place when you switch profiles.
-
-Movement duration, the Anti-AFK interval and visit schedules stay the same. A minimum wait gives buttons time to appear even at 2.0×.
-
-For a one-time override, run `./mmacro run --profile "Evening" --pc-speed 0.8`.
-
-### Background mode
-
-On Wayland, run Nightcap or Sober inside its own window and use other apps at the same time. Install the client via Flatpak. The host needs Xwayland with XTEST. This mode connects directly without SOCKS5.
-
-1. Close any running Sober or Nightcap. Choose **Background**, then pick a client and a window size. With a specific resolution such as **1920×1080**, the game fills the window from the top left. The window may be smaller to fit the available area. **Auto** keeps the game's size and position if the entire game is visible.
-2. To pass a direct Sol’s RNG link with `privateServerLinkCode` from **Notifications**, check the box. NLMacro can also pass a Share Server link to Sober. The client handles the link.
-   With a Share Server link in Nightcap, leave the box unchecked. Open Sol’s RNG, choose **Servers → Your private servers → Join**, wait for the game to load and click **Play** in-game.
-3. Click **Open game**. Check that Sol’s RNG has loaded on the right server. Click **Done** and **Start**. The macro stays in the background game while you use other windows.
-4. **Stop** ends the macro session and leaves the game open. To quit, open **BG** and click **Close game**. Closing Xwayland or NLMacro also exits this client.
-
-NLMacro verifies the private Xwayland process and uses XTEST inside it. Background mode works without `/dev/uinput` permissions. The app’s **Diagnostics** show the active display. The `--doctor` command still checks permissions for foreground control.
-
-Keep the game window open. Minimizing it can pause rendering. On Hyprland the launcher tries to float its own window. If it stays tiled, float it before starting the macro. Restart the macro if the game changes size.
-
-### How it works
-
-In foreground mode, NLMacro recognizes parts of the game UI from window screenshots and sends mouse and keyboard input through Linux `uinput`. Gameplay input stops when the game loses focus. Biome detection reads `BloxstrapRPC` log entries. In Nightcap, merchant detection reads `ExpChat` entries. Both sources also work in monitor-only sessions.
-
-Before a board visit, when fishing or when using controllers, NLMacro claims any available reward and closes **Daily Rewards**. If the window covered Flarg’s prompt, NLMacro checks for **Captain Flarg / Talk** again at the pier and presses **E** only to sell fish. Otherwise, it uses the prompt as a waypoint and continues to the water. An Anti-AFK-only session skips rewards.
-
-Fishing waits for the panel to return after a cutscene, rechecks **Fish** before clicking and tracks the moving close button on a catch result. Only a message about inventory space triggers a full-bag sale. At Captain Flarg, NLMacro checks the **Sell Confirm** title and the **Sell** button. A partial sale counts the groups sold and preserves the catch counter.
-
-After closing Collection, the macro zooms out before walking to the water, the quest board or Memory Match. This can reduce obstruction from aura effects.
-
-If the **Captain Flarg / Talk** prompt reappears after a failed cast or the fishing panel stays missing past the timeout, NLMacro repeats the route from spawn. The retry preserves the catch count and does not trigger a sale on its own. NLMacro allows up to two route retries before the next confirmed catch.
-
-Each controller attempt clicks **Use** once and waits for a biome change. If the item is on cooldown, the session log shows `item_use_cooldown`. An unconfirmed attempt is retried after five minutes.
-
-## Launch the game and run the macro
-
-- **Open Nightcap** starts the Nightcap Flatpak with [ExpChat diagnostics](#nightcap-with-expchat-diagnostics).
-- **Open Sober** opens the Roblox private server link saved under **Notifications → Private server**.
-- **Nightcap via proxy** and **Sober via proxy** use the entered **SOCKS5 port**. Run a local SOCKS5 proxy on the same computer, with UDP support and no authentication. Close any running copy of the game client before using a proxy launch button.
-
-Enter Sol’s RNG, click **Start**, then switch back to the game window. Turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK to monitor events without gameplay input.
-
-### Reconnecting
-
-On a disconnect or automatic teleport, NLMacro pauses input and waits up to two minutes for Roblox to rejoin. In foreground mode, keep the original window focused. NLMacro checks the same client log for an accepted connection and a fresh in-game presence update. Fishing, quests, Memory Match and controllers also require one of these checks.
-
-- With a valid **Private server** link configured in the app, the original JobId confirms a return to the same instance.
-- Otherwise, NLMacro expands the player list if needed and checks for a single visible player repeatedly over three seconds. If it sees another player, it skips that instance. **A solo roster cannot prove that the private server is the original one.**
-
-If the log file changes or the wait expires, the session stops. After verification, fishing restarts at spawn with the catch counters intact. Anti-AFK on its own restarts its timer after loading and skips the roster check.
-
-## Discord notifications
-
-On the **Notifications** tab, enable **Send to Discord** and enter one or two distinct webhook URLs. Click **Check** next to each URL to verify access without posting a message. Choose your events, save the settings and restart the macro session. Clear a field to remove that destination.
-
-Both webhooks receive the selected events independently. **Webhook 1** includes the optional private server link when a known biome starts or a merchant arrives. **Webhook 2** includes the link only if enabled. Changing its address resets this switch. Controller alerts require a confirmed biome change after use.
-
-Open **Game events and reports** to choose notifications for quest acceptance and rewards, Memory Match results, or successful rejoins. Enable **Session summary on stop** to receive a final report. For optional progress updates, select 15, 30, 60 or 120 minutes. Each report covers the whole current session. All these options are off by default.
-
-These new messages only include confirmed events, known quest names and numeric totals. Both webhooks receive them without the server link. Reports work with local recording off. In 0.2.0 reports include confirmed gains and spending even with recording off. Forcing the process to quit can prevent the final report from reaching Discord.
-
-Settings are stored in `desktop.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/mmacro-linux`. Keep this file private because it contains your webhook URLs and server link.
-
-### Nightcap with ExpChat diagnostics
-
-**Merchant detection is verified only in Nightcap.** `ExpChat` records merchant announcements in the Nightcap log even when the game chat is closed.
-
-1. Close Nightcap if you already started it from the desktop menu.
-2. Open NLMacro and click **Open Nightcap**. If you use SOCKS5, click **Nightcap via proxy**. Both buttons enable `ExpChat` for that launch.
-3. Join Sol’s RNG. Select the merchants you want under **Notifications**, then click **Start** in NLMacro. Start monitoring before a merchant arrives, since the macro skips earlier events.
-
-To start the Nightcap Flatpak manually, close any running Nightcap window and run this command in a terminal:
-
-```sh
-flatpak run \
-  --env='MOCKTAIL_CLIENT_SETTINGS_OVERRIDES_JSON={"FStringDebugLuaLogLevel":"trace","FStringDebugLuaLogPattern":"ExpChat/mountClientApp"}' \
-  io.github.CoderDayton.nightcap
-```
-
-Repeat the command each time you want diagnostics in a manual launch. On KDE Plasma and labwc, use the NLMacro launch buttons for fishing and gameplay input. They also configure XWayland.
-
-When a selected merchant arrives, look for **Merchant arrived** in the NLMacro session log. Enable Discord notifications and configure a webhook if you also want alerts there. For monitoring only, turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK before clicking **Start**.
-
-In Sober, **Fallback: read open chat (OCR)** is experimental and has not been fully tested in-game. It needs the visible English game chat and the game window in the foreground.
-
-## Session
-
-Select **Session** before starting. The panel shows the current action and occupied slots as of the last successful board check. The timer at the top tracks time since start. Below, you can see time in the current biome, the last five known biomes and catches per hour including travel time.
-
-Countdowns show scheduled visits to the Quest Board, Memory Match and controller checks. **Queued** means the timer is up. The macro may need to finish a cast or wait out a protected biome first. A reward badge can bring the board visit forward. A dash means the timer has not started yet or the feature is off.
-
-If the catch result was unreadable, it counts as an **Unconfirmed catch**. Lost and confirmed catches have separate totals. Only confirmed catches advance the sale counter. A full bag still triggers a sale at any point.
-
-This panel works even with local recording off. In 0.2.0 the live report includes revenue, confirmed spending and net FP without local history. Values stay visible after stopping until you start a new session. In foreground mode, keep the game focused.
-
-## Statistics
-
-Open **Statistics → Custom dates**, fill in both **YYYY-MM-DD** fields, then press Enter or **Refresh**. Both local dates are inclusive. Use the same date twice for a single day. For sessions that cross midnight, the report includes only time and events inside the selected range.
-
-In **Biomes**, choose **Most frequent first**, **Least frequent first** or **Not seen**. The last view lists known biomes without sightings during the selected period. It stays empty when there are no recorded sessions.
-
-```sh
-./mmacro stats --from 2026-12-01 --to 2026-12-14 --biomes least
-./mmacro stats --period month --biomes missing
-```
-
-For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. In 0.2.0 the desktop session and enabled summaries still check FP when recording is off. These readings stay out of the local history.
-
-Click **Statistics** next to **Diagnostics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. In foreground mode, keep the game focused.
-
-Totals include catches, failed catches, fish groups sold, board checks, quests accepted, rewards claimed, Memory Match games and pairs, successful controller uses, rejoins and merchant sightings. Catch rate appears after one minute and includes the full run time. The **Biomes** tab counts sightings, including the first known biome of each session, and shows the five most recent biomes with the newest on the left.
-
-Recording is on by default for `run` and sessions started from the app. The local database at `${XDG_STATE_HOME:-$HOME/.local/state}/mmacro-linux/stats.sqlite3` stores timestamps, counters and known biome and merchant names. It excludes chat text, server links, profile names and webhooks. Uncheck the box at the bottom to disable recording for future sessions across all profiles. Existing records stay available.
-
-Use `./mmacro stats --period today` or specify `last`, `hour`, `week`, `month` or `all`. Add `--no-stats` to skip recording for a single `run`. The `stats` and `monitor` commands do not start a new recorded session.
-
-## Profiles
-
-Under **Profiles**, choose a quick preset or enter a name and click **Save** next to it. To recall a saved profile, select it and click **Load**. Review the form and click **Save settings** or **Start** to apply it. Profile controls are disabled during a session.
-
-| Preset | Enabled actions |
-|---|---|
-| Monitor | Event monitoring only |
-| Anti-AFK | Jump at the chosen interval |
-| Fishing | Fishing, your sale rules and Anti-AFK |
-| Quests | Accept selected quest types and enable Anti-AFK |
-| Memory Match | Check the timer, play available games and enable Anti-AFK |
-
-Quick presets disable both controllers and automatic quest reward collection. They preserve quest types, VIP route, biome protection and limits. Save your own combination to keep reward collection on. You can save up to 30 profiles with names up to 30 characters in `profiles.json` next to `desktop.json`. Language, desktop mode, webhooks, server link, proxy and notification settings stay shared.
-
-Run `./mmacro run --profile "Evening"` with your own profile name. The command uses gameplay settings only and sends no Discord messages. You can add overrides such as `--no-items` or `--sell-limit 2`.
-
-## Biome protection
-
-Under **Biomes**, select where **Biome Randomizer** and **Strange Controller** should wait. For example, select Starfall to keep it until it ends naturally. No extra biomes are selected by default. Rare biomes such as Lost Forest and Glitched, as well as unknown names, are always protected.
-
-If a protected biome starts before **Use**, the macro closes Inventory and keeps the item ready. When the biome changes, it checks again. If a successful use triggers a protected biome, the cooldown still counts. Fishing, quests and Memory Match continue.
-
-Repeat the command-line option for each biome, for example `./mmacro run --hold-biome starfall --hold-biome sand-storm`. Use `--no-items` to disable both controllers entirely.
-
-## Fish sales
-
-Under **Macro**, enable fishing and check three settings.
-
-- **Macro → Keyboard layout**. If the search box shows `Biome Randomiyer`, select **QWERTZ** and save. The default is QWERTY. This only affects foreground item searches. Use `--keyboard-layout QWERTZ` for one run.
-- **Unequip aura once per session** is on by default. The macro tries once when preparing to fish, including across respawns and reconnects. Uncheck it or use `--keep-aura` to skip this step.
-- **Sell fish on startup** is on by default. Turn it off to pass Flarg without opening the shop on the first trip.
-- **Catches before selling** sets the interval after the first cast. The default is 25. Set it to zero to sell only when the bag is full after that.
-- **Fish types per visit** limits each sale to 1–100 types. NLMacro sells the entire stack of each of the first types in the shop. Zero keeps the default of selling all types.
-
-NLMacro checks for an active **Sell All** button before selecting fish. It counts a sale only after the confirmation clears and the shop removes the selected fish's name.
-
-This limit applies to initial and full-bag visits too. Fishing stops if the bag is still full after a confirmed sale. Reconnecting preserves the catch count and any pending sale.
-
-NLMacro checks the bite icon and both bars in a single frame. When reeling by color, it reads both bars together.
-
-## Quest Board
-
-Both switches on the **Quests** tab are off by default. Enable either or both.
-
-- **Automatically accept quests** fills up to three slots. Aura Hunt, Biome Breakthrough and Meditation are preselected. Check **Fishing** here to include fishing quests.
-- **Claim rewards for all completed board quests** only presses a lit yellow **Claim Rewards** button. The type filter only applies to new quests.
-
-Select **Clovers** (*A symbol of luck*) and **Jester** (*Finding a person*) independently. In older profiles, both checkboxes inherit the previous combined setting. Use `--quest-board clovers` or `--quest-board jester` from the terminal. The old `--quest-board other` option still selects both.
-
-Auto-accept clicks **Dismiss** on new offers from unchecked categories and on excluded titles. Before clicking, NLMacro verifies the title, green **Accept** and red **Dismiss** buttons. It leaves active quests and unknown offers alone and keeps selected offers when all three slots are full. Reward collection alone never dismisses offers.
-
-Click **Exclusions**, choose a category and check the titles to dismiss. For example, enable **Fishing** and exclude **Minnow Rookie**. Numbers after `#` are ignored, while **Delivery IV** and **Delivery V** are distinct. **Reset all** clears exclusions across all categories. Click **Apply**, then save your settings or profile. Add `--skip-quest "Minnow Rookie"` to `run --quest-board fishing` and repeat the option for more titles. Command line exclusions add to any saved in the selected profile.
-
-Check **VIP route** on the **Macro** tab. Use English in-game. In foreground mode, keep the game focused. NLMacro walks from spawn at startup and once an hour. When reward collection is on, a new red dot on Quests also triggers a visit. Incomplete checks retry after 15 minutes. Consider enabling Anti-AFK for long sessions without fishing.
-
-After clicking the arrow, NLMacro waits for the quest title to change. If the same card stays visible, it checks the card and retries the arrow once. A full board check requires a return to the first card.
-
-A board visit waits for the current cast to end. Fishing resumes with the previous catch count. Acceptance requires a green **Accept** button followed by **Claim Rewards** on the same quest. After clicking **Dismiss**, NLMacro waits for a different card. If the change cannot be verified, it stops the visit without repeating the click. It spends no items on quests and never switches servers to complete them.
-
-## Memory Match
-
-On the **Macro** tab, enable **Memory Match every 12 hours** and check the VIP route setting. It defaults to off. Keep the game in English. At startup NLMacro walks to the stand. If the game is on cooldown, it reads the remaining time, closes the window and checks again a minute after the timer expires.
-
-When available, the macro presses **Start Memory Match**. Each pair attempt uses one of ten in-game chances. NLMacro remembers revealed cards, compares their artwork, tint and quantity, and logs confirmed matches. In foreground mode, keep the game focused until the round ends.
-
-If you stop with chances left, finish the round by hand before restarting. Leaving the game forfeits the remaining chances. If the results already show **Close**, NLMacro closes the board on restart and checks the cooldown. The previous round stays out of the new session’s statistics.
-
-## Diagnostics
-
-Save your desktop mode. Click **Diagnostics** in NLMacro and switch to the game within five seconds. Return to NLMacro to view the result. **Copy report** copies only the check result to your clipboard. You choose where to share it.
-
-The report lists the version, desktop mode, access to `/dev/uinput`, game client and window size. **In game** shows the active client’s Player log. **Monitoring** shows the newest available log, including wrapper logs. These sources can differ.
-
-Log age is in seconds. **Biome RPC**, **Join** and **Merchant** count biome updates, Sol’s RNG joins and merchant announcements in the last 2 MiB of each log. Only complete lines up to 64 KiB count. Early events may fall outside this sample. The same event can appear in both logs.
-
-Run `./mmacro diagnostics --wait 5` for the same report. Omit `--wait` for an immediate check. Diagnostics takes no screenshots, sends no input and omits chat text, file paths, links, window titles and server identifiers.
-
-## Terminal commands
-
-On the **Macro** tab, fishing and auto-sell, **Biome Randomizer**, **Strange Controller**, **Memory Match** and **Anti-AFK** each have their own switch. Turn them and both actions on the **Quests** tab off to monitor biomes and receive configured alerts without game input.
-
-**Anti-AFK** is off by default. Set the jump interval in whole seconds (minimum 1, default 60). While fishing, jumps wait for a safe moment at spawn or before the next cast. Missed intervals do not queue up.
-
-| Command | Action |
-|---|---|
-| `./mmacro --version` | Print the installed version |
-| `./mmacro diagnostics` | Report the active client and log counts |
-| `./mmacro check` | Check window capture, input setup, and OCR |
-| `./mmacro run` | Start the macro |
-| `./mmacro run --no-initial-sale --sell-every 10 --sell-limit 2` | Skip the initial sale and sell up to two fish types after ten catches or when full |
-| `./mmacro run --no-fishing --no-items --memory-match` | Visit Memory Match and play if available |
-| `./mmacro run --no-fishing --no-items --quest-board fishing meditation --claim-quests` | Accept fishing and meditation quests and collect completed rewards |
-| `./mmacro run --no-fishing --no-items` | Monitor without game input |
-| `./mmacro run --no-biome-randomizer` | Disable Biome Randomizer |
-| `./mmacro run --no-strange-controller` | Disable Strange Controller |
-| `./mmacro stop` | Stop the macro |
-| `./mmacro monitor` | Watch biomes and merchants in client logs |
-| `./mmacro nightcap --proxy 2080` | Start Nightcap through local SOCKS5 on port 2080 |
-| `./mmacro sober --proxy 2080` | Start Sober through local SOCKS5 on port 2080 |
-
-Use `./mmacro --help` for the other command-line options. The session log is at `${XDG_STATE_HOME:-~/.local/state}/mmacro-linux/mmacro.log`.
-
-## License and credits
-
-NLMacro is distributed under [GPL-3.0](LICENSE). It incorporates automation and recognition code from [MMacro 1.2.4](https://github.com/ManasAarohi1/MMacro/tree/df6393c). See [NOTICE](NOTICE) for contributors, source projects and attribution.
-
-See [packaging/README.md](packaging/README.md) to build the AppImage.
+- [Release notes](RELEASE-020.md), [feature guide](BETA-016.md) and [NL Setup guide](installer/README.md) are in Russian.
+- [Source archive for build `672e8c7`](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-sources-672e8c7.zip) · [Archive SHA-256](https://github.com/nonezy/NLMacro/releases/download/v0.2.0/NLMacro-0.2.0-sources-672e8c7.zip.sha256) · [AppImage build instructions](packaging/README.md). Use `--release` for the stable build.
+- See [NOTICE](NOTICE) for credits and [LICENSE](LICENSE) for the GPL-3.0 license.
+- [Archived 0.1.5 hotfix guide](https://github.com/nonezy/NLMacro/blob/v0.1.5-hotfix/README.en.md)
