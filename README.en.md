@@ -14,31 +14,31 @@
 
 </div>
 
+[0.2.0 and Beta 6 release notes](RELEASE-020.md) · [Feature guide in Russian](BETA-016.md)
+
+0.2.0 supports **Nightcap only**. Native Nightcap is available for foreground play. Use Flatpak for background play, proxy support or Auto Rejoin. 0.2.0 detects 43 desktops and window managers. Select **Desktop environment → Auto**. Native X11 uses XTEST, with Xephyr for background mode. On Wayland, launch the game through NLMacro to use XWayland. Hyprland also supports native capture. The Tk controller needs a working X11 display. On [niri](https://niri-wm.github.io/niri/Xwayland.html), check xwayland-satellite. The guide below covers stable 0.1.5.
+
+**In development.** Features with this label may not work correctly. Check your balance and inventory after Jester purchases or using the last Drive. Test overnight scenarios on a short run first. Check the session status after using Stop in Discord. If disconnected, stop the macro on your PC.
+
+### Stable 0.1.5 reference
+
 **NLMacro** is a free, independently developed Linux macro for **Sol’s RNG**. It works with **Sober** and **Nightcap**. Run a fishing session, automate fish sales at Captain Flarg, or use monitor-only mode to get Discord alerts while you play.
 
-## [NLMacro 0.1.5-hotfix](https://github.com/nonezy/NLMacro/releases/tag/v0.1.5-hotfix)
+## NLMacro 0.1.5 Stable
 
-This stable update fixes fishing and inventory detection at **2496×1664**, adds a new desktop interface and lets you [set the speed of six actions separately](#pc-speed). Your existing settings and profiles stay in place.
+Quest Board automation, Memory Match, daily reward collection, session statistics and background mode on Wayland through a separate Xwayland window.
 
 ## AppImage for Linux x86-64
 
-Save [NLMacro-0.1.5-hotfix-x86_64.AppImage](https://github.com/nonezy/NLMacro/releases/download/v0.1.5-hotfix/NLMacro-0.1.5-hotfix-x86_64.AppImage) and its [SHA-256](https://github.com/nonezy/NLMacro/releases/download/v0.1.5-hotfix/NLMacro-0.1.5-hotfix-x86_64.AppImage.sha256) file in the same folder. Open a terminal there to verify and run the AppImage.
+Download `NLMacro-0.1.5-x86_64.AppImage` from [GitHub Releases](https://github.com/nonezy/NLMacro/releases/latest):
 
 ```sh
-sha256sum -c NLMacro-0.1.5-hotfix-x86_64.AppImage.sha256 &&
-chmod +x NLMacro-0.1.5-hotfix-x86_64.AppImage &&
-./NLMacro-0.1.5-hotfix-x86_64.AppImage --appimage-extract-and-run gui
+chmod +x NLMacro-0.1.5-x86_64.AppImage
+./NLMacro-0.1.5-x86_64.AppImage --appimage-extract-and-run --doctor
+./NLMacro-0.1.5-x86_64.AppImage --appimage-extract-and-run
 ```
 
-To add NLMacro to your application menu, run `./NLMacro-0.1.5-hotfix-x86_64.AppImage --appimage-extract-and-run --install`. Use `--doctor` in place of `--install` to check the bundled components, host tools and devices. The AppImage includes Python, Tkinter, OpenCV, OCR models and tun2proxy. The `--appimage-extract-and-run` option works without FUSE.
-
-Install Nightcap or Sober separately through Flatpak. Foreground input requires write access to `/dev/uinput`. See [Device permissions](#device-permissions) for setup commands.
-
-### Desktop interface
-
-The new window shows the current session, schedule and recent events under **Session**. Open **Macro** to configure actions or **Connection** to choose a client, desktop environment and keyboard layout.
-
-The AppImage includes the Tk controller. The new window uses the system’s `/usr/bin/python3` with PyGObject and either GTK 4 with WebKitGTK 6.0 or GTK 3 with WebKit2 4.1. If these components are unavailable, NLMacro opens the classic Tk window automatically. To use Tk for one launch, run `NLMACRO_UI=tk ./NLMacro-0.1.5-hotfix-x86_64.AppImage --appimage-extract-and-run gui`.
+Add `--install` to install the AppImage and register it in the application menu for your user. Python, Tkinter, OpenCV, OCR models, and tun2proxy are bundled. The host still needs Nightcap or Sober through Flatpak and write access to `/dev/uinput` for gameplay input. Run `--doctor` to check available tools and devices. `--appimage-extract-and-run` also works when FUSE is unavailable. See [Device permissions](#device-permissions) for setup commands.
 
 ## Device permissions
 
@@ -67,7 +67,7 @@ test -w /dev/uinput && echo "uinput: OK"
 
 ### SOCKS5 tunnel — `/dev/net/tun`
 
-This setup is only needed to launch Nightcap or Sober through SOCKS5. If the device is missing, load the module and enable it at boot. [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html) · [Loading kernel modules at boot](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html)
+This setup is only needed for **Nightcap via proxy** or **Sober via proxy**. If the device is missing, load the module and enable it at boot. [Linux TUN/TAP documentation](https://docs.kernel.org/networking/tuntap.html) · [Loading kernel modules at boot](https://www.freedesktop.org/software/systemd/man/latest/modules-load.d.html)
 
 ```sh
 sudo modprobe tun
@@ -97,37 +97,31 @@ You need Sober or Nightcap, write access to `/dev/uinput` for foreground control
 ./mmacro
 ```
 
-Select **English** in the language menu. In the classic Tk window, choose **Макрос → Язык / Language → English** and reopen NLMacro. The saved language also applies to the command-line tools. Use `NLMACRO_LANG=en ./mmacro` for one run in English.
+In the **Макрос** tab, choose **English** under **Язык / Language**, then reopen NLMacro. The saved language also applies to the command-line tools. Use `NLMACRO_LANG=en ./mmacro` for one run in English.
 
-Under **Connection** (or **Macro** in Tk), **Desktop environment** selects the capture and input backend. Hyprland 0.56 or newer requires `grim`. KDE Plasma Wayland and labwc require XWayland. Use English in-game and an English keyboard layout. Keep Sol’s RNG focused unless you use [background mode](#background-mode).
+The **Desktop environment** setting selects the capture and input backend. Hyprland 0.56 or newer requires `grim`. KDE Plasma Wayland and labwc require XWayland. Use English in-game and an English keyboard layout. Keep Sol’s RNG focused unless you use [background mode](#background-mode).
 
 ### Window resolutions
 
-NLMacro uses the **Roblox window size**. It ships 53 reference sizes, including 1280×720, 1920×1080, 2560×1440, 3840×2160 and 3440×1440. For other sizes it scales a nearby reference and refines the controls using the image.
-
-At **2496×1664**, NLMacro automatically uses separate measurements for the fishing panel, bite indicator, reeling bars and result window. It checks the title and close button on both **Fish Caught!** and **Fishing Failed** and checks the target again after moving the pointer. The inventory icon sits below **Quests**. The update applies when the game window itself is 2496×1664, regardless of the monitor’s resolution.
-
-Coverage varies by window size and action. If detection is unreliable, try a 1920×1080 game window at 100% display scaling and run `./mmacro check`.
+Detection works with the Roblox **window size**. NLMacro ships 53 reference sizes, including 1280×720, 1920×1080, 2560×1440, 3840×2160, and 3440×1440. For other sizes, it scales the nearest reference and uses screen recognition to refine positions. A reference size does not mean every gameplay workflow was tested at that size. If detection is unreliable, try a 1920×1080 game window at 100% display scaling and run `./mmacro check`.
 
 ### PC speed
 
-Set **Connection → PC speed** to adjust pointer movement and menu delays. In the classic Tk window, the slider is under **Macro**. Start at the default 1.0× and try 0.8× if menus lag.
+Use the **PC speed** slider under **Macro** to adjust pointer speed and waits in menus. Start at the default 1.0× and try 0.8× if menus lag. The range is 0.5× to 2.0× in 0.1 increments. Your choice applies to the next session and stays in place when you switch profiles.
 
-Open **Macro → Action speeds** to set separate values for equipping and removing auras, Memory Match, Quest Board checks, fishing, selling at Captain Flarg and biome controllers. Each action defaults to **Use PC speed**. Choose a value from **0.5× to 2.0×** in 0.1 steps to override it. For example, set selling to 0.8× if the shop loads slowly and leave the other five actions at the general speed.
+Movement duration, the Anti-AFK interval and visit schedules stay the same. A minimum wait gives buttons time to appear even at 2.0×.
 
-Save the settings before the next session. Speeds are shared across profiles. Route durations, Anti-AFK intervals and visit schedules stay the same. A minimum wait gives buttons time to appear even at 2.0×.
-
-To override the general speed for one run, use `./mmacro run --profile "Evening" --pc-speed 0.8`. Actions with their own speed keep it.
+For a one-time override, run `./mmacro run --profile "Evening" --pc-speed 0.8`.
 
 ### Background mode
 
 On Wayland, run Nightcap or Sober inside its own window and use other apps at the same time. Install the client via Flatpak. The host needs Xwayland with XTEST. This mode connects directly without SOCKS5.
 
-1. Close any running Sober or Nightcap. Under **Connection**, choose the client, turn on **Play in a separate window** and select **Window size**. In Tk, open **Background**. With a specific resolution such as **2496×1664**, the game fills the window from the top left. The window may be smaller to fit the available area. **Auto** keeps the game's size and position if the entire game is visible.
+1. Close any running Sober or Nightcap. Choose **Background**, then pick a client and a window size. With a specific resolution such as **1920×1080**, the game fills the window from the top left. The window may be smaller to fit the available area. **Auto** keeps the game's size and position if the entire game is visible.
 2. To pass a direct Sol’s RNG link with `privateServerLinkCode` from **Notifications**, check the box. NLMacro can also pass a Share Server link to Sober. The client handles the link.
    With a Share Server link in Nightcap, leave the box unchecked. Open Sol’s RNG, choose **Servers → Your private servers → Join**, wait for the game to load and click **Play** in-game.
-3. Click **Open Nightcap** or **Open Sober**. Check that Sol’s RNG has loaded on the right server and click **Start**. In Tk, use **Open game**, then **Done** and **Start**. The macro stays in the background game while you use other windows.
-4. **Stop** ends the macro session and leaves the game open. To quit, click **Close game**. In Tk, this button is under **BG**. Closing Xwayland or NLMacro also exits this client.
+3. Click **Open game**. Check that Sol’s RNG has loaded on the right server. Click **Done** and **Start**. The macro stays in the background game while you use other windows.
+4. **Stop** ends the macro session and leaves the game open. To quit, open **BG** and click **Close game**. Closing Xwayland or NLMacro also exits this client.
 
 NLMacro verifies the private Xwayland process and uses XTEST inside it. Background mode works without `/dev/uinput` permissions. The app’s **Diagnostics** show the active display. The `--doctor` command still checks permissions for foreground control.
 
@@ -151,7 +145,7 @@ Each controller attempt clicks **Use** once and waits for a biome change. If the
 
 - **Open Nightcap** starts the Nightcap Flatpak with [ExpChat diagnostics](#nightcap-with-expchat-diagnostics).
 - **Open Sober** opens the Roblox private server link saved under **Notifications → Private server**.
-- For a proxy connection, pick a client under **Connection**, turn off **Play in a separate window**, enable **Use SOCKS5** and enter the **SOCKS5 port**. In Tk, use **Nightcap via proxy** or **Sober via proxy**. Run a local SOCKS5 proxy on the same computer, with UDP support and no authentication. Close any running copy of the game client before using a proxy launch button.
+- **Nightcap via proxy** and **Sober via proxy** use the entered **SOCKS5 port**. Run a local SOCKS5 proxy on the same computer, with UDP support and no authentication. Close any running copy of the game client before using a proxy launch button.
 
 Enter Sol’s RNG, click **Start**, then switch back to the game window. Turn off fishing, both controllers, both Quest Board actions, Memory Match and Anti-AFK to monitor events without gameplay input.
 
@@ -168,11 +162,11 @@ If the log file changes or the wait expires, the session stops. After verificati
 
 On the **Notifications** tab, enable **Send to Discord** and enter one or two distinct webhook URLs. Click **Check** next to each URL to verify access without posting a message. Choose your events, save the settings and restart the macro session. Clear a field to remove that destination.
 
-Both webhooks receive the selected events independently. **Webhook 1** includes the optional private server link when a biome starts or a merchant arrives. **Webhook 2** receives the same events without the link, even when the first field is empty. Controller alerts require a confirmed biome change after use.
+Both webhooks receive the selected events independently. **Webhook 1** includes the optional private server link when a known biome starts or a merchant arrives. **Webhook 2** includes the link only if enabled. Changing its address resets this switch. Controller alerts require a confirmed biome change after use.
 
 Open **Game events and reports** to choose notifications for quest acceptance and rewards, Memory Match results, or successful rejoins. Enable **Session summary on stop** to receive a final report. For optional progress updates, select 15, 30, 60 or 120 minutes. Each report covers the whole current session. All these options are off by default.
 
-These new messages only include confirmed events, known quest names and numeric totals. Both webhooks receive them without the server link. Reports work with local recording off. Turn on recording to include FP earned. Forcing the process to quit can prevent the final report from reaching Discord.
+These new messages only include confirmed events, known quest names and numeric totals. Both webhooks receive them without the server link. Reports work with local recording off. In 0.2.0 reports include confirmed gains and spending even with recording off. Forcing the process to quit can prevent the final report from reaching Discord.
 
 Settings are stored in `desktop.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/mmacro-linux`. Keep this file private because it contains your webhook URLs and server link.
 
@@ -206,7 +200,7 @@ Countdowns show scheduled visits to the Quest Board, Memory Match and controller
 
 If the catch result was unreadable, it counts as an **Unconfirmed catch**. Lost and confirmed catches have separate totals. Only confirmed catches advance the sale counter. A full bag still triggers a sale at any point.
 
-This panel works even with local recording off. FP readings require recording. Values stay visible after stopping until you start a new session. In foreground mode, keep the game focused.
+This panel works even with local recording off. In 0.2.0 the live report includes revenue, confirmed spending and net FP without local history. Values stay visible after stopping until you start a new session. In foreground mode, keep the game focused.
 
 ## Statistics
 
@@ -219,9 +213,9 @@ In **Biomes**, choose **Most frequent first**, **Least frequent first** or **Not
 ./mmacro stats --period month --biomes missing
 ```
 
-For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. Turning off statistics also skips the points check.
+For each sale at Flarg, the macro compares the shop's fish points (FP) with the bottom-left game counter. Both must match twice in a row before and after the sale. **Earned at Flarg, FP** totals verified gains only. Hidden, rounded or conflicting values count under **Sales with unknown FP**. A missing reading never triggers a repeat sale. In 0.2.0 the desktop session and enabled summaries still check FP when recording is off. These readings stay out of the local history.
 
-Open **Statistics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. In foreground mode, keep the game focused.
+Click **Statistics** next to **Diagnostics** to see the last session, last hour, today, last 7 or 30 days, or all time. Today starts at local midnight. Day ranges count back from the current time. Click **Refresh** to read the latest values. In foreground mode, keep the game focused.
 
 Totals include catches, failed catches, fish groups sold, board checks, quests accepted, rewards claimed, Memory Match games and pairs, successful controller uses, rejoins and merchant sightings. Catch rate appears after one minute and includes the full run time. The **Biomes** tab counts sightings, including the first known biome of each session, and shows the five most recent biomes with the newest on the left.
 
@@ -231,7 +225,7 @@ Use `./mmacro stats --period today` or specify `last`, `hour`, `week`, `month` o
 
 ## Profiles
 
-Under **Profiles**, choose a quick preset or click **Create profile**, enter a name and click **Save**. In Tk, the name field is already visible. To recall a saved profile, select it and click **Load**. Review the form and click **Save settings** or **Start** to apply it. Profile controls are disabled during a session.
+Under **Profiles**, choose a quick preset or enter a name and click **Save** next to it. To recall a saved profile, select it and click **Load**. Review the form and click **Save settings** or **Start** to apply it. Profile controls are disabled during a session.
 
 | Preset | Enabled actions |
 |---|---|
@@ -255,9 +249,9 @@ Repeat the command-line option for each biome, for example `./mmacro run --hold-
 
 ## Fish sales
 
-Enable fishing under **Macro** and check the following settings.
+Under **Macro**, enable fishing and check three settings.
 
-- **Connection → Keyboard layout** (**Macro** in Tk). If the search box shows `Biome Randomiyer`, select **QWERTZ** and save. The default is QWERTY. This only affects foreground item searches. Use `--keyboard-layout QWERTZ` for one run.
+- **Macro → Keyboard layout**. If the search box shows `Biome Randomiyer`, select **QWERTZ** and save. The default is QWERTY. This only affects foreground item searches. Use `--keyboard-layout QWERTZ` for one run.
 - **Unequip aura once per session** is on by default. The macro tries once when preparing to fish, including across respawns and reconnects. Uncheck it or use `--keep-aura` to skip this step.
 - **Sell fish on startup** is on by default. Turn it off to pass Flarg without opening the shop on the first trip.
 - **Catches before selling** sets the interval after the first cast. The default is 25. Set it to zero to sell only when the bag is full after that.

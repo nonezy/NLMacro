@@ -2,8 +2,10 @@
 set -eu
 NLMACRO_BUNDLE_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 export NLMACRO_BUNDLE_DIR
-if [ "${NLMACRO_UI-}" != tk ] && [ -x /usr/bin/python3 ] &&
-    { [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = gui ]; }; }; then
-    exec /usr/bin/python3 -I "$NLMACRO_BUNDLE_DIR/usr/share/nlmacro/ui/window.py"
+if [ "$#" = 0 ] || [ "$1" = gui ] || { [ "$#" = 1 ] && [ "$1" = --setup ]; }; then
+    exec /usr/bin/python3 -I "$NLMACRO_BUNDLE_DIR/usr/share/nlmacro/ui/window.py" "$@"
+fi
+if [ "$1" != --ui-controller ]; then
+    unset NLMACRO_DISCORD_BOT_TOKEN NLMACRO_DISCORD_OWNER_ID NLMACRO_PAIRED_SESSION
 fi
 exec "$NLMACRO_BUNDLE_DIR/usr/python/bin/python3.12" -EsB "$NLMACRO_BUNDLE_DIR/usr/lib/nlmacro.pyz" "$@"

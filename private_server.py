@@ -7,6 +7,10 @@ PLACE_ID = "15532962292"
 ROBLOX_HOSTS = {"roblox.com", "www.roblox.com", "web.roblox.com"}
 
 
+class UnsupportedShareLink(ValueError):
+    """The URL is valid, but the selected client cannot launch Share links."""
+
+
 def _parse_link(url):
     url = url.strip()
     try:
@@ -39,11 +43,11 @@ def browser_url(url):
 
 def game_uri(url, client):
     """Translate a validated private-server URL for the local Flatpak client."""
+    if client != "nightcap":
+        raise ValueError(tr("Для запуска игры нужен Nightcap."))
     parts = urlsplit(server_link(url))
     query = parse_qs(parts.query)
     if parts.path.rstrip("/") in ("/share", "/share-links"):
-        if client == "nightcap":
-            raise ValueError(tr("Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
-                                "Сними галочку и выбери приватный сервер в игре через Servers."))
-        return "roblox://navigation/share_links?code=" + query["code"][0] + "&type=Server"
+        raise UnsupportedShareLink(tr("Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
+                                      "Сними галочку и выбери приватный сервер в игре через Servers."))
     return "roblox://experiences/start?placeId=" + PLACE_ID + "&linkCode=" + query["privateServerLinkCode"][0]

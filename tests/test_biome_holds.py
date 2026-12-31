@@ -9,6 +9,7 @@ import app
 import biome
 import desktop_config
 import game
+from linux_desktop import Window
 import points
 
 
@@ -105,6 +106,7 @@ class ControllerHoldTests(unittest.TestCase):
               patch.object(game, "inventory_shown", return_value=True), patch.object(game, "use_lit", return_value=True),
               patch.object(game, "selected_description", return_value="somewhat flimsy according to"),
               patch.object(points, "box", return_value=(10, 10, 30, 30)),
+              patch.object(game, "take_foreground", return_value=Window("client", 0, 0, 1920, 1080)),
               patch.object(game, "move_to", side_effect=lambda *a, **kw: setattr(self.log, "current", "WINDY")) as move,
               patch.object(game.desktop, "click_at") as click):
             self.run_actions("WINDY", "NORMAL")

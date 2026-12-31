@@ -29,7 +29,13 @@ for timestamp, path in enumerate((flatpak, native), 100):
     path.write_text(rpc)
     os.utime(path, (timestamp, timestamp))
 assert log.poll() == "WINDY" and log.path == native
-assert biome.BiomeLog(biome.player_sources("sober")).poll() is None
+retired = Path.home() / ".var/app/org.vinegarhq.Sober/data/sober/appData/logs/test_Player_1.log"
+retired.parent.mkdir(parents=True)
+retired.write_text(rpc.replace("Windy", "RAINY"))
+os.utime(retired, (300, 300))
+os.utime(wrapper, (100, 100))
+assert tuple(biome.PLAYER_LOG_SOURCES) == ("nightcap",)
+assert biome.BiomeLog().poll() == "WINDY"
 os.utime(flatpak, (200, 200))
 assert log.poll() == "WINDY" and log.path == flatpak
 """], env=env, cwd=Path(__file__).resolve().parents[1], check=True)

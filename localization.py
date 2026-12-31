@@ -17,13 +17,71 @@ def tr(message, **values):
 
 
 ENGLISH = {
-    "Экипировка и снятие ауры": "Equip and unequip aura",
-    "Проверка квестов": "Quest Board check",
-    "Рыбалка и маршрут к воде": "Fishing and route to water",
-    "Маршрут к Flarg и продажа": "Route to Flarg and selling",
-    "Контроллеры биомов": "Biome controllers",
-    "Скорость действий": "Action speeds",
-    "Общий темп": "Use PC speed",
+    "Уведомления об аурах": "Aura alerts",
+    "Экономичный режим": "Power saving",
+    "Лимит FPS в фоне": "Background FPS cap",
+    "В разработке": "In development",
+    "Рыбалка 2496×1664, длинные серии продаж и Memory Match без таймера ещё тестируются.":
+        "Fishing at 2496×1664, repeated sales and Memory Match without a timer are still being tested.",
+    "Списание последнего Drive может остаться без подтверждения. Проверь инвентарь.":
+        "Use of the last Drive may go unconfirmed. Check your inventory.",
+    "Доставка в два вебхука проверена локально. Отправь тест в каждый канал Discord.":
+        "Dual webhook delivery was tested locally. Send a test to each Discord channel.",
+    "Поездки к Mari и Jester и проверка чека Jester могут работать некорректно. Сверь баланс.":
+        "Trips to Mari and Jester and Jester receipt checks may fail. Check your balance.",
+    "Установка": "Install",
+    "Вручную · {mode}": "Manual · {mode}",
+    "Для фонового окна в X11 нужен Xephyr.": "Background mode on X11 requires Xephyr.",
+    "Для точных кликов через X11 или XWayland нужно расширение XTEST.":
+        "Precise clicks on X11 or XWayland require the XTEST extension.",
+    "Не найден Nightcap. Установи Nightcap или его Flatpak-версию.":
+        "Nightcap was not found. Install the native or Flatpak version.",
+    "Нет DISPLAY для X11. Проверь XWayland или запусти игру в фоновом окне NLMacro.":
+        "No X11 DISPLAY. Check XWayland or use NLMacro's background window.",
+    "Нет DISPLAY. Проверь xwayland-satellite в niri или используй фоновое окно.":
+        "No DISPLAY. Check xwayland-satellite in niri or use background mode.",
+    "Нет DISPLAY. Проверь параметр xwayland enable в Sway или используй фоновое окно.":
+        "No DISPLAY. Check xwayland enable in Sway or use background mode.",
+    "Таймер остановки — от 0 до 1440 минут.": "Set the stop timer to 0–1440 minutes.",
+    "Таймер истёк. Останавливаю макрос.": "Time limit reached. Stopping the macro.",
+    "Для таймера используй run --stop-after и укажи от 1 до 1440 минут.":
+        "Use run --stop-after with a duration of 1–1440 minutes.",
+    "остановить макрос через указанное число минут, от 1 до 1440": "stop after 1–1440 minutes",
+    "нажать Play в меню Sol’s RNG при входе": "press Play on the Sol’s RNG title screen on join",
+    "Нажал Play в Sol’s RNG. Жду подтверждения входа.": "Pressed Play in Sol’s RNG. Waiting for the game to load.",
+    "Кнопка Play за пределами экрана. Перемести или уменьши окно игры и запусти макрос снова.":
+        "Play is off screen. Move or resize the game window and restart the macro.",
+    "Часть окна игры за пределами экрана. Перемести или уменьши окно и повтори проверку.":
+        "Part of the game window is off screen. Move or resize it and try again.",
+    "Auto Play требует run с журналом активного клиента.": "Auto Play requires run with the active client log.",
+    "Auto Rejoin не подтвердил данные сервера.": "Auto Rejoin could not verify the server.",
+    "Auto Rejoin не подтвердил клиент игры.": "Auto Rejoin could not verify the game client.",
+    "Auto Rejoin недоступен. Проверь Flatpak, журнал и ссылку на сервер.":
+        "Auto Rejoin unavailable. Check Flatpak, the client log and the server link.",
+    "Auto Rejoin выключен. Для Nightcap нужна прямая ссылка с "
+    "privateServerLinkCode.":
+        "Auto Rejoin is off. Nightcap requires a direct link with "
+        "privateServerLinkCode.",
+    "Auto Rejoin подтвердил прежний сервер. Возобновляю работу.":
+        "Auto Rejoin verified the original server. Resuming.",
+    "Auto Rejoin недоступен при запуске через SOCKS5.": "Auto Rejoin is unavailable with SOCKS5.",
+    "Auto Rejoin · проверяю клиент и сервер ({n}/{limit}).":
+        "Auto Rejoin · checking the client and server ({n}/{limit}).",
+    "Не удалось запустить клиент для Auto Rejoin.": "Auto Rejoin could not launch the client.",
+    "Не удалось возобновить макрос. Проверь настройки.": "Could not resume the macro. Check your settings.",
+    "Auto Rejoin · жду загрузки персонажа на прежнем сервере.":
+        "Auto Rejoin · waiting for your character to load on the original server.",
+    "Auto Rejoin не подтвердил новый журнал клиента.": "Auto Rejoin did not detect a new client log.",
+    "Настройки изменились. Запусти макрос вручную.": "Settings changed. Restart the macro manually.",
+    "Клиент ещё открыт. Auto Rejoin отменён.": "The client is still open. Auto Rejoin cancelled.",
+    "Выключи Auto Rejoin при автоматических покупках, крафте или использовании зелий.":
+        "Disable Auto Rejoin for automatic purchases, crafting or potion use.",
+    "Invalid quest · пропускаю {title} до следующего обхода.": "Invalid quest · skipping {title} until the next visit.",
+    "сложность не распознана": "difficulty unknown",
+    "Экспорт диагностики": "Export diagnostics",
+    "Архив диагностики сохранён.": "Diagnostic archive saved.",
+    "Не удалось сохранить архив диагностики.": "Could not save the diagnostic archive.",
+    "Недопустимая скорость действия.": "Invalid action speed.",
     "Клики Hyprland": "Hyprland clicks",
     "В фоне используется XTEST": "Background mode uses XTEST",
     "Для кликов ydotool установи ydotool и запусти ydotoold.":
@@ -53,8 +111,8 @@ ENGLISH = {
         "Open the game, enter Sol’s RNG, then start the macro in the main window. You can switch to other apps.",
     "«Стоп» остановит макрос. При закрытии фонового окна или NLMacro игра завершится.":
         "Stop ends the macro session and leaves the game open. Closing the background window or NLMacro exits the game.",
-    "Нужны Wayland, Xwayland и Flatpak. Запуск без SOCKS5.":
-        "Requires Wayland, Xwayland and Flatpak. Connections are direct, without SOCKS5.",
+    "Нужны {server} и Flatpak. Запуск без SOCKS5.":
+        "Requires {server} and Flatpak. Connections are direct, without SOCKS5.",
     "Открыть игру": "Open game",
     "Закрыть игру": "Close game",
     "Готово": "Done",
@@ -71,16 +129,16 @@ ENGLISH = {
     "Проверяю фоновое окно…": "Checking the background window…",
     "Потеряно соединение с игровым окном.": "Lost the connection to the game window.",
     "Не удалось подтвердить отдельный дисплей. Ввод отключён.": "Could not verify the private display. Input disabled.",
-    "В фоновом окне нет нужной клавиши.": "The background window cannot map the requested key.",
-    "Не удалось открыть отдельное окно Xwayland.": "Could not open a separate Xwayland window.",
+    "На этом дисплее нет нужной клавиши.": "The display cannot map the requested key.",
+    "Не удалось открыть отдельный дисплей для игры.": "Could not open a separate game display.",
     "Проверь клиент и размер фонового окна.": "Check the selected client and background window size.",
     "Для фонового окна нужны Wayland и Xwayland.": "Background mode needs Wayland and Xwayland.",
     "Для запуска нужен Flatpak.": "Flatpak is required to launch the game.",
     "Выбранный клиент не установлен через Flatpak.": "The selected client is missing from Flatpak.",
-    "Закрой открытый Sober или Nightcap перед запуском фонового окна.":
-        "Close the running Sober or Nightcap before opening a background window.",
+    "Закрой открытый Nightcap перед запуском фонового окна.":
+        "Close the running Nightcap before opening a background window.",
     "Игра закрылась при запуске фонового окна.": "The game exited while opening the background window.",
-    "Sober или Nightcap в фоновом окне NLMacro": "Sober or Nightcap in the NLMacro background window",
+    "Nightcap в фоновом окне NLMacro": "Nightcap in the NLMacro background window",
     "Уловы без подтверждения": "Unconfirmed catches",
     "На доске · {n} из 3": "Quest slots · {n} of 3",
     "Сеанс": "Session",
@@ -133,6 +191,8 @@ ENGLISH = {
     "Выручка у Flarg — {gain} FP.": "Earned {gain} FP at Flarg.",
     "Не удалось подтвердить выручку у Flarg.": "Could not verify the fish points gain at Flarg.",
     "Выручка у Flarg, FP": "Earned at Flarg, FP",
+    "Расходы, FP": "Spent, FP",
+    "Итог, FP": "Net, FP",
     "Продаж без данных FP": "Sales with unknown FP",
     "Статистика": "Statistics",
     "Обновить": "Refresh",
@@ -226,9 +286,11 @@ ENGLISH = {
     "Активное окно · {client} · {width}×{height}": "Active window · {client} · {width}×{height}",
     "В игре · ": "In game · ",
     "Наблюдение · ": "Monitoring · ",
-    "Переключись в Sober или Nightcap и повтори проверку.": "Switch to Sober or Nightcap and check again.",
+    "Переключись в Nightcap и повтори проверку.": "Switch to Nightcap and check again.",
     "Счётчики учитывают последние 2 МиБ каждого журнала.": "Counts cover the last 2 MiB of each log.",
     "Биомы": "Biomes",
+    "Biome Selector · экспериментально, один Drive на смену":
+        "Biome Selector · experimental, one Drive per change",
     "Когда приостановить контроллеры": "When to pause controllers",
     "Отметь биомы, в которых макрос должен отложить Biome Randomizer и Strange Controller. Рыбалка и квесты продолжатся.":
         "Select biomes where Biome Randomizer and Strange Controller should wait. Fishing and quests will continue.",
@@ -250,16 +312,24 @@ ENGLISH = {
     "Укажи от 0 до 100 видов рыбы за продажу.": "Enter 0 to 100 fish types per visit.",
     "пропустить продажу рыбы при запуске": "skip the initial fish sale",
     "видов рыбы за один визит к Фларгу, 0 — все": "fish types per visit to Flarg, 0 for all",
-    "играть в Memory Match каждые 12 часов": "play Memory Match every 12 hours",
-    "Memory Match каждые 12 ч": "Memory Match every 12 hours",
+    "проверять Memory Match раз в час и играть, если доступна": "check Memory Match hourly and play when available",
+    "Проверять Memory Match раз в час": "Check Memory Match hourly",
     "На экране уже есть партия Memory Match. Заверши её перед запуском.":
         "A Memory Match round is already open. Finish the round before starting.",
+    "забирать доступные ежедневные награды в паузах": "claim available Daily Rewards between actions",
+    "Сеанс прерван. Запусти макрос вручную.": "Session interrupted. Restart the macro manually.",
+    "Связь прервалась во время продажи у Flarg. Проверь сумку и баланс FP.":
+        "Disconnected during a sale at Flarg. Check your bag and FP balance.",
+    "Доска квестов открыта": "Quest Board opened",
+    "Выполняю задание или подношение": "Completing quest or offering",
+    "Использую предметы": "Using items",
+    "Memory Match · пропускаю награду {name}.": "Memory Match · skipping {name}.",
     "Memory Match · ход {turn} из 10, найдено пар — {pairs}.":
         "Memory Match · turn {turn} of 10, pairs matched — {pairs}.",
     "Иду к Memory Match. Попытка {attempt} из 2.": "Walking to Memory Match. Attempt {attempt} of 2.",
     "Не удалось распознать окно Memory Match. Проверь игру.": "Could not recognize Memory Match. Check the game.",
-    "Не удалось дойти до Memory Match. Повторю через 15 минут.":
-        "Could not reach Memory Match. Retrying in 15 minutes.",
+    "Не удалось дойти до Memory Match. Повторю через час.":
+        "Could not reach Memory Match. Retrying in one hour.",
     "Не удалось закрыть окно Memory Match.": "Could not close the Memory Match window.",
     "Memory Match пока недоступна. Проверю через {minutes} мин.":
         "Memory Match is on cooldown. Checking again in {minutes} min.",
@@ -288,6 +358,15 @@ ENGLISH = {
     "принимать задания выбранных типов. Доступны {kinds}": "accept selected quest types. Choices include {kinds}",
     "забирать награды на доске квестов": "claim rewards from the Quest Board",
     "Задание принято — {title}.": "Accepted {title}.",
+    "На доске нет заданий.": "No quests on the board.",
+    "При проверках во время рыбалки серия ограничена {limit} уловами.":
+        "When other tasks can interrupt fishing, the batch is limited to {limit} catches.",
+    "Квест · {title} · {state}{rating}": "Quest · {title} · {state}{rating}",
+    "Принимаю квест · {title}": "Accepting quest · {title}",
+    "Забираю награду · {title}": "Claiming reward · {title}",
+    "предложение": "available",
+    "в работе": "active",
+    "доступна награда": "reward available",
     "Награда получена — {title}.": "Claimed the reward for {title}.",
     "Доска не подтвердила действие с заданием «{title}».": "Could not confirm the action on {title}.",
     "Занято мест на доске — {count} из {limit}.": "Active board quests — {count} of {limit}.",
@@ -307,8 +386,8 @@ ENGLISH = {
     "Язык / Language": "Language",
     "ожидаю запись Sol’s RNG":
         "Waiting for a Sol’s RNG log entry",
-    "Открой Sol’s RNG в Sober или Nightcap и переключись на окно игры.":
-        "Open Sol’s RNG in Sober or Nightcap, then switch to the game window.",
+    "Открой Sol’s RNG в Nightcap и переключись на окно игры.":
+        "Open Sol’s RNG in Nightcap, then switch to the game window.",
     "не виден":
         "not visible",
     "нет записи Sol’s RNG":
@@ -355,8 +434,8 @@ ENGLISH = {
         "Fishing stopped: three attempts failed. Check the route, rod, and VIP setting.",
     "Макрос уже запущен.":
         "The macro is already running.",
-    "NLMacro для Sober и Nightcap в Hyprland, KDE Plasma и labwc":
-        "NLMacro for Sober and Nightcap on Hyprland, KDE Plasma, and labwc",
+    "NLMacro для Nightcap в Linux · X11, XWayland и Hyprland":
+        "NLMacro for Nightcap on Linux · X11, XWayland and Hyprland",
     "VIP-маршрут рыбалки":
         "use the VIP fishing route",
     "продавать после N уловов или при полной сумке; 0 = только при полной сумке":
@@ -365,8 +444,8 @@ ENGLISH = {
         "time allowed to switch to the game window",
     "каталог Roblox Player logs":
         "Roblox Player log directory",
-    "журнал Sober, Nightcap или Roblox Player":
-        "Sober, Nightcap, or Roblox Player log file",
+    "журнал Nightcap или Roblox Player":
+        "Nightcap or Roblox Player log file",
     "отключить оба контроллера":
         "disable both controllers",
     "отключить Biome Randomizer":
@@ -431,8 +510,8 @@ ENGLISH = {
         "Webhook 1",
     "Вебхук 2 (необязательно)":
         "Webhook 2 (optional)",
-    "Ссылка на приватный сервер уходит только в вебхук 1.":
-        "Only webhook 1 receives the private server link.",
+    "Добавлять ссылку на приватный сервер во второй вебхук":
+        "Include the private server link in the second webhook",
     "Приватный сервер (по желанию)":
         "Private server (optional)",
     "Проверить":
@@ -445,26 +524,31 @@ ENGLISH = {
         "Retry",
     "События":
         "Events",
-    "Обнаружение торговцев проверено только в Nightcap.\n"
-    "В Sober распознавание открытого чата через OCR экспериментальное.":
-        "Merchant detection is verified only in Nightcap.\n"
-        "Sober detection from open chat via OCR is experimental.",
-    "Резерв: распознавать открытый чат (OCR)":
-        "Fallback: read open chat (OCR)",
+    "Для обнаружения торговцев запусти Nightcap из NLMacro.": "Launch Nightcap from NLMacro to detect merchants.",
+    "Для запуска игры нужен Nightcap.": "Nightcap is required to launch the game.",
+    "Читать открытый чат для уведомлений (OCR)": "Read open chat for notifications (OCR)",
+    "Торговцы": "Merchants",
+    "Покупать по сохранённому списку у Mari и Jester": "Buy from Mari and Jester using the saved list",
+    "Использовать Merchant Teleporter": "Use Merchant Teleporter",
+    "Объявления из журнала ExpChat": "Announcements from the ExpChat log",
+    "Запусти Nightcap из NLMacro. Телепорт срабатывает только по журналу. Чат можно закрыть. "
+    "Для ExpChat нужна точная строка о Mari или Jester. В журнале нет автора, поэтому игрок "
+    "может имитировать объявление. Лучше использовать приватный сервер. "
+    "Перед покупкой макрос проверит торговца, цену и бюджет.":
+        "Launch Nightcap from NLMacro. Only log entries trigger trips. You can close game chat. "
+        "ExpChat requires an exact match for a Mari or Jester announcement. The log omits the sender, "
+        "so a player can imitate the announcement. A private server is safer. "
+        "The macro checks the merchant, price and budget before buying.",
     "Запустить":
         "Start",
     "Стоп":
         "Stop",
     "Сохранить настройки":
         "Save settings",
-    "Открыть Sober":
-        "Open Sober",
     "Открыть Nightcap":
         "Open Nightcap",
     "Порт SOCKS5":
         "SOCKS5 port",
-    "Sober через прокси":
-        "Sober via proxy",
     "Nightcap через прокси":
         "Nightcap via proxy",
     "Журнал сеанса":
@@ -481,12 +565,6 @@ ENGLISH = {
         "Settings saved.",
     "Проверяю вебхук {number} без публикации…":
         "Checking webhook {number} without posting…",
-    "Открываю приватный сервер в Sober…":
-        "Opening the private server in Sober…",
-    "Подтверди вход в браузере и дождись Sol’s RNG.":
-        "Confirm the launch in your browser and wait for Sol’s RNG.",
-    "Не удалось запустить Sober.":
-        "Could not start Sober.",
     "Не удалось сохранить рабочее окружение.":
         "Could not save the desktop environment.",
     "Открываю Nightcap с диагностикой торговцев…":
@@ -557,16 +635,20 @@ ENGLISH = {
         "Could not confirm the cast.",
     "Не удалось вернуться к рыбалке после повторных проходов маршрута.":
         "Could not resume fishing after retrying the route.",
-    "После продажи сумка всё ещё полная.":
-        "The bag is still full after selling.",
+    "Сумка полна. Повторная продажа заблокирована. Проверь сумку и баланс FP.":
+        "Bag full. Repeat sale blocked. Check your bag and FP balance.",
     "Окно Daily Rewards закрыто.":
         "Closed the Daily Rewards window.",
     "Ежедневная награда получена.":
         "Daily reward claimed.",
+    "Daily Rewards · Claim нажат, получение не подтверждено.":
+        "Daily Rewards · Clicked Claim. Reward not confirmed.",
     "Не удалось обработать окно ежедневной награды.":
         "Could not handle the Daily Rewards window.",
     "Не удалось убрать леску. Персонаж оставлен у воды.":
         "Could not reel in the line. The character is still by the water.",
+    "Не удалось проверить Collection и положение камеры перед маршрутом.":
+        "Could not verify Collection and the camera view before walking.",
     "Не удалось открыть или закрыть Collection для выравнивания камеры.":
         "Could not open or close Collection to align the camera.",
     "Не удалось найти подсказку Captain Flarg по пути к воде.":
@@ -615,20 +697,6 @@ ENGLISH = {
         "Enter the HTTPS Roblox private server link on the Notifications tab.",
     "Нужна ссылка «Share Server» или ссылка Sol’s RNG с privateServerLinkCode.":
         "Use a Share Server link or a Sol’s RNG link with privateServerLinkCode.",
-    "Найден пользовательский ярлык Sober. Сохрани его под другим именем перед настройкой.":
-        "A custom Sober launcher was found. Save it under a different name before continuing.",
-    "В браузере настроен другой обработчик Roblox. Выбери NLMacro Sober Link Handler.":
-        "Your browser uses a different Roblox link handler. Select NLMacro Sober Link Handler.",
-    "Закрой уже запущенный Sober перед входом через прокси.":
-        "Close Sober before starting it through SOCKS5.",
-    "Ссылка берётся из поля «Приватный сервер» в настройках NLMacro.":
-        "NLMacro uses the link in the Private server field.",
-    "Sober уже запущен. Закрой его, затем снова нажми «Открыть Sober».":
-        "Sober is already running. Close it and click Open Sober again.",
-    "Не удалось запустить Sober через SOCKS5.":
-        "Could not start Sober through SOCKS5.",
-    "Не удалось открыть приватный сервер через браузер и Sober.":
-        "Could not open the private server in Sober through your browser.",
     "Укажи порт SOCKS5 от 1 до 65535.":
         "Enter a SOCKS5 port from 1 to 65535.",
     "Нужен локальный SOCKS5 без авторизации.":
@@ -637,12 +705,12 @@ ENGLISH = {
         "The local SOCKS5 proxy does not support UDP ASSOCIATE.",
     "Для режима SOCKS5 нужен tun2proxy-bin. См. инструкцию в README.":
         "SOCKS5 mode requires tun2proxy-bin. See the README.",
-    "Нет доступа к XWayland. Запусти NLMacro из графического сеанса.":
-        "Cannot access XWayland. Start NLMacro from a desktop session.",
+    "Нет доступа к X11 или XWayland. Запусти NLMacro из графического сеанса.":
+        "Cannot access X11 or XWayland. Start NLMacro from a desktop session.",
     "Игровое окно исчезло или изменило размер во время захвата":
         "The game window closed or resized during capture.",
-    "XWayland вернул неожиданный формат снимка игры":
-        "XWayland returned an unexpected screenshot format.",
+    "X11 или XWayland вернул неожиданный формат снимка игры":
+        "X11 or XWayland returned an unexpected screenshot format.",
     "Биом: ":
         "Biome: ",
     "Захват окна: {width}×{height}, диапазон яркости {low}–{high}.":
@@ -691,8 +759,41 @@ ENGLISH = {
         "{client} exited with an error. Check the proxy and the {client} log.",
     "Не удалось сохранить язык.":
         "Could not save the language setting.",
-    "Sober или Nightcap":
-        "Sober or Nightcap",
-    "Sober или Nightcap в XWayland. Используй кнопки запуска NLMacro.":
-        "Sober or Nightcap under XWayland. Use a launch button in NLMacro.",
+    "Nightcap":
+        "Nightcap",
+    "Клип ауры сохранён — {file}": "Saved aura clip · {file}",
+    "Запись клипов остановлена. Проверь свободное место и лимит 1 ГиБ.":
+        "Clip recording stopped. Check free disk space and the 1 GiB limit.",
+    "Запись клипов остановлена. Проверь фоновое окно и папку клипов.":
+        "Clip recording stopped. Check the background window and clips folder.",
+    "Клипы аур включены. Записываю только игру в фоновом окне, без звука.":
+        "Aura clips enabled. Recording the background game window only, without audio.",
+    "в фоновом окне сохранять клипы при смене ауры редкостью от 1 к N":
+        "save background gameplay clips when equipping an aura of rarity 1 in N or rarer",
+    "Для клипов нужно фоновое окно NLMacro и обычный журнал игры.":
+        "Clips require an NLMacro background window and the client's own game log.",
+    "Смена экипированной ауры": "Equipped aura changes",
+    "Редкость ауры от 1 к": "Minimum rarity, 1 in",
+    "Аура · {name}": "Aura · {name}",
+    "Аура · {name} · примерно 1 к {odds}": "Aura · {name} · about 1 in {odds}",
+    "Возвращаю ауру": "Restoring aura",
+    "Надень выбранную ауру в Sol’s RNG и запусти макрос ещё раз.":
+        "Equip your chosen aura in Sol’s RNG and start the macro again.",
+    "Для этой ауры не удаётся проверить название или редкость. Выбери «Оставить как есть».":
+        "Cannot verify the name or rarity of this aura. Choose Leave unchanged.",
+    "Запомнил ауру {name} на этот сеанс. Ячейка {slot}.": "Keeping {name} for this session. Slot {slot}.",
+    "оставить ауру на персонаже при рыбалке": "leave the current aura equipped when fishing",
+    "возвращать стартовую ауру из ячейки 1–16 на вкладке Regular": "restore the initial aura from Regular slot 1–16",
+    "Для настройки ауры выбери run.": "Use run for aura settings.",
+    "Для возврата ауры нужен обычный журнал игры.": "Restoring an aura requires the client's own game log.",
+    "Вернул ауру {name}.": "Restored {name}.",
+    "Возврат ауры выключен. Проверь ячейку и название ауры в Regular.":
+        "Aura restore disabled. Check the slot and aura name in Regular.",
+    "Не удалось подтвердить закрытие Aura Storage.": "Could not verify that Aura Storage closed.",
+    "Не удалось подтвердить открытие Aura Storage.": "Could not verify that Aura Storage opened.",
+    "уведомлять о смене ауры редкостью от 1 к N":
+        "report equipped aura changes at a rarity of 1 in N or rarer",
+    "Проверь ячейку и пороги редкости аур.": "Check the selected slot and aura rarity thresholds.",
+    "Nightcap через X11 или XWayland. Используй кнопки запуска NLMacro.":
+        "Nightcap on X11 or XWayland. Use a launch button in NLMacro.",
 }

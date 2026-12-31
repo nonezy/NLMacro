@@ -1,392 +1,347 @@
-"""Button boxes from gui_points.json, scaled to the Roblox window, then found by sight once per window size."""
-import base64
-import bisect
-import io
-import json
+"""Translate measured controls into screen coordinates for a single client.
+
+The pixels that identify a control never authorize an input on their own.
+Each action is responsible for checking the current panel and enabled state.
+"""
+
+from dataclasses import dataclass, replace
 import time
 
 import cv2
 import numpy as np
-from PIL import Image
 
-import buttons_data
+import buy_layout
+import control_layout
+import dialogue_layout
 import game
-import labels
-from runtime_paths import resource
-
-_SIZES = None
-
-
-def _sizes():
-    global _SIZES
-    if _SIZES is None:
-        with resource("gui_points.json").open(encoding="utf-8") as f:
-            _SIZES = {tuple(int(v) for v in k.split('x')): boxes for k, boxes in json.load(f)['sizes'].items()}
-    return _SIZES
+import legacy_layout
+import merchant_layout
+import panel_anchors
+import play_layout
+import purchase_panel
+import shop_confirmation_layout
+from localization import tr
 
 
-NAMES = {(2560, 1440): '1440p fullscreen', (2560, 1369): '1440p windowed', (1920, 1080): '1080p fullscreen',
-         (1920, 1009): '1080p windowed', (1366, 768): '768p fullscreen', (1366, 697): '768p windowed'}
+_ICON = "mainInterfaceInventory"
+_TABS = {"inventoryItemsTab", "auraStorageAuraRegularTab", "fishingShopSellTab"}
 
 
-WINDOWS = ('auraStorage', 'inventory', 'dailyRewards')     # buttons in a centred, width-scaled window
-TOPBAR = 58                                                 # Roblox top bar, not scaled
-FRAMES = {      # fixed-shape windows: (left, top, width) on a w x h client
-    'merchantShop': lambda w, h: (0.95 * w - min(w / 2, h * 1.15), h / 2 - min(w / 2, h * 1.15) / 4.6,
-                                  min(w / 2, h * 1.15)),
-    'dialogue': lambda w, h: (w / 2 - min(w / 2, h * 0.27 * 3.031) / 2, 0.625 * h, min(w / 2, h * 0.27 * 3.031)),
-}
+@dataclass(frozen=True)
+class _Observation:
+    window: object
+    bounds: tuple[int, int, int, int]
+    expires: float
 
 
-# Exact client edges for the measured controls only. Keep partial layouts
-# out of _sizes() so they cannot become interpolation sources for other windows.
-_MEASURED = {
-    (2496, 1664): {
-        'mainInterfaceInventory': (9, 835, 73, 899),  # below Quests
-        'sellsFor': (577, 1168, 759, 1206),  # footer above the Sell button
-        'fishingMinigamePromptWindowRoot': (997, 1159, 1499, 1327),
-        'fishingMinigameFishButton': (1022, 1279, 1218, 1312),
-        'fishingMinigameIcon': (1450, 1280, 1474, 1304),  # centre above the pulsing tip
-        'fishingMinigameBarOuter': (1012, 1211, 1484, 1236),
-        'fishingMinigameCatchBarOuter': (1038, 1261, 1458, 1277),
-        'fishingMinigameResultHeaderLabel': (1046, 575, 1450, 635),
-        'fishingMinigameResultCloseIcon': (1427, 576, 1447, 596),
-        'fishingMinigameResultCloseButton': (1429, 578, 1445, 594),
-    },
-}
+# A short-lived refinement is local to the exact control and window. Never
+# persist a guessed scale or transfer it to another tab or transaction.
+_seen: dict[str, _Observation] = {}
 
 
 def sizes():
-    return list(_sizes())
+    return legacy_layout.sizes()
 
 
-def _nearest(cw, ch):
-    """Closest stored size: same shape first, then nearest height."""
-    return min(_sizes(), key=lambda s: (round(abs(s[0] / s[1] - cw / ch), 2), abs(s[1] - ch)))
+def _on_screen(window, rect):
+    if rect is None:
+        return None
+    l, t, r, b = rect
+    return window.x + l, window.y + t, window.x + r, window.y + b
 
 
-def _lerp(xs, ys, x):
-    i = min(max(bisect.bisect_left(xs, x), 1), len(xs) - 1)     # the stored sizes either side, else the end pair
-    return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+@dataclass(frozen=True)
+class Panel:
+    """Several fields from one capture. Never cache across pointer moves."""
+    window: object
+    image: np.ndarray
+    regions: dict
+
+    def box(self, key):
+        area = self.regions.get(key)
+        if area is not None:
+            x, y, r, b = area
+            if 0 <= x < r <= self.window.width and 0 <= y < b <= self.window.height:
+                return _on_screen(self.window, area)
+        return None
+
+    def crop(self, key):
+        area = self.box(key) if isinstance(key, str) else key
+        if area is None:
+            return None
+        x, y, r, b = area
+        w = self.window
+        if x < r and y < b and w.contains(x, y) and w.contains(r - 1, b - 1):
+            return self.image[y-w.y:b-w.y, x-w.x:r-w.x]
+        return None
 
 
-def _bar_box(name, ow, oh):
-    """Fishing bar box at an unstored size; it is placed by width."""
-    full = sorted(s for s in _sizes() if abs(s[0] / s[1] - 16 / 9) < 0.01)
-    rows = [(w, h) + tuple(_sizes()[(w, h)][name]) for w, h in full]
-    ws = [r[0] for r in rows]
-    bw = _lerp(ws, [r[4] for r in rows], ow)
-    bh = _lerp(ws, [r[5] for r in rows], ow)
-    cx = ow / 2 + _lerp(ws, [l + a / 2 - w / 2 for w, h, l, t, a, b in rows], ow)
-    cy = 0.797 * oh - _lerp(ws, [0.797 * h - t - b / 2 for w, h, l, t, a, b in rows], ow)   # bottom at 0.797 of height
-    return cx - bw / 2, cy - bh / 2, bw, bh
+def _capture(window, *, play=False):
+    if not window or window.width < 320 or window.height < 240:
+        return None
+    if game.desktop.foreground() != window:
+        return None
+    area = _on_screen(window, (0, 0, window.width, window.height))
+    if play and not (game.desktop.point_on_screen(*area[:2])
+                     and game.desktop.point_on_screen(area[2] - 1, area[3] - 1)):
+        raise game.NotFocused(tr(
+            "Кнопка Play за пределами экрана. Перемести или уменьши окно игры и запусти макрос снова."))
+    frame = game.desktop.grab(area) if play else game.grab(area)
+    if (isinstance(frame, np.ndarray) and frame.dtype == np.uint8
+            and frame.shape == (window.height, window.width, 3)
+            and game.roblox_window() == window and game.desktop.foreground() == window):
+        return frame
+    return None
 
 
-def _result_box(name, ow, oh, size):
-    """The catch window at an unstored size: centred and not a plain stretch."""
-    width = lambda w, h: min(0.185 * w + 250, 0.8 * (0.185 * h + 250))
-    l, t, bw, bh = _sizes()[size][name]
-    k = width(ow, oh) / width(*size)
-    return ow / 2 + (l - size[0] / 2) * k, oh / 2 + (t - size[1] / 2) * k, bw * k, bh * k
+def _read_panel(detector):
+    window = game.roblox_window()
+    rgb = _capture(window)
+    if rgb is None:
+        return None
+    fields = detector(rgb)
+    if fields and game.roblox_window() == window and game.desktop.foreground() == window:
+        return Panel(window, rgb, fields)
+    return None
 
 
-def measured_box(name, rect):
-    """Return a measured control in screen coordinates, if this client size has one."""
-    x0, y0, cw, ch = rect
-    bounds = _MEASURED.get((cw, ch), {}).get(name)
-    if bounds is not None:
-        left, top, right, bottom = bounds
-        return x0 + left, y0 + top, x0 + right, y0 + bottom
+def merchant_panel():
+    view = _read_panel(merchant_layout.locate)
+    if view and view.regions.keys() in (merchant_layout.NAMES, merchant_layout.STACKED_NAMES):
+        return view
+    return None
+
+
+def buy_page():
+    def fields(rgb):
+        boxes = buy_layout.locate(rgb)
+        if not boxes:
+            return None
+        h, w = rgb.shape[:2]
+        # Header, tabs and selection must belong to the same image as the card.
+        for key in ("fishingShopBuyProductName", "fishingShopCloseButton",
+                    "fishingShopSellAllButton", "fishingShopBuyTab", "fishingShopSellTab"):
+            boxes[key] = control_layout.local_bounds(key, w, h)
+        return boxes
+
+    return _read_panel(fields)
+
+
+def sale_prompt():
+    def fields(rgb):
+        rect = shop_confirmation_layout.locate(rgb)
+        if rect:
+            return {control_layout.SELL_CONFIRM: rect}
+    return _read_panel(fields)
+
+
+def _reader(name):
+    if name in merchant_layout.NAMES:
+        return merchant_panel
+    if name in buy_layout.NAMES:
+        return buy_page
+    if name == control_layout.SELL_CONFIRM:
+        return sale_prompt
+    return None
+
+
+def _expected(name, window):
+    if window is None or not isinstance(name, str):
+        return None
+    reader = _reader(name)
+    if reader:
+        view = reader()
+        return view.box(name) if view and view.window == window else None
+    if name == control_layout.PLAY:
+        rgb = _capture(window, play=True)
+        if rgb is None:
+            return None
+        local = play_layout.locate(rgb)
+        if game.roblox_window() != window or game.desktop.foreground() != window:
+            return None
+        return _on_screen(window, local)
+    if name == dialogue_layout.SINGLE:
+        row = _expected("dialogueChoicesFrame", window)
+        if row is None or game.desktop.foreground() != window:
+            return None
+        x, y, r, b = row
+        top = window.y + round(.625 * window.height)
+        dialog = game.grab((x, top, r, b))
+        if (not isinstance(dialog, np.ndarray) or dialog.shape != (b-top, r-x, 3)
+                or game.roblox_window() != window):
+            return None
+        rect = dialogue_layout.flarg_response(dialog, y-top)
+        if rect and game.desktop.foreground() == window:
+            return x+rect[0], top+rect[1], x+rect[2], top+rect[3]
+        return None
+    local = control_layout.bounds(name, window.width, window.height)
+    return _on_screen(window, local)
 
 
 def rule_box(name):
-    """(left, top, right, bottom) on screen from the stored boxes and scaling rules, or None with no Roblox window."""
-    w = game.roblox_window()
-    if w is None:
+    """Resolve the current control without using any previous observation."""
+    return _expected(name, game.roblox_window())
+
+
+def order_form():
+    """Keep the product, geometry and all price fields in one capture."""
+    window = game.roblox_window()
+    if window is None:
         return None
-    x0, y0, cw, ch = game.client_rect(w)
-    if cw <= 0 or ch <= 0:
+    w, h = window.width, window.height
+    dx, dy = max(0, (w-round(1.25*h))//2), h//10
+    title = control_layout.local_bounds("fishingShopBuyProductName", w, h)
+    if title:
+        dx = min(dx, title[0], w-title[2])
+    area = _on_screen(window, (dx, dy, w-dx, h-dy))
+    frame = game.grab(area)
+    if (not isinstance(frame, np.ndarray) or frame.shape != (h-2*dy, w-2*dx, 3)
+            or game.roblox_window() != window):
         return None
-    measured = measured_box(name, (x0, y0, cw, ch))
-    if measured is not None:
-        return measured
-    s = game.window_scale(w)
-    own = (round(cw / s), round(ch / s))        # Roblox layout size, before DPI stretch
-    size = own if own in _sizes() else _nearest(*own)
-    l, t, bw, bh = _sizes()[size][name]
-    if name.startswith(WINDOWS) and own not in _sizes():
-        # half the client wide, fixed shape: width sets the scale
-        s = cw / size[0]
-        y = lambda v: y0 + ch / 2 + (v - size[1] / 2) * s
-        return round(x0 + l * s), round(y(t)), round(x0 + (l + bw) * s), round(y(t + bh))
-    frame = next((f for k, f in FRAMES.items() if name.startswith(k)), None)
-    if frame and own not in _sizes():
-        (fl, ft, fw), (ol, ot, ow) = frame(*size), frame(cw, ch)
-        k = ow / fw
-        return (round(x0 + ol + (l - fl) * k), round(y0 + ot + (t - ft) * k),
-                round(x0 + ol + (l + bw - fl) * k), round(y0 + ot + (t + bh - ft) * k))
-    if name.startswith('fishingMinigame') and own not in _sizes():
-        l, t, bw, bh = (_result_box(name, *own, size) if 'Result' in name else _bar_box(name, *own))
-        size = own
-    sx, sy = cw / size[0], ch / size[1]
-    if name.startswith('collection') and own not in _sizes():
-        # Collection sits below the fixed-height top bar
-        bar = TOPBAR * s
-        y = lambda v: round(y0 + bar + (v - TOPBAR) * (ch - bar) / (size[1] - TOPBAR))
-        return round(x0 + l * sx), y(t), round(x0 + (l + bw) * sx), y(t + bh)
-    return (round(x0 + l * sx), round(y0 + t * sy), round(x0 + (l + bw) * sx), round(y0 + (t + bh) * sy))
-
-
-SURE = 0.7          # sight score (the lower of edges and brightness) that counts as found
-REACH = 0.03        # how far from its rule spot a button is looked for, share of client height
-REACH_EXACT = 0.01  # same at a size with exact stored boxes
-SCALES = np.arange(0.8, 1.26, 0.03)     # size against the rule box, then 0.25% steps around the best
-BUSY = 0.3          # a spot needs this share of the picture's edge detail (plain areas match anything)
-RETRY_S = 30.0      # a window that was not up is looked for again after this
-AGREE = 2           # px two looks may differ by (a window still sliding in moves more)
-SAME_PX = 3         # sight this close to the rule spot just confirms it (scaled text wobbles a few px)
-SEEN_BY = (     # window: the fixed-looking part found by sight; its other buttons keep their place in it
-    ('mainInterface', 'mainInterfaceInventory'), ('inventory', 'inventoryItemsTab'),
-    ('auraStorage', 'auraStorageAuraRegularTab'),
-    ('fishingShop', 'fishingShopSellTab'), ('fishingMinigameResult', 'fishingMinigameResultHeaderLabel'),
-    ('fishingMinigame', 'fishingMinigamePromptWindowRoot'),
-)
-KEEP_SHAPE = ('mainInterface',)    # the left buttons stay square when the rules stretch their boxes
-_seen, _tried, _pictures = None, {}, {}
-
-
-def seen_by(name):
-    """The button whose look finds `name` (itself if it has a picture), or None."""
-    if name in buttons_data.BUTTONS:
-        return name
-    return next((by for p, by in SEEN_BY if name.startswith(p)), None)
-
-
-def _real(window):
-    return isinstance(window, game.desktop.window_type)
-
-
-def _spots():
-    global _seen
-    if _seen is None:
-        stored = game.load_settings().get('seen') if _real(game.roblox_window()) else None
-        _seen = dict(stored) if isinstance(stored, dict) else {}
-    return _seen
-
-
-def _save():
-    if _real(game.roblox_window()):
-        game.save_settings({'seen': _spots()})
-
-
-def _key(w):
-    # Existing profiles may contain offsets relative to the old, scaled boxes.
-    size = tuple(game.client_rect(w)[2:4])
-    return ('%dx%d' % size) + ('-measured' if size in _MEASURED else '')
-
-
-def forget(name=None):
-    """Find a button's window (every one with None) by sight again."""
-    for spots in _spots().values():
-        for k in [k for k in spots if name is None or k == seen_by(name)]:
-            spots.pop(k)
-    _tried.clear()
-    _save()
+    panel = purchase_panel.locate(frame, area[:2])
+    if panel and title:
+        l, t, r, b = title
+        if dx <= l < r <= w-dx and dy <= t < b <= h-dy:
+            return replace(panel, product=frame[t-dy:b-dy, l-dx:r-dx])
+    return panel
 
 
 def box(name):
-    """(left, top, right, bottom) on screen, where sight found its window; None with no Roblox window."""
-    b = rule_box(name)
-    by, w = seen_by(name), game.roblox_window()
-    # Nightcap 1920x1052: the cached Sell tab scale moves X outside the shop.
-    if (name.startswith('fishingShop') and w is not None
-            and tuple(game.client_rect(w)[2:]) == (1920, 1052)):
-        return b
-    at = _spots().get(_key(w), {}).get(by) if b is not None and by and w is not None else None
-    if at is None:
-        return b
-    a = rule_box(by)
-    x0, y0, cw, ch = game.client_rect(w)
-    k = at[2]
-    cx = x0 + at[0] * cw + ((b[0] + b[2]) - (a[0] + a[2])) / 2 * k
-    cy = y0 + at[1] * ch + ((b[1] + b[3]) - (a[1] + a[3])) / 2 * k
-    hw, hh = (b[2] - b[0]) / 2 * k, (b[3] - b[1]) / 2 * k
-    return round(cx - hw), round(cy - hh), round(cx + hw), round(cy + hh)
+    """Return a short-lived measured tab position or its expected crop."""
+    if name in purchase_panel.NAMES:
+        panel = order_form()
+        return panel.box(name) if panel else None
+    sample = _seen.get(name)
+    if sample is not None:
+        if sample.expires > time.monotonic() and sample.window == game.roblox_window():
+            return sample.bounds
+        _seen.pop(name, None)
+    return rule_box(name)
 
 
-def pictures(name):
-    if name not in _pictures:
-        _pictures[name] = [(l, t, w, h, np.asarray(Image.open(io.BytesIO(base64.b64decode(''.join(chunks)))).convert('L'),
-                                                   np.float32)) for l, t, w, h, chunks in buttons_data.BUTTONS[name]]
-    return _pictures[name]
-
-
-def _match(e, grey, sums, pic, kx, ky):
-    """Best (score, x, y) of one picture scaled by kx, ky, scored by edges and brightness."""
-    l, t, w, h = pic[:4]
-    tw, th = round(pic[4].shape[1] * kx), round(pic[4].shape[0] * ky)
-    if min(tw, th) < 6 or tw > e.shape[1] or th > e.shape[0]:
+def _observe(window, key, expected):
+    l, t, r, b = expected
+    pad_x = round((r-l) * (.5 if key == _ICON else .35))
+    pad_y = round((b-t) * (.5 if key == _ICON else 1.5))
+    x0, y0 = max(0, l-pad_x), max(0, t-pad_y)
+    x1, y1 = min(window.width, r+pad_x), min(window.height, b+pad_y)
+    target = l-x0, t-y0, r-x0, b-y0
+    region = _on_screen(window, (x0, y0, x1, y1))
+    first = None
+    for _ in range(2):
+        rgb = game.grab(region)
+        if (not isinstance(rgb, np.ndarray) or rgb.dtype != np.uint8
+                or rgb.shape != (y1-y0, x1-x0, 3) or game.roblox_window() != window):
+            return None
+        match = panel_anchors.locate(key, rgb, target)
+        if match is None:
+            return None
+        cx, cy, scale, confidence = match
+        if confidence < .8 or not .8 <= scale <= 1.2:
+            return None
+        center = round(x0+cx), round(y0+cy)
+        if first is None:
+            first = center
+            time.sleep(.045)
+        elif max(abs(a-b) for a, b in zip(center, first)) > 2:
+            return None
+    # Keep the existing crop dimensions and apply a translation only.
+    dx, dy = center[0] - (l+r)//2, center[1] - (t+b)//2
+    if not (0 <= l+dx < r+dx <= window.width and 0 <= t+dy < b+dy <= window.height):
         return None
-    small = cv2.resize(pic[4], (tw, th), interpolation=cv2.INTER_AREA if kx < 1 else cv2.INTER_LINEAR)
-    tpl = labels.edges(small, 1.0)
-    r = cv2.matchTemplate(e, tpl, cv2.TM_CCOEFF_NORMED)
-    rh, rw = r.shape
-    s1, s2 = sums
-    win = lambda s: s[th:th + rh, tw:tw + rw] - s[:rh, tw:tw + rw] - s[th:th + rh, :rw] + s[:rh, :rw]
-    var = win(s2) / (tw * th) - (win(s1) / (tw * th)) ** 2
-    r[var < BUSY * float(tpl.var())] = -1
-    _, score, _, (x, y) = cv2.minMaxLoc(r)
-    if score > -1:
-        score = min(score, float(cv2.matchTemplate(grey[y:y + th, x:x + tw], small, cv2.TM_CCOEFF_NORMED)[0, 0]))
-    return score, x + (l + w / 2) * kx, y + (t + h / 2) * ky
-
-
-def _k(name, pic, b, exact):
-    """Picture scale (x, y) that matches rule box b."""
-    if exact or not name.startswith(KEEP_SHAPE):
-        return (b[2] - b[0]) / pic[2], (b[3] - b[1]) / pic[3]
-    k = ((b[2] - b[0]) + (b[3] - b[1])) / (pic[2] + pic[3])
-    return k, k
-
-
-def find(name, rgb, b, exact=False):
-    """(x, y, score, size) of `name`'s middle in rgb near rule box b, or None if not sure."""
-    grey = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2GRAY).astype(np.float32)
-    e = labels.edges(grey, 1.0)
-    sums = cv2.integral2(e, sdepth=cv2.CV_64F)
-    best = None
-    for pic in pictures(name):
-        (kx, ky), mine = _k(name, pic, b, exact), None
-        for steps in ((1.0,),) if exact else (SCALES, None):
-            if steps is None:
-                steps = np.clip(mine[3] + np.arange(-0.02, 0.0201, 0.0025), SCALES[0], SCALES[-1])
-            for m in steps:
-                got = _match(e, grey, sums, pic, kx * m, ky * m)
-                if got is not None and (mine is None or got[0] > mine[2]):
-                    mine = (got[1], got[2], got[0], m)
-            if mine is None:
-                break
-        if mine is not None and (best is None or mine[2] > best[2]):
-            best = mine
-    return best if best is not None and best[2] >= SURE else None
-
-
-def area(name, b, cw, ch, exact):
-    """Screen box sight searches for `name`'s pictures when its rule box is b."""
-    r = (REACH_EXACT if exact else REACH) * ch + 0.5 * min(b[2] - b[0], b[3] - b[1])
-    grow = 1.0 if exact else SCALES[-1] + 0.03        # room for the biggest size tried
-    out = [b[0] - r, b[1] - r, b[2] + r, b[3] + r]
-    for l, t, w, h, grey in pictures(name):
-        kx, ky = (v * grow for v in _k(name, (l, t, w, h), b, exact))
-        out = [min(out[0], b[0] - l * kx - r), min(out[1], b[1] - t * ky - r),
-               max(out[2], b[2] + (grey.shape[1] - l - w) * kx + r), max(out[3], b[3] + (grey.shape[0] - t - h) * ky + r)]
-    return tuple(round(v) for v in out)
-
-
-def look(name):
-    """Find `name`'s window by sight, once per window size, and keep the spot. True when its spot is known."""
-    by, w = seen_by(name), game.roblox_window()
-    if by is None or w is None:
-        return False
-    key = _key(w)
-    if by in _spots().get(key, {}):
-        return True
-    if time.monotonic() - _tried.get((key, by), -RETRY_S) < RETRY_S:
-        return False
-    _tried[(key, by)] = time.monotonic()
-    b = rule_box(by)
-    x0, y0, cw, ch = game.client_rect(w)
-    s = game.window_scale(w)
-    exact = (round(cw / s), round(ch / s)) in _sizes()
-    a = area(by, b, cw, ch, exact)
-    a = (max(a[0], x0), max(a[1], y0), min(a[2], x0 + cw), min(a[3], y0 + ch))
-    rb = (b[0] - a[0], b[1] - a[1], b[2] - a[0], b[3] - a[1])
-    first = find(by, game.grab(a), rb, exact)
-    if first is None:
-        return False
-    time.sleep(0.1)
-    again = find(by, game.grab(a), rb, exact)
-    if again is None or max(abs(first[0] - again[0]), abs(first[1] - again[1])) > AGREE:
-        return False
-    x, y, m = a[0] + again[0], a[1] + again[1], again[3]
-    if max(abs(x - (b[0] + b[2]) / 2), abs(y - (b[1] + b[3]) / 2)) <= SAME_PX and abs(m - 1) <= 0.02:
-        x, y, m = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 1.0       # sight agrees: keep the exact rule spot
-    _spots().setdefault(key, {})[by] = [round(float(x - x0) / cw, 5), round(float(y - y0) / ch, 5), round(float(m), 3)]
-    _save()
-    print('button_seen name=%s size=%s moved=%d,%d scale=%.2f score=%.2f' % (
-        by, key, round(x - (b[0] + b[2]) / 2), round(y - (b[1] + b[3]) / 2), m, again[2]))
-    return True
+    return _on_screen(window, (l+dx, t+dy, r+dx, b+dy))
 
 
 def centre(name):
-    """Middle of a button. A Calibrator point wins, then where sight found it, then the stored box."""
-    stored = game.load_points()
-    for key in [k for k, v in game.BUILT_IN.items() if v == name]:
-        if key in stored:
-            return game.to_screen(stored[key])
-    try:
-        look(name)
-    except Exception as e:      # sight is a bonus: the rule spot still works
-        print('WARN button_look_failed name=%s error="%s"' % (name, e))
-    b = box(name)
-    return None if b is None else ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
-
-
-def click(name, settle=0.3):
-    """Click a button's middle. False if there's no window or Roblox won't come forward."""
-    c = centre(name)
-    if c is None or not game.click(*c, park=False):
-        return False
-    game.paced(settle)
-    return True
+    """Resolve a point from a bounded calibration or a verified local anchor."""
+    window = game.roblox_window()
+    if window is None:
+        return None
+    expected = _expected(name, window)
+    if expected is None:
+        return None
+    if name == _ICON or name in _TABS:
+        predicted = control_layout.bounds(name, window.width, window.height)
+        _seen.pop(name, None)
+        measured = _observe(window, name, predicted)
+        if measured is None or game.roblox_window() != window:
+            return None
+        expected = measured
+        _seen[name] = _Observation(window, measured, time.monotonic() + .25)
+    l, t, r, b = expected
+    user_key = next((k for k, control in game.BUILT_IN.items() if control == name), None)
+    if user_key:
+        saved = game.load_points().get(user_key)
+        if saved:
+            x = window.x + round(saved[0] * window.width)
+            y = window.y + round(saved[1] * window.height)
+            if l < x < r-1 and t < y < b-1 and game.roblox_window() == window:
+                return x, y
+    if game.roblox_window() != window:
+        return None
+    return (l+r)//2, (t+b)//2
 
 
 def grab(name):
-    b = box(name)
-    return None if b is None else game.grab(b)
+    reader = _reader(name)
+    if reader:
+        view = reader()
+        return view.crop(name) if view else None
+    if name in purchase_panel.NAMES:
+        panel = order_form()
+        return panel.crop(name) if panel else None
+    rect = box(name)
+    if rect:
+        return game.grab(rect)
+    return None
 
 
-def choice(colour):
-    """Where the 'green' or 'red' dialogue choice is, or None."""
-    b = box('dialogueChoicesFrame')
-    if b is None:
-        return None
-    rgb = game.grab(b).astype(int)
-    r, g, bl = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    main, a, c = (g, r, bl) if colour == 'green' else (r, g, bl)
-    mask = (main >= 120) & (main > a + 40) & (main > c + 40)
-    if mask.sum() < 30:
-        return None
-    # biggest patch only: an aura glow can't drag it
-    patches = game._group(mask, (b[0], b[1]), 6, 12, 30)
-    return (int(patches[0][0]), int(patches[0][1])) if patches else None
+def click(name, settle=.3, *, verify=None, halt=game.stopped):
+    if halt():
+        return False
+    window = game.take_foreground()
+    if window is None:
+        return False
+    point = centre(name)
+    if point is None or not window.contains(*point):
+        return False
+
+    def valid():
+        return (not halt() and (verify is None or verify())
+                and game.unobstructed(window, halt))
+
+    if game.click(*point, park=False, verify=valid):
+        game.paced(settle)
+        return True
+    return False
 
 
-def dialogue_up():
-    """Both green and red choices showing."""
-    return choice('green') is not None and choice('red') is not None
+def dialogue_choices():
+    """Confirm both coloured options from the same frame and row."""
+    rgb = grab("dialogueChoicesFrame")
+    if rgb is None or rgb.ndim != 3 or rgb.shape[2] != 3 or min(rgb.shape[:2]) < 8:
+        return False
+    h, w = rgb.shape[:2]
 
+    def text_y(tile, primary):
+        layers = cv2.split(tile)
+        channel = layers[primary]
+        rest = cv2.max(layers[2], layers[1-primary])
+        ink = (channel > 125) & (cv2.subtract(channel, rest) > 40)
+        ys, xs = np.nonzero(ink)
+        if len(ys) < max(12, .012 * ink.size) or len(ys) > .85 * ink.size:
+            return None
+        if np.ptp(xs) < .07 * tile.shape[1] or np.ptp(ys) < .08 * h:
+            return None
+        # A patch of vivid scenery has no gaps or dark space inside the text.
+        area = (np.ptp(xs) + 1) * (np.ptp(ys) + 1)
+        if len(ys) > .85 * area:
+            return None
+        return float(np.median(ys))
 
-def leave_dialogue(tries=3, gap=0.3, skip=False):
-    """Press Leave until the dialogue is gone; `skip` clicks "Click to skip" first (no shop open)."""
-    pressed = False
-    for n in range(tries):
-        at = choice('red') if dialogue_up() else None       # red alone is an aura or biome, not Leave
-        if at is None:
-            if pressed:
-                print('dialogue_gone presses=%d' % n)
-            break
-        if skip:
-            click('dialogueSkipDialogue', 0.2)
-            at = choice('red') if dialogue_up() else None
-            if at is None:
-                print('dialogue_gone via=skip')
-                return True
-        print('dialogue_leave_press x=%d y=%d attempt=%d/%d' % (at[0], at[1], n + 1, tries))
-        game.click(*at, park=False)
-        pressed = True
-        time.sleep(gap)
-    else:
-        if pressed and dialogue_up():
-            print('WARN dialogue_leave_stuck n=%d' % tries)
-    return pressed
+    # Ignore border lines and the neighbouring column. A lone red shape
+    # behind a transparent dialog cannot mean that a Leave option exists.
+    inside = rgb[h//9:h-h//9]
+    left = text_y(inside[:, w//60:round(.29*w)], 1)
+    right = text_y(inside[:, round(.71*w):w-w//60], 0)
+    return left is not None and right is not None and abs(left-right) <= .32*h

@@ -1,4 +1,4 @@
-"""Read the blue fish points total without using it to drive any clicks."""
+"""Read and cross-check the Fish Points totals in the shop and on the HUD."""
 import re
 
 import cv2
@@ -50,10 +50,12 @@ def balance(rgb, *, window_width=0):
     if rgb is None or rgb.size == 0:
         return None
     h, w = rgb.shape[:2]
-    # The currency icon moves with client width, even when the row height stays fixed.
-    left = max(round(.19 * w), round(.019 * window_width))
-    # Leave a margin below the comma in grouped amounts at fractional scales.
-    return _digits(rgb[round(.27 * h):round(.75 * h), left:round(.84 * w)])
+    # The cyan icon reaches the first fifth of the crop, or farther on ultrawide clients.
+    # First pixel strictly beyond one fifth. At 1808x1018 rounding up twice
+    # consumed the blank column at x=43 before the leading digit.
+    left = max(w // 5 + 1, round(.019 * window_width))
+    # Round outwards at the top so 720p digits keep a blank row above them.
+    return _digits(rgb[int(.27 * h):round(.75 * h), left:round(.84 * w)])
 
 
 def read_both(window):
@@ -75,6 +77,10 @@ def read_both(window):
             shop = _digits(top, header=True)
         else:
             shop = parse(ocr.read_word(cv2.resize(top, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)))
+            if shop is None:
+                # Short totals can pick up spurious symbols from an empty margin.
+                # Only retry a failed parse, never a valid but conflicting value.
+                shop = _digits(top, header=True)
         return shop if shop is not None and shop == balance(hud, window_width=window.width) else None
     except (cv2.error, IndexError, ValueError, RuntimeError):
         # A failed optional numeric read has no effect on a verified transaction.

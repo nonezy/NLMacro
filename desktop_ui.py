@@ -7,33 +7,46 @@ import subprocess
 import sys
 from threading import Thread
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, ttk, filedialog
 from tkinter.scrolledtext import ScrolledText
 
 import desktop_config
+import recovery
+import season
 from background_ui import Background
-from desktop_environment import DESKTOP_MODES
+import desktop_environment as de
 import discord_notify
 import crash_report
 import profiles
 import live_session
 from biome_names import base_biome
 from session_panel import SessionPanel
-from sober_proxy import parse_port
+from nightcap_proxy import parse_port
 from localization import language, tr
 from runtime_paths import VERSION, launcher_command, resource
 
 BG, PANEL, LINE = "#111521", "#191f2d", "#2b354b"
 TEXT, MUTED, ACCENT = "#f1f4ff", "#aebad2", "#a9aaff"
 FONT = "DejaVu Sans"
-DESKTOP_MODE_IDS = tuple(DESKTOP_MODES)
+DESKTOP_MODE_IDS = tuple(sorted(de.DESKTOP_MODES, key=lambda k: (k != "auto", de.DESKTOP_MODES[k].casefold())))
 LANGUAGE_IDS = tuple(desktop_config.LANGUAGES)
+
+
+def desktop_info():
+    """Only share known display labels with the local renderer, never raw environment values."""
+    modes = {mode: de.DESKTOP_MODES[mode] for mode in DESKTOP_MODE_IDS}
+    detected = modes.get(de.detect_desktop(), "—")
+    session = {"wayland": "Wayland", "x11": "X11"}.get(de.session_type())
+    label = f"{detected} · {session}" if session and session != detected else detected
+    return dict(modes=modes, session=label, background=de.background_server(),
+                backends={mode: de.backend_name(mode=mode) for mode in modes})
 
 
 class Window:
     def __init__(self, root):
         self.root = root
         self.child = None
+        self.recovery = recovery.Recovery({})
         self.diagnostic_window = None
         self.stats_window = None
         self.messages = Queue()
@@ -50,7 +63,7 @@ class Window:
         self.feedback = tk.StringVar()
         self.biome = tk.StringVar(value="—")
         self.caught = tk.StringVar(value="0")
-        self.bag = 0
+        self.bag = self.bag_target = 0
         self.sold = tk.StringVar(value="0")
         root.title("NLMacro")
         root.geometry("800x830")
@@ -65,6 +78,7 @@ class Window:
         style.configure("Card.TFrame", background=PANEL)
         style.configure("Card.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 10))
         style.configure("CardMuted.TLabel", background=PANEL, foreground=MUTED, font=(FONT, 10))
+        style.configure("Preview.TLabel", background=PANEL, foreground="#ffda99", font=(FONT, 10))
         style.configure("Metric.TLabel", background=PANEL, foreground=TEXT, font=(FONT, 17, "bold"))
         style.configure("Title.TLabel", font=(FONT, 24, "bold"))
         style.configure("Status.TLabel", foreground=ACCENT, font=(FONT, 10, "bold"))
@@ -136,6 +150,7 @@ class Window:
         tabs.add(self.session, text=tr("Сеанс"))
         ttk.Label(header, textvariable=self.session.values["elapsed"], style="Version.TLabel").pack(
             side="right", padx=(0, 12))
+        self.preview_options(macro)
         play = self.section(macro, tr("Автоматизация"))
         self.check(play, tr("Рыбалка и автопродажа"), "fishing", 1, 0)
         self.check(play, "Biome Randomizer", "biome_randomizer", 1, 2, span=2)
@@ -149,7 +164,7 @@ class Window:
             row=4, column=1, sticky="w", padx=8)
         ttk.Label(play, text=tr("0 — продавать при полной сумке"), style="CardMuted.TLabel").grid(
             row=4, column=2, columnspan=2, sticky="w")
-        self.check(play, tr("Memory Match каждые 12 ч"), "memory_match", 5, 0)
+        self.check(play, tr("Проверять Memory Match раз в час"), "memory_match", 5, 0)
         self.check(play, tr("Продать рыбу при старте"), "sell_on_start", 5, 2)
         ttk.Label(play, text=tr("Видов за продажу"), style="Card.TLabel").grid(row=6, column=0, sticky="w")
         ttk.Entry(play, textvariable=self.fields["sell_limit"], width=6).grid(row=6, column=1, sticky="w", padx=8)
@@ -157,7 +172,9 @@ class Window:
             row=6, column=2, columnspan=2, sticky="w")
         ttk.Label(play, text=tr("Рабочее окружение"), style="Card.TLabel").grid(
             row=7, column=0, sticky="w", pady=(5, 0))
-        self.desktop_mode = ttk.Combobox(play, values=tuple(map(tr, DESKTOP_MODES.values())), state="readonly", width=16)
+        self.desktop_info = desktop_info()
+        self.desktop_mode = ttk.Combobox(play, values=tuple(map(tr, self.desktop_info["modes"].values())),
+                                         state="readonly", width=24, height=12)
         self.desktop_mode.current(DESKTOP_MODE_IDS.index(self.config["desktop_mode"]))
         self.desktop_mode.grid(row=7, column=1, columnspan=2, sticky="w", pady=(5, 0))
         ttk.Label(play, text=tr("Язык / Language"), style="Card.TLabel").grid(
@@ -188,15 +205,18 @@ class Window:
                                             values=desktop_config.KEYBOARD_LAYOUTS, state="readonly", width=10)
         self.keyboard_choice.pack(side="left", padx=(8, 0))
 
-        ttk.Label(play, text=tr("Клики Hyprland"), style="Card.TLabel").grid(row=10, column=0, sticky="w", pady=(5, 0))
+        self.click_label = ttk.Label(play, text=tr("Клики Hyprland"), style="Card.TLabel")
+        self.click_label.grid(row=10, column=0, sticky="w", pady=(5, 0))
         self.click_choice = ttk.Combobox(play, textvariable=self.fields["click_engine"],
                                         values=desktop_config.CLICK_ENGINES, state="readonly", width=12)
         self.click_choice.grid(row=10, column=1, sticky="w", pady=(5, 0))
-        ttk.Label(play, text=tr("В фоне используется XTEST"), style="CardMuted.TLabel").grid(
-            row=10, column=2, columnspan=2, sticky="w", pady=(5, 0))
+        self.desktop_status = ttk.Label(play, style="CardMuted.TLabel")
+        self.desktop_status.grid(row=11, column=0, columnspan=4, sticky="w", pady=(5, 0))
+        self.desktop_mode.bind("<<ComboboxSelected>>", self.refresh_desktop)
+        self.refresh_desktop()
 
-        ttk.Button(play, text=tr("Скорость действий"), command=self.edit_paces).grid(
-            row=11, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        if season.STAGE >= 5 and (self.config.get("buy_rules") or self.config.get("merchant_buy")):
+            self.merchant_options(macro)
 
         board = self.section(quests, tr("Доска квестов"))
         self.check(board, tr("Автоматически принимать задания"), "quest_board", 1, 0, span=4)
@@ -234,6 +254,11 @@ class Window:
         ttk.Label(holds, text=tr("Редкие и неизвестные биомы всегда защищены. Когда биом сменится, "
                                  "макрос снова проверит доступные контроллеры."),
                   style="CardMuted.TLabel", wraplength=535).grid(row=8, column=0, columnspan=4, sticky="w", pady=4)
+        # A schedule enabled in the main UI must also be visible and revocable in Tk.
+        if self.config.get("auto_selector"):
+            self.check(holds, tr("Biome Selector · экспериментально, один Drive на смену"),
+                       "auto_selector", 9, 0, span=4)
+            self.preview(holds, 10, tr("Списание последнего Drive может остаться без подтверждения. Проверь инвентарь."))
 
         quick = self.section(presets, tr("Быстрый выбор"))
         self.profile_controls = []
@@ -265,8 +290,10 @@ class Window:
         discord.pack(fill="x", pady=(0, 9))
         discord.columnconfigure(1, weight=1)
         self.check(discord, tr("Отправлять в Discord"), "discord", 0, 0, span=1)
-        ttk.Label(discord, text=tr("Ссылка на приватный сервер уходит только в вебхук 1."),
-                  style="CardMuted.TLabel", wraplength=355).grid(row=0, column=1, columnspan=2, sticky="w")
+        self.check(discord, tr("Добавлять ссылку на приватный сервер во второй вебхук"),
+                   "second_webhook_link", 4, 0, span=3)
+        self.fields["webhook_url_2"].trace_add(
+            "write", lambda *_: self.fields["second_webhook_link"].set(False))
         self.test_buttons = {}
         self.test_ids = {}
         for number, key in enumerate(discord_notify.WEBHOOK_FIELDS, 1):
@@ -284,6 +311,7 @@ class Window:
             row=3, column=0, sticky="w", padx=(0, 12), pady=3)
         ttk.Entry(discord, textvariable=self.fields["private_server"]).grid(
             row=3, column=1, columnspan=2, sticky="ew", pady=3)
+        self.preview(discord, 4, tr("Доставка в два вебхука проверена локально. Отправь тест в каждый канал Discord."))
         events = self.section(notifications, tr("События"))
         self.reports_button = ttk.Button(events, text=tr("Игровые события и отчёты"), command=self.edit_activity)
         self.reports_button.grid(row=0, column=1, columnspan=3, sticky="e")
@@ -299,11 +327,10 @@ class Window:
             for col, key in enumerate(keys):
                 label = tr(desktop_config.NOTIFICATION_LABELS[key])
                 self.check(events, label, key, row, col * 2, span=4 if len(keys) == 1 else 2)
-        ttk.Label(events, text=tr("Обнаружение торговцев проверено только в Nightcap.\n"
-                                  "В Sober распознавание открытого чата через OCR экспериментальное."),
+        ttk.Label(events, text=tr("Для обнаружения торговцев запусти Nightcap из NLMacro."),
                   style="CardMuted.TLabel", justify="left", wraplength=520).grid(
             row=7, column=0, columnspan=4, sticky="w", pady=(3, 0))
-        self.check(events, tr("Резерв: распознавать открытый чат (OCR)"), "merchant_chat_ocr", 8, 0, span=4)
+        self.check(events, tr("Читать открытый чат для уведомлений (OCR)"), "merchant_chat_ocr", 8, 0, span=4)
 
         actions = ttk.Frame(shell)
         actions.pack(fill="x", pady=(2, 5), before=settings)
@@ -326,23 +353,16 @@ class Window:
         settings_toggle.pack(side="right", padx=(0, 7))
         clients = ttk.Frame(shell)
         clients.pack(fill="x", pady=(1, 5))
-        self.sober_button = ttk.Button(clients, text=tr("Открыть Sober"), command=self.open_sober)
-        self.sober_button.pack(side="left")
         self.nightcap_button = ttk.Button(clients, text=tr("Открыть Nightcap"), command=self.open_nightcap)
-        self.nightcap_button.pack(side="left", padx=7)
+        self.nightcap_button.pack(side="left")
         ttk.Button(clients, text=tr("Диагностика"), command=self.show_diagnostics).pack(side="right")
         ttk.Button(clients, text=tr("Статистика"), command=self.show_stats).pack(side="right", padx=(0, 7))
         proxy = ttk.Frame(shell)
         proxy.pack(fill="x", pady=(1, 6))
         ttk.Label(proxy, text=tr("Порт SOCKS5")).pack(side="left")
         ttk.Entry(proxy, textvariable=self.fields["proxy_port"], width=7).pack(side="left", padx=8)
-        self.proxy_buttons = {
-            "sober": ttk.Button(proxy, text=tr("Sober через прокси"), command=lambda: self.open_proxy("sober", "Sober")),
-            "nightcap": ttk.Button(proxy, text=tr("Nightcap через прокси"),
-                                   command=lambda: self.open_proxy("nightcap", "Nightcap")),
-        }
-        for button in self.proxy_buttons.values():
-            button.pack(side="left", padx=(0, 7))
+        self.proxy_button = ttk.Button(proxy, text=tr("Nightcap через прокси"), command=self.open_proxy)
+        self.proxy_button.pack(side="left", padx=(0, 7))
         self.background = Background(self, proxy)
         feedback = ttk.Label(shell, textvariable=self.feedback, style="Status.TLabel", wraplength=740)
         feedback.pack(fill="x", pady=(0, 7))
@@ -412,32 +432,82 @@ class Window:
         return card
 
     def check(self, parent, text, key, row, column, *, span=2):
-        ttk.Checkbutton(parent, text=text, variable=self.fields[key]).grid(
-            row=row, column=column, columnspan=span, sticky="w", padx=(0, 12))
+        button = ttk.Checkbutton(parent, text=text, variable=self.fields[key])
+        button.grid(row=row, column=column, columnspan=span, sticky="w", padx=(0, 12))
+        return button
+
+    @staticmethod
+    def preview(parent, row, detail):
+        note = ttk.Label(parent, style="Preview.TLabel", wraplength=535, justify="left",
+                         text=tr("В разработке") + " · " + detail)
+        note.grid(row=row, column=0, columnspan=4, sticky="w", pady=4)
+        return note
+
+    def preview_options(self, parent):
+        card = ttk.Frame(parent, style="Card.TFrame", padding=(12, 3))
+        card.pack(fill="x", pady=(0, 6))
+        self.preview(card, 0, tr("Рыбалка 2496×1664, длинные серии продаж и Memory Match без таймера ещё тестируются."))
+        # Tk can inherit options that only the main window can configure.
+        saved = {"auto_selector": "Biome Selector", "merchant_buy": "Merchant Auto Buy",
+                 "performance_mode": tr("Экономичный режим"), "background_fps": tr("Лимит FPS в фоне"),
+                 "auto_pop": "Auto Pop", "auto_craft": "Auto Craft", "auto_heavenly_fp": "Auto Heavenly",
+                 "auto_delivery": "Delivery", "auto_resonance": "Resonance", "auto_chalice": "Auto Chalice",
+                 "daily_rewards": "Daily Rewards", "auto_rejoin": "Auto Rejoin", "eden_watch": "Eden",
+                 "keep_aura": "Keep Aura", "clip_aura": "Aura Clips", "notify_aura": tr("Уведомления об аурах")}
+        inherited = self.preview(card, 1, "")
+
+        def show_saved(*_):
+            names = [name for key, name in saved.items() if self.fields[key].get() not in (False, "0")]
+            if names:
+                inherited.configure(text=tr("В разработке") + " · " + ", ".join(names))
+                inherited.grid()
+            else:
+                inherited.grid_remove()
+
+        for key in saved:
+            self.fields[key].trace_add("write", show_saved)
+        show_saved()
+
+    def merchant_options(self, parent):
+        # Tk can use the shopping list configured in the main window.
+        card = self.section(parent, tr("Торговцы"))
+        self.check(card, tr("Покупать по сохранённому списку у Mari и Jester"), "merchant_buy", 1, 0, span=4)
+        auto = self.check(card, tr("Использовать Merchant Teleporter"), "merchant_auto", 2, 0, span=4)
+        expchat = self.check(card, tr("Объявления из журнала ExpChat"), "merchant_expchat", 3, 0, span=4)
+        self.preview(card, 4, tr("Поездки к Mari и Jester и проверка чека Jester могут работать некорректно. Сверь баланс."))
+        help_text = tr("Запусти Nightcap из NLMacro. Телепорт срабатывает только по журналу. Чат можно закрыть. "
+                       "Для ExpChat нужна точная строка о Mari или Jester. В журнале нет автора, поэтому игрок "
+                       "может имитировать объявление. Лучше использовать приватный сервер. "
+                       "Перед покупкой макрос проверит торговца, цену и бюджет.")
+        ttk.Label(card, text=help_text, style="CardMuted.TLabel", wraplength=535).grid(
+            row=5, column=0, columnspan=4, sticky="w", pady=4)
+
+        def sync(*_):
+            for key, required, button in (("merchant_auto", "merchant_buy", auto),
+                                          ("merchant_expchat", "merchant_auto", expchat)):
+                enabled = self.fields[required].get()
+                if not enabled and self.fields[key].get():
+                    self.fields[key].set(False)
+                button.state(["!disabled" if enabled else "disabled"])
+
+        for key in ("merchant_buy", "merchant_auto"):
+            self.fields[key].trace_add("write", sync)
+        sync()
 
     def set_holds(self, value):
         for key in desktop_config.BIOME_HOLDS.values():
             self.fields[key].set(value)
 
-    def edit_paces(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title(tr("Скорость действий"))
-        dialog.transient(self.root)
-        dialog.resizable(False, False)
-        panel = ttk.Frame(dialog, padding=16)
-        panel.pack()
-        labels = (tr("Экипировка и снятие ауры"), "Memory Match", tr("Проверка квестов"),
-                  tr("Рыбалка и маршрут к воде"), tr("Маршрут к Flarg и продажа"), tr("Контроллеры биомов"))
-        speeds = (0., *desktop_config.PC_SPEEDS)
-        choices = (tr("Общий темп"), *(f"{v:.1f}×" for v in desktop_config.PC_SPEEDS))
-        for row, (key, label) in enumerate(zip(desktop_config.PACE_KEYS, labels)):
-            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", padx=(0, 12))
-            menu = ttk.Combobox(panel, values=choices, state="readonly", width=16)
-            menu.current(speeds.index(float(self.fields[key].get())))
-            menu.bind("<<ComboboxSelected>>", lambda e, field=self.fields[key]: field.set(speeds[e.widget.current()]))
-            menu.grid(row=row, column=1, pady=4)
-        ttk.Button(panel, text=tr("Готово"), command=dialog.destroy).grid(row=len(labels), column=1, pady=(8, 0))
-        dialog.grab_set()
+    def refresh_desktop(self, *_):
+        mode = DESKTOP_MODE_IDS[self.desktop_mode.current()]
+        backend = self.desktop_info["backends"][mode]
+        for widget in (self.click_label, self.click_choice):
+            if backend == "Hyprland":
+                widget.grid()
+            else:
+                widget.grid_remove()
+        self.desktop_status.configure(text=f'{tr("Сеанс")} · {self.desktop_info["session"]} → {backend}'
+                                           f'    {tr("В фоне используется XTEST")}')
 
     def refresh_speed(self, *_):
         self.speed_label.set(tr("Темп ПК · {speed}×", speed=f"{self.speed_control.get():.1f}"))
@@ -480,11 +550,20 @@ class Window:
             self.feedback.set(str(error) if isinstance(error, ValueError) else tr("Не удалось прочитать профили."))
         self.profile_choice.configure(values=names)
 
+    def _apply_gameplay(self, settings):
+        # Legacy profiles cannot authorize any seasonal action. Match the WebKit UI.
+        for key in (*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat",
+                    "craft_route", "daily_rewards", "eden_watch",
+                    "notify_eden", "clip_eden", "auto_play", "auto_rejoin",
+                    "keep_aura", "clip_aura", "stop_minutes"):
+            self.fields[key].set(season.DEFAULTS[key])
+        for key, value in settings.items():
+            self.fields[key].set(value)
+
     def apply_preset(self, label):
         if self.child is not None:
             return
-        for key, value in profiles.preset(label).items():
-            self.fields[key].set(value)
+        self._apply_gameplay(profiles.preset(label))
         self.profile_choice.set("")
         self.feedback.set(tr("Выбран режим «{name}». Проверь настройки перед запуском.", name=tr(label)))
 
@@ -509,8 +588,7 @@ class Window:
                 if name not in stored:
                     raise ValueError(tr("Выбери сохранённый профиль."))
                 if action == "load":
-                    for key, value in stored[name].items():
-                        self.fields[key].set(value)
+                    self._apply_gameplay(stored[name])
                     self.feedback.set(tr("Загружен профиль «{name}». Проверь настройки перед запуском.", name=name))
                 elif action == "delete" and messagebox.askyesno(
                         tr("Профили"), tr("Удалить профиль «{name}»?", name=name), parent=self.root, default=messagebox.NO):
@@ -526,10 +604,16 @@ class Window:
             settings["desktop_mode"] = DESKTOP_MODE_IDS[self.desktop_mode.current()]
             settings["language"] = LANGUAGE_IDS[self.language_choice.current()]
             settings["summary_minutes"] = int(settings["summary_minutes"])
+            settings["stop_minutes"] = recovery.minutes(settings["stop_minutes"])
             settings["pc_speed"] = self.speed_control.get()
-            for key in desktop_config.PACE_KEYS:
-                settings[key] = float(settings[key])
+            for action in desktop_config.PACE_ACTIONS:
+                key = f"pace_{action}"
+                speed = float(settings[key])
+                if speed != 0 and speed not in desktop_config.PC_SPEEDS:
+                    raise ValueError(tr("Недопустимая скорость действия."))
+                settings[key] = speed
             settings.update(profiles.gameplay(settings))
+            season.validate(settings)
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)
             desktop_config.save(settings)
@@ -567,28 +651,6 @@ class Window:
 
         Thread(target=verify, daemon=True).start()
 
-    def open_sober(self):
-        try:
-            discord_notify.server_link(self.fields["private_server"].get())
-        except ValueError as error:
-            self.feedback.set(str(error))
-            return
-        if not self.save():
-            return
-        self.sober_button.configure(state="disabled")
-        self.feedback.set(tr("Открываю приватный сервер в Sober…"))
-
-        def run():
-            try:
-                result = subprocess.run(launcher_command("sober"), capture_output=True, text=True,
-                                        timeout=22, env=self.launch_env)
-                message = result.stdout.strip() if result.returncode else tr("Подтверди вход в браузере и дождись Sol’s RNG.")
-            except (OSError, subprocess.SubprocessError):
-                message = tr("Не удалось запустить Sober.")
-            self.messages.put(("sober", message or tr("Не удалось запустить Sober.")))
-
-        Thread(target=run, daemon=True).start()
-
     def open_nightcap(self):
         try:
             settings = desktop_config.load()
@@ -611,7 +673,8 @@ class Window:
 
         Thread(target=run, daemon=True).start()
 
-    def open_proxy(self, launcher_mode, client):
+    def open_proxy(self):
+        client = "Nightcap"
         try:
             port = parse_port(self.fields["proxy_port"].get())
             settings = desktop_config.load()
@@ -625,13 +688,13 @@ class Window:
             self.feedback.set(tr("Не удалось сохранить порт SOCKS5."))
             return
 
-        self.set_proxy_buttons(launcher_mode, "disabled")
+        self.set_proxy_buttons("disabled")
         self.feedback.set(tr("Проверяю SOCKS5 и поднимаю туннель…"))
 
         def run():
             try:
                 with subprocess.Popen(
-                    launcher_command(launcher_mode, "--proxy", str(port)),
+                    launcher_command("nightcap", "--proxy", str(port)),
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
                     env=self.launch_env,
                 ) as process:
@@ -648,14 +711,13 @@ class Window:
             except OSError:
                 self.messages.put(("proxy", tr("Не удалось запустить {client} через SOCKS5.", client=client)))
             finally:
-                self.messages.put(("proxy_exit", launcher_mode))
+                self.messages.put(("proxy_exit", None))
 
         Thread(target=run, daemon=True).start()
 
-    def set_proxy_buttons(self, launcher_mode, state):
-        direct = self.sober_button if launcher_mode == "sober" else self.nightcap_button
-        direct.configure(state=state)
-        self.proxy_buttons[launcher_mode].configure(state=state)
+    def set_proxy_buttons(self, state):
+        self.nightcap_button.configure(state=state)
+        self.proxy_button.configure(state=state)
 
     def show_stats(self):
         from stats_window import StatsWindow
@@ -666,6 +728,21 @@ class Window:
             self.stats_window.refresh()
         else:
             self.stats_window = StatsWindow(self.root, self.fields["record_stats"])
+
+    def export_diagnostics(self, parent):
+        from diagnostics import export_zip
+
+        path = filedialog.asksaveasfilename(
+            parent=parent, title=tr("Экспорт диагностики"), initialfile="NLMacro-diagnostics.zip",
+            defaultextension=".zip", filetypes=[("ZIP", "*.zip")],
+        )
+        if path:
+            try:
+                export_zip(path, self.session.run.stage, self.child is not None)
+            except OSError:
+                self.feedback.set(tr("Не удалось сохранить архив диагностики."))
+            else:
+                self.feedback.set(tr("Архив диагностики сохранён."))
 
     def show_diagnostics(self):
         if self.diagnostic_window and self.diagnostic_window.winfo_exists():
@@ -692,6 +769,9 @@ class Window:
 
         self.diagnostic_copy = ttk.Button(frame, text=tr("Скопировать отчёт"), command=copy)
         self.diagnostic_copy.pack(side="right")
+        ttk.Button(frame, text=tr("Экспорт диагностики"),
+                   command=lambda: self.export_diagnostics(dialog)).pack(side="right", padx=5)
+        ttk.Label(frame, textvariable=self.feedback, wraplength=485).pack(side="bottom", fill="x")
         self.check_diagnostics()
 
     def check_diagnostics(self):
@@ -726,32 +806,40 @@ class Window:
             return
         if not self.save():
             return
-        extra = ("--background-window",) if self.background.host else ()
         try:
-            self.child = subprocess.Popen(
-                launcher_command("run", "--desktop-config", *extra),
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                env={**self.background.environment(), "PYTHONUNBUFFERED": "1", "NLMACRO_UI_EVENTS": "1"},
-            )
+            self.recovery = recovery.Recovery(desktop_config.load())
+            if (self.recovery.config.get("auto_rejoin") and not self.background.host
+                    and self.proxy_button.instate(["disabled"])):
+                raise ValueError(tr("Auto Rejoin недоступен при запуске через SOCKS5."))
+            self._launch_worker()
+        except ValueError as exc:
+            self.feedback.set(str(exc))
+            return
         except (OSError, RuntimeError):
             self.feedback.set(tr("Не удалось запустить NLMacro."))
             return
         for value in (self.caught, self.sold):
             value.set("0")
         self.biome.set("—")
-        self.bag = 0
         self.session.run.start()
+        self.bag = self.bag_target = 0
         self.session.refresh()
         self.last_error = None
         self.status.set(tr("Сеанс запущен"))
         if self.background.host:
-            self.feedback.set(tr("Фоновый режим · {client}", client=self.background.client.get()))
+            self.feedback.set(tr("Фоновый режим · {client}", client="Nightcap"))
         elif any(self.fields[key].get() for key in (
                 "fishing", "biome_randomizer", "strange_controller", "anti_afk", "quest_board", "quest_claim",
-                "memory_match")):
+                "memory_match", "daily_rewards", *season.RESOURCE_ACTIONS)) or self.fields["keep_aura"].get() != "0":
             self.feedback.set(tr("Переключись на окно Sol’s RNG в течение 30 секунд."))
         else:
             self.feedback.set(tr("Отслеживаю события Sol’s RNG."))
+        self._running_controls()
+        if season.STAGE >= 6:
+            import remote_control
+            remote_control.enable_paired(self)
+
+    def _running_controls(self):
         self.start_button.configure(state="disabled")
         for control in self.profile_controls:
             control.configure(state="disabled")
@@ -760,8 +848,16 @@ class Window:
         self.click_choice.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.background.refresh()
-        child = self.child
-        config = desktop_config.load()
+
+    def _launch_worker(self, ticket=None):
+        extra = ("--background-window",) if self.background.host else ()
+        env = self.recovery.environment(self.background.environment(), ticket)
+        child = self.child = subprocess.Popen(
+            launcher_command("run", "--desktop-config", *extra),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+            env={**env, "PYTHONUNBUFFERED": "1", "NLMACRO_UI_EVENTS": "1"},
+        )
+        config = self.recovery.config
         hooks = ()
         if config["discord"] and config["notify_crash"]:
             try:
@@ -783,11 +879,82 @@ class Window:
 
         Thread(target=collect, daemon=True).start()
 
-    def stop(self):
-        if self.child is not None and self.child.poll() is None:
-            self.stop_requested = True
+    def request_remote_rejoin(self):
+        """Ask the existing recovery path to resume a disconnected, verified client."""
+        plan = self.recovery
+        if (self.closing or self.stop_requested or self.child is None or not plan.may_retry()
+                or self.background.busy):
+            return False
+        host = self.background.host
+        # Never kill a running game or interrupt a sale. The launcher checks
+        # Flatpak, original job, client log and deadline again before resuming.
+        if host is not None:
+            if host.server.poll() is not None or host.player is None or host.player.poll() is None:
+                return False
+        elif self.session.run.stage != "rejoining":
+            return False
+        if self.child.poll() is None:
             try:
                 self.child.terminate()
+            except ProcessLookupError:
+                return False
+        plan.lost_player = True
+        return True
+
+    def _relaunch(self):
+        plan = self.recovery
+        plan.pending = True
+        plan.attempts += 1
+        self.session.run.stage = "rejoining"
+        self.last_error = None
+        message = tr("Auto Rejoin · проверяю клиент и сервер ({n}/{limit}).",
+                     n=plan.attempts, limit=recovery.MAX_RELAUNCHES)
+        self.log_line(message)
+        self.feedback.set(message)
+        background = bool(self.background.host)
+        env = self.background.environment()
+
+        def run():
+            try:
+                player, ticket = plan.relaunch(env, background)
+                error = None
+            except (ValueError, RuntimeError) as exc:
+                player, ticket, error = None, None, str(exc)
+            except Exception:
+                # The launch command includes a private URI. Do not log exceptions.
+                player, ticket, error = None, None, tr("Не удалось запустить клиент для Auto Rejoin.")
+            self.messages.put(("relaunch", (player, ticket, error)))
+
+        Thread(target=run, daemon=True).start()
+
+    def _resume(self, player, ticket, error):
+        plan = self.recovery
+        plan.pending = plan.lost_player = False
+        plan.ticket = None
+        if player is not None and self.background.host:
+            self.background.host.player = player
+        if plan.halted() or self.closing:
+            return False
+        if ticket and player.poll() is None and (not self.background.host or self.background.host.running()):
+            try:
+                plan.check_config()
+                self._launch_worker(ticket)
+            except (OSError, ValueError, RuntimeError):
+                error = tr("Не удалось возобновить макрос. Проверь настройки.")
+            else:
+                self.feedback.set(tr("Auto Rejoin · жду загрузки персонажа на прежнем сервере."))
+                return True
+        self.last_error = error or tr("Auto Rejoin не подтвердил новый журнал клиента.")
+        self.log_line(self.last_error)
+        return False
+
+    def stop(self):
+        if self.child is not None:
+            self.stop_requested = True
+            self.recovery.cancel.set()
+            try:
+                if self.child.poll() is None:
+                    self.child.terminate()
             except ProcessLookupError:
                 pass
             self.status.set(tr("Останавливается…"))
@@ -801,6 +968,14 @@ class Window:
             self.stop()
 
     def log_line(self, line):
+        if line.startswith("NLMacro.scenario/") and getattr(self.recovery, "accept_result", lambda _: False)(line):
+            return
+        if line.startswith(recovery.READY):
+            try:
+                self.recovery.ticket = recovery.Ticket.parse(line.removeprefix(recovery.READY))
+            except ValueError:
+                self.recovery.ticket = None
+            return
         if line.startswith(live_session.PREFIX):
             self.session.run.read(line)
             if (self.session.run.stage != "waiting"
@@ -810,6 +985,7 @@ class Window:
             return
         self.log.configure(state="normal")
         self.log.insert("end", line + "\n")
+        self.log_revision = vars(self).get("log_revision", 0) + 1
         count = int(self.log.index("end-1c").split(".", 1)[0])
         if count > 600:
             self.log.delete("1.0", f"{count - 500}.0")
@@ -825,6 +1001,8 @@ class Window:
         if message.startswith((tr("Ошибка NLMacro:"), tr("Активное окно"), tr("Не найдены команды:"),
                                tr("Открой Sol’s RNG"), tr("Рыбалка остановлена:"), tr("Макрос уже запущен."))):
             self.last_error = message
+        if message.startswith("Auto Rejoin"):
+            self.feedback.set(message)
         biome_prefix = tr("Биом: ")
         if message.startswith(biome_prefix):
             value = message.removeprefix(biome_prefix)
@@ -833,10 +1011,10 @@ class Window:
             self.session.refresh()
         if match := re.search(r"\bcatch n=(\d+)", line):
             self.caught.set(match[1])
-            if bag := re.search(r"bag=(\d+)/", line):
-                self.bag = int(bag[1])
+        if ("catch n=" in line or "sell_incomplete " in line) and (bag := re.search(r"\bbag=(\d+)/(\d+)", line)):
+            self.bag, self.bag_target = map(int, bag.groups())
         if "sell_done " in line:
-            self.bag = 0
+            self.bag = self.bag_target = 0
         if match := re.search(r"\bsell_(?:done|incomplete) sell_alls=(\d+)", line):
             self.sold.set(str(int(self.sold.get()) + int(match[1])))
 
@@ -868,17 +1046,30 @@ class Window:
                 self.feedback.set(tr("Вебхук {number} недоступен ({error}).", number=number, error=error)
                                   if error else tr("Вебхук {number} доступен.", number=number))
                 self.test_buttons[number].configure(text=tr("Повторить") if error else tr("Доступен"), state="normal")
-            elif kind == "sober":
-                self.sober_button.configure(state="normal")
-                self.feedback.set(value)
             elif kind == "nightcap":
                 self.nightcap_button.configure(state="normal")
                 self.feedback.set(value)
             elif kind == "proxy":
                 self.feedback.set(value)
             elif kind == "proxy_exit":
-                self.set_proxy_buttons(value, "normal")
-            elif kind == "exit":
+                self.set_proxy_buttons("normal")
+            elif kind in ("exit", "relaunch"):
+                plan = self.recovery
+                host = self.background.host
+                if kind == "relaunch":
+                    if self._resume(*value):
+                        continue
+                    value = 0 if plan.halted() else 1
+                elif ((value == 1 or plan.lost_player) and plan.may_retry() and not self.closing
+                      and (not host or (host.server.poll() is None and host.player.poll() is not None))):
+                    # Keep the exited worker as a handle until the attempt finishes.
+                    # Stop remains enabled and Start cannot create a competing session.
+                    self._relaunch()
+                    continue
+                if plan.expired():
+                    self.last_error = tr("Таймер истёк. Останавливаю макрос.")
+                elif value == 1 and plan.attempts and not self.last_error:
+                    self.last_error = tr("Auto Rejoin не подтвердил данные сервера.")
                 self.child = None
                 self.session.run.stop()
                 self.session.refresh()
@@ -897,7 +1088,23 @@ class Window:
                 self.keyboard_choice.configure(state="readonly")
                 self.click_choice.configure(state="readonly")
                 self.stop_button.configure(state="disabled")
-        self.background.tick()
+        plan = self.recovery
+        host = self.background.host
+        if self.child and not self.stop_requested and plan.expired():
+            self.stop()
+        if self.child and plan.pending:
+            if host and host.server.poll() is not None:
+                self.stop()
+        elif (self.child and host and plan.may_retry() and not self.closing
+              and host.server.poll() is None and host.player.poll() is not None):
+            if not plan.lost_player:
+                plan.lost_player = True
+                try:
+                    self.child.terminate()
+                except ProcessLookupError:
+                    pass
+        else:
+            self.background.tick()
         if self.closing and self.child is None and not self.background.host and not self.background.busy:
             self.root.destroy()
             return
@@ -906,12 +1113,17 @@ class Window:
 
 
 def main():
+    if season.STAGE >= 6:
+        import remote_control
+        open_status = remote_control.prepare()
     try:
         root = tk.Tk(className="NLMacro")
     except tk.TclError:
         print(tr("Не удалось открыть графическое окно. Запусти NLMacro из графического сеанса Linux."), file=sys.stderr)
         return 1
-    Window(root)
+    window = Window(root)
+    if season.STAGE >= 6 and open_status:
+        root.after(350, remote_control.open_status, window)
     root.mainloop()
     return 0
 

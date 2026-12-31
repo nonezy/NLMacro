@@ -1,5 +1,5 @@
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import numpy as np
 
@@ -11,6 +11,59 @@ def keep_running():
 
 
 class SellGuardTests(TestCase):
+    def setUp(self):
+        # These tests model the shop alone. Modal overlap has separate tests.
+        self.enterContext(patch.object(fishing.game, 'daily_state', return_value=None))
+
+    def test_hover_refusal_distinguishes_unreadable_moved_and_lost_dialogs(self):
+        sell, cancel = (673, 586), (1054, 586)
+        for current, reason in (((None, None), "unreadable"), (None, "missing"),
+                                ((sell, (1050, 586)), "moved"), (((674, 586), cancel), "moved")):
+            log, clicks = [], []
+
+            def hover(at, halt, *, device_motion, verify):
+                if not verify():
+                    return False
+                clicks.append(at)
+                return True
+
+            with (self.subTest(after=current),
+                  patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+                  patch.object(fishing, "sell_confirmation", side_effect=[None, current]),
+                  patch.object(fishing, "confirm_up", return_value=(sell, cancel)),
+                  patch.object(fishing, "sell_page", return_value=True),
+                  patch.object(fishing, "sells_for", return_value=23),
+                  patch.object(fishing.points, "centre", return_value=(120, 115)),
+                  patch.object(fishing, "click_with_hover", side_effect=hover),
+                  patch.object(fishing, "answer") as answer):
+                self.assertFalse(fishing.sell_all(keep_running, log.append))
+                self.assertEqual(clicks, [(120, 115)])
+                self.assertIn("sell_confirm_hover reason=" + reason, " ".join(log))
+                answer.assert_not_called()
+
+    def test_close_cannot_click_cancel_after_the_dialog_changes(self):
+        with (patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+              patch.object(fishing, "result_state", return_value=None),
+              patch.object(fishing, "sell_confirmation", side_effect=[((61, 58), (105, 58)), None]),
+              patch.object(fishing, "click_with_hover",
+                           side_effect=lambda at, halt, **kw: kw.get("verify", lambda: True)()),
+              patch.object(fishing, "_until", return_value=True),
+              patch.object(fishing, "fishing_shop_open", return_value=False)):
+            self.assertFalse(fishing.close_fishing_shop(keep_running, Mock()))
+
+    def test_a_readable_product_name_cannot_replace_the_price(self):
+        for price, expected in ((None, None), (0, None), (13, True)):
+            with (self.subTest(price=price),
+                  patch.object(fishing, 'sell_grid_empty', return_value=False),
+                  patch.object(fishing.points, 'centre', return_value=(150, 100)),
+                  patch.object(fishing, '_until', return_value=True),
+                  patch.object(fishing, 'click_with_hover', return_value=True),
+                  patch.object(fishing, 'nap', return_value=True),
+                  patch.object(fishing, 'product_cleared', return_value=False),
+                  patch.object(fishing, 'sells_for', return_value=price),
+                  patch.object(fishing, '_text', return_value="fish")):
+                self.assertIs(fishing.to_sell(keep_running), expected)
+
     def test_ultrawide_button_ignores_scenery_but_still_requires_the_blue_label(self):
         for width, height in ((185, 41), (246, 53), (248, 54), (368, 54)):
             tile = np.zeros((height, width, 3), np.uint8)
@@ -35,11 +88,27 @@ class SellGuardTests(TestCase):
     def test_flarg_sell_choice_uses_checked_pointer_motion(self):
         with (patch.object(fishing, 'fishing_shop_open', return_value=False),
               patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
-              patch.object(fishing, 'sell_fish_option', return_value=(1720, 1256)),
+              patch.object(fishing, 'sell_fish_option', return_value=(1720, 1256)) as option,
               patch.object(fishing, 'click_with_hover', return_value=True) as click,
               patch.object(fishing, '_until', return_value=True)):
             self.assertTrue(fishing.open_sell_dialogue(keep_running, Mock()))
-            click.assert_called_once_with((1720, 1256), keep_running, device_motion=True)
+            click.assert_called_once_with((1720, 1256), keep_running, device_motion=True, verify=ANY)
+            self.assertTrue(click.call_args.kwargs['verify']())
+            option.return_value = (1740, 1256)
+            self.assertFalse(click.call_args.kwargs['verify']())
+
+    def test_sell_dialogue_ocr_tracks_the_same_button_under_the_pointer(self):
+        frame = np.zeros((72, 858, 3), np.uint8)
+        with (patch.object(fishing.points, 'box', return_value=(568, 895, 1402, 943)),
+              patch.object(fishing.game, 'grab', return_value=frame),
+              patch.object(fishing.ocr, 'read_word', return_value=''),
+              patch.object(fishing, 'located_text') as read):
+            for x in (976, 979, 987):
+                read.return_value = [('sellfish', x, 921)]
+                self.assertEqual(fishing.sell_fish_option(), (985, 919))
+            for bad in [('sellfish', 1277, 919), ('sellfish', 985, 946), ('leave', 985, 919)]:
+                read.return_value = [bad]
+                self.assertIsNone(fishing.sell_fish_option())
 
     def test_transient_caption_miss_does_not_repeat_the_transaction(self):
         with (patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
@@ -144,10 +213,41 @@ class SellGuardTests(TestCase):
             self.assertFalse(fishing.sell_all(keep_running, Mock()))
             clicks.assert_not_called()
 
+    def test_receipt_ellipsis_survives_pointer_in_upper_corner_only(self):
+        # 1808x1018: the pointer remains at Confirm, now over the product title.
+        product = np.zeros((50, 275, 3), np.uint8)
+        product[7:18, 249:261] = 255
+        for x in (123, 133, 144):
+            product[32:37, x:x+6] = 245
+        with patch.object(fishing.points, "grab", return_value=product):
+            self.assertTrue(fishing.product_cleared())
+            for y, x in ((32, 154), (32, 249), (11, 130)):
+                product[y:y+5, x:x+6] = 255
+                self.assertFalse(fishing.product_cleared())
+                product[y:y+5, x:x+6] = 0
+            product[32:37, 144:150] = 0
+            self.assertFalse(fishing.product_cleared())
+            product[23:28, 144:150] = 245
+            self.assertFalse(fishing.product_cleared())
+
+    def test_receipt_requires_sell_tab_and_open_shop_without_another_click(self):
+        for shop, page, expected in ((True, True, True), (False, True, False), (True, False, False)):
+            with (self.subTest(shop=shop, page=page),
+                  patch.object(fishing, "nap", return_value=True),
+                  patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+                  patch.object(fishing, "sell_confirmation", return_value=None),
+                  patch.object(fishing, "product_cleared", return_value=True),
+                  patch.object(fishing, "fishing_shop_open", return_value=shop),
+                  patch.object(fishing, "sell_page", return_value=page),
+                  patch.object(fishing, "click_with_hover") as click):
+                self.assertIs(fishing.answer(keep_running, Mock()), expected)
+                click.assert_not_called()
+
     def test_closed_confirmation_alone_does_not_count_a_sale(self):
         with (patch.object(fishing, 'nap', return_value=True),
               patch.object(fishing, 'sell_confirmation', return_value=None),
               patch.object(fishing, 'fishing_shop_open', return_value=True),
+              patch.object(fishing, 'sell_page', return_value=True),
               patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
               patch.object(fishing, '_until', side_effect=[False, True]) as wait):
             self.assertFalse(fishing.answer(keep_running, Mock()))
@@ -172,19 +272,14 @@ class SellGuardTests(TestCase):
             self.assertEqual(click.call_count, fishing.TRIES)
             price.assert_not_called()
 
-    def test_move_off_stuck_button_and_recheck_before_retry(self):
+    def test_wait_for_stuck_button_without_resubmitting_even_if_moved(self):
         for updated in (None, (None, None), ((98, 91), None)):
             with (self.subTest(updated=updated), patch.object(fishing, 'nap', return_value=True),
                   patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
                   patch.object(fishing, 'sell_confirmation', side_effect=[((100, 91), None), updated, None, None]),
-                  patch.object(fishing.points, 'box', return_value=(20, 70, 180, 110)),
-                  patch.object(fishing.game, 'move_to') as move,
-                  patch.object(fishing, 'slower'), patch.object(fishing, 'click_with_hover', return_value=True) as click,
+                  patch.object(fishing, 'click_with_hover', return_value=True) as click,
                   patch.object(fishing, 'product_cleared', return_value=True),
+                  patch.object(fishing, 'sell_page', return_value=True),
                   patch.object(fishing, 'fishing_shop_open', return_value=True)):
                 self.assertTrue(fishing.answer(keep_running, Mock()))
-                move.assert_called_once_with(100, 50, settle=.18, device_motion=True)
-                if updated and updated[0]:
-                    click.assert_called_once_with(updated[0], keep_running, device_motion=True)
-                else:
-                    click.assert_not_called()
+                click.assert_not_called()

@@ -4,12 +4,13 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app
 import desktop_config as config
 import game
 import profiles
+import season
 
 
 class ProfileTests(unittest.TestCase):
@@ -19,6 +20,27 @@ class ProfileTests(unittest.TestCase):
         self.settings = dict(config.DEFAULTS, webhook_url="SECRET1", webhook_url_2="SECRET2", private_server="SECRET3",
                              discord=True, proxy_port="9876", language="en", desktop_mode="kde", hold_starfall=True,
                              vip=False, quest_claim=True, sell_limit=4, sell_every=9, notify_status=False)
+
+    def test_tk_preset_and_saved_profile_clear_pending_spending(self):
+        from desktop_ui import Window
+        profiles.save("quiet", self.settings)
+        for action in ("preset", "load"):
+            with self.subTest(action=action):
+                window = Window.__new__(Window)
+                window.child = None
+                window.profile_choice = Mock()
+                window.profile_choice.get.return_value = "quiet"
+                window.feedback = Mock()
+                window.fields = {key: Mock() for key in self.settings}
+                if action == "preset":
+                    window.apply_preset("Наблюдение")
+                else:
+                    window.edit_profile("load")
+                for key in season.RESOURCE_ACTIONS:
+                    window.fields[key].set.assert_called_once_with(False)
+                window.fields["keep_aura"].set.assert_called_once_with(0)
+                window.fields["webhook_url"].set.assert_not_called()
+                window.fields["private_server"].set.assert_not_called()
 
     def test_roundtrip_only_whitelisted_gameplay_and_private_permissions(self):
         profiles.save("  Тихая рыбалка  ", self.settings)
@@ -115,3 +137,25 @@ class ProfileTests(unittest.TestCase):
               patch.object(app, "run_instance") as start, redirect_stderr(StringIO()), self.assertRaises(SystemExit)):
             app.main()
         start.assert_not_called()
+
+    def test_batch_cap_only_applies_with_interrupting_actions(self):
+        for extra, expected in (([], 45), (["--no-items"], 253), (["--no-items", "--quest-board"], 45),
+                                (["--no-items", "--claim-quests"], 45), (["--no-items", "--memory-match"], 45),
+                                (["--finish-batch"], 253), (["--no-fishing"], 253)):
+            argv = ["mmacro", "run", "--sell-every", "253", *extra]
+            with (self.subTest(extra=extra), patch.object(app.sys, "argv", argv), patch.object(app.signal, "signal"),
+                  patch.object(app, "run_instance", return_value=0) as run, patch.object(game.desktop, "commands", ()),
+                  patch.object(game.desktop, "close"), patch.object(game, "ABORT", False), patch.object(app, "say")):
+                self.assertEqual(app.main(), 0)
+                self.assertEqual(run.call_args.args[0].sell_every, expected)
+
+    def test_existing_long_profile_is_limited_without_rewriting(self):
+        profiles.save("long", dict(self.settings, fishing=True, quest_claim=True, sell_every=250, finish_batch=False))
+        before = profiles.path().read_bytes()
+        with (patch.object(app.sys, "argv", ["mmacro", "run", "--profile", "long"]),
+              patch.object(app.signal, "signal"), patch.object(app, "run_instance", return_value=0) as run,
+              patch.object(game.desktop, "commands", ()), patch.object(game.desktop, "close"),
+              patch.object(game, "ABORT", False), patch.object(app, "say")):
+            self.assertEqual(app.main(), 0)
+        self.assertEqual(run.call_args.args[0].sell_every, 45)
+        self.assertEqual(profiles.path().read_bytes(), before)

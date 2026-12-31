@@ -5,7 +5,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from localization import tr
+from desktop_environment import background_server
 from nested_display import GameWindow, SIZES
+from performance_mode import FPS
 
 
 class Background:
@@ -13,12 +15,11 @@ class Background:
         self.owner = owner
         self.dialog = self.host = None
         self.busy = False
-        self.client = tk.StringVar(value="Nightcap")
         self.size = tk.StringVar(value=SIZES[0])
         self.private = tk.BooleanVar(value=False)
         self.button = ttk.Button(bar, text=tr("Фоновое окно"), command=self.show)
         self.button.pack(side="right")
-        self.direct = (owner.nightcap_button, owner.sober_button, *owner.proxy_buttons.values())
+        self.direct = (owner.nightcap_button, owner.proxy_button)
 
     def show(self):
         if self.dialog and self.dialog.winfo_exists():
@@ -38,8 +39,8 @@ class Background:
         settings.pack(fill="x")
         ttk.Label(settings, text=tr("Клиент"), style="Card.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(settings, text=tr("Размер окна"), style="Card.TLabel").grid(row=0, column=1, sticky="w")
-        self.pick_client = ttk.Combobox(settings, textvariable=self.client, values=("Nightcap", "Sober"), width=18)
-        self.pick_client.grid(row=1, column=0, sticky="ew", padx=(0, 10), pady=(4, 8))
+        ttk.Label(settings, text="Nightcap", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", padx=(0, 10), pady=(4, 8))
         self.pick_size = ttk.Combobox(settings, textvariable=self.size, values=SIZES, width=18)
         self.pick_size.grid(row=1, column=1, sticky="ew", pady=(4, 8))
         settings.columnconfigure((0, 1), weight=1)
@@ -47,7 +48,7 @@ class Background:
         self.use_link.grid(row=2, column=0, columnspan=2, sticky="w")
         ttk.Label(panel, text=tr("«Стоп» остановит макрос. При закрытии фонового окна или NLMacro игра завершится."),
                   style="Status.TLabel", justify="left", wraplength=480).pack(anchor="w", pady=12)
-        self.message = tk.StringVar(value=tr("Нужны Wayland, Xwayland и Flatpak. Запуск без SOCKS5."))
+        self.message = tk.StringVar(value=tr("Нужны {server} и Flatpak. Запуск без SOCKS5.", server=background_server()))
         ttk.Label(panel, textvariable=self.message, justify="left", wraplength=480).pack(anchor="w", pady=(0, 12))
         actions = ttk.Frame(panel)
         actions.pack(fill="x")
@@ -58,11 +59,10 @@ class Background:
 
     def refresh(self):
         disabled = self.busy or self.owner.child is not None
-        self.button.configure(text=tr("Фон · {client}", client=self.client.get()) if self.host else tr("Фоновое окно"),
+        self.button.configure(text=tr("Фон · {client}", client="Nightcap") if self.host else tr("Фоновое окно"),
                               state="disabled" if self.busy else "normal")
         if self.dialog and self.dialog.winfo_exists():
-            for control in (self.pick_client, self.pick_size):
-                control.configure(state="disabled" if disabled or self.host else "readonly")
+            self.pick_size.configure(state="disabled" if disabled or self.host else "readonly")
             self.use_link.configure(state="disabled" if disabled or self.host else "normal")
             label = tr("Закрыть игру") if self.host else tr("Открыть игру")
             self.action.configure(state="disabled" if disabled else "normal", text=label)
@@ -70,7 +70,7 @@ class Background:
                 self.message.set(tr("Сначала останови макрос."))
             elif self.message.get() == tr("Сначала останови макрос."):
                 self.message.set(tr("Фоновое окно открыто. Запусти макрос после входа в Sol’s RNG.") if self.host
-                                 else tr("Нужны Wayland, Xwayland и Flatpak. Запуск без SOCKS5."))
+                                 else tr("Нужны {server} и Flatpak. Запуск без SOCKS5.", server=background_server()))
 
     def status(self, text):
         self.owner.feedback.set(text)
@@ -87,13 +87,18 @@ class Background:
             self.status(tr("Дождись завершения другого запуска."))
             return
         link = self.owner.fields["private_server"].get() if self.private.get() else None
-        client, size = self.client.get().lower(), self.size.get()
+        size = self.size.get()
+        setting = self.owner.fields.get("background_fps")
+        cap = setting.get() if setting is not None else "0"
+        if str(cap) not in tuple(map(str, FPS)):
+            self.status("FPS · 0 / 30 / 45 / 60")
+            return
         self.pending(tr("Открываю фоновое окно…"))
 
         def launch():
-            window = GameWindow()
+            window = GameWindow(fps=int(cap))
             try:
-                window.launch(client, size, link)
+                window.launch("nightcap", size, link)
             except (ValueError, RuntimeError) as exc:
                 result = None, str(exc)
             except Exception:

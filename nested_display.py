@@ -1,4 +1,4 @@
-"""One private rootful Xwayland display for a foreground game inside a regular window."""
+"""One private Xwayland or Xephyr display for a foreground game inside a regular window."""
 import json
 import os
 from pathlib import Path
@@ -12,13 +12,14 @@ import tempfile
 import time
 
 from localization import tr
-from nightcap_launch import CHAT_TRACE, NIGHTCAP_APP_ID
+from nightcap_launch import CHAT_TRACE, NIGHTCAP_APP_ID, X11_FLAGS
 import private_server
+from performance_mode import flatpak_args
 from runtime_paths import launcher_command
-from sober_launch import SOBER
+from desktop_environment import background_server, detect_desktop
 
-SIZES = ("Auto", "1280x720", "1600x900", "1920x1080", "2496x1664")
-CLIENTS = {"nightcap": NIGHTCAP_APP_ID, "sober": SOBER}
+SIZES = ("Auto", "1280x720", "1600x900", "1920x1080")
+CLIENTS = {"nightcap": NIGHTCAP_APP_ID}
 PID_KEY = "NLMACRO_WINDOW_PID"
 CLIENT_KEY = "NLMACRO_WINDOW_CLIENT"
 SIZE_KEY = "NLMACRO_WINDOW_SIZE"
@@ -114,7 +115,7 @@ def _number(pipe):
             return line[:-1]
         if not line.isdigit():
             break
-    raise RuntimeError(tr("Не удалось открыть отдельное окно Xwayland."))
+    raise RuntimeError(tr("Не удалось открыть отдельный дисплей для игры."))
 
 
 def _finish(process):
@@ -128,15 +129,23 @@ def _finish(process):
 
 
 class GameWindow:
-    def __init__(self):
+    def __init__(self, *, fps=0):
+        self.fps = fps
         self.directory = self.server = self.player = None
         self.environment = None
 
     def open(self, client, size):
         if client not in CLIENTS or size not in SIZES or self.server:
             raise ValueError(tr("Проверь клиент и размер фонового окна."))
-        if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("Xwayland"):
-            raise RuntimeError(tr("Для фонового окна нужны Wayland и Xwayland."))
+        server = background_server()
+        if server == "Xephyr":
+            if not os.environ.get("DISPLAY") or not shutil.which(server):
+                raise RuntimeError(tr("Для фонового окна в X11 нужен Xephyr."))
+            options = ["-screen", "1280x720" if size == "Auto" else size, "-no-host-grab"]
+        else:
+            if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which(server):
+                raise RuntimeError(tr("Для фонового окна нужны Wayland и Xwayland."))
+            options = ["-decorate"] if size == "Auto" else ["-geometry", size, "-decorate"]
         self.directory = tempfile.TemporaryDirectory(prefix="nlmacro-display-", dir=os.environ.get("XDG_RUNTIME_DIR"))
         try:
             path = Path(self.directory.name)
@@ -148,8 +157,8 @@ class GameWindow:
             try:
                 try:
                     self.server = subprocess.Popen(
-                        ["Xwayland", _display_start(), "-displayfd", str(writer), "-nolisten", "tcp", "-auth", str(server_file),
-                         *(["-geometry", size] if size != "Auto" else []), "-decorate", "-noreset"],
+                        [server, _display_start(), "-displayfd", str(writer), "-nolisten", "tcp", "-auth", str(server_file),
+                         *options, "-noreset"],
                         pass_fds=(writer,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL)
                 finally:
@@ -159,13 +168,16 @@ class GameWindow:
                 os.close(reader)
             display = ":" + number.decode("ascii")
             if display == os.environ.get("DISPLAY", "").split(".")[0] or self.server.poll() is not None:
-                raise RuntimeError(tr("Не удалось открыть отдельное окно Xwayland."))
-            _float_on_hyprland(self.server, size)
+                raise RuntimeError(tr("Не удалось открыть отдельный дисплей для игры."))
+            if server == "Xwayland" and detect_desktop() == "hyprland":
+                _float_on_hyprland(self.server, size)
             authority = path / "client"
             authority.write_bytes(_authority(cookie, number))
             authority.chmod(0o600)
-            env = dict(os.environ, DISPLAY=display, XAUTHORITY=str(authority))
-            for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK"):
+            env = dict(os.environ, DISPLAY=display, XAUTHORITY=str(authority), XDG_SESSION_TYPE="x11",
+                       NLMACRO_WINDOW_SERVER=server)
+            for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK",
+                        "NIRI_SOCKET", "WAYFIRE_SOCKET", "I3SOCK", "BSPWM_SOCKET"):
                 env.pop(key, None)
             env.update({PID_KEY: str(self.server.pid), CLIENT_KEY: client, SIZE_KEY: size})
             self.environment = env
@@ -186,10 +198,10 @@ class GameWindow:
         running = subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True,
                                  timeout=5, check=True)
         if set(running.stdout.splitlines()).intersection(CLIENTS.values()):
-            raise RuntimeError(tr("Закрой открытый Sober или Nightcap перед запуском фонового окна."))
-        args = ["flatpak", "run", "--nosocket=wayland", "--socket=x11", "--env=SDL_VIDEODRIVER=x11"]
-        if client == "nightcap":
-            args.append("--env=MOCKTAIL_CLIENT_SETTINGS_OVERRIDES_JSON=" + json.dumps(CHAT_TRACE, separators=(",", ":")))
+            raise RuntimeError(tr("Закрой открытый Nightcap перед запуском фонового окна."))
+        args = ["flatpak", "run", *X11_FLAGS]
+        args.append("--env=MOCKTAIL_CLIENT_SETTINGS_OVERRIDES_JSON=" + json.dumps(CHAT_TRACE, separators=(",", ":")))
+        args.extend(flatpak_args(CLIENTS[client], self.fps))
         args.append(CLIENTS[client])
         if uri:
             args.append(uri)

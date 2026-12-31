@@ -84,11 +84,15 @@ class DetectionTests(TestCase):
     def test_title_alone_never_confirms_the_e_prompt(self):
         sign = ("memorymotch", 836, 245)
         label = ("memorymatch", 860, 511)
-        with patch.object(game, "client_box", return_value=(400, 153, 1248, 684)), \
-                patch.object(game, "grab"), patch.object(fishing, "located_text") as read:
+        with (patch.object(game, "client_box", return_value=(400, 153, 1248, 684)),
+              patch.object(game, "grab"), patch.object(fishing, "located_text") as read,
+              patch.object(mm.proximity, "keys", return_value=[(370, 347, 30)]) as keys):
             for extra in (("e", 770, 500), ("08h03mleft", 844, 491), ("ready", 843, 492)):
                 read.return_value = [sign, label, extra]
                 self.assertEqual(mm.stand_state(), "prompt")
+            for detected in ([], [(370, 347, 30), (300, 330, 30)], [(210, 347, 30)]):
+                keys.return_value = detected
+                self.assertEqual(mm.stand_state(), "sign")
             for extra in (("e", 465, 245), ("left", 850, 615), ("ready", 420, 226)):
                 read.return_value = [sign, extra]
                 self.assertEqual(mm.stand_state(), "sign")
@@ -106,11 +110,46 @@ class DetectionTests(TestCase):
             for call in walk.call_args_list:
                 self.assertEqual(call.args[0], [(0., "down", "w"), (.22, "up", "w")])
 
+    def test_lost_prompt_after_approach_never_presses_e(self):
+        board = mm.Board(W, running, Mock())
+        with (patch.object(board, "state", return_value=None),
+              patch.object(board, "title_visible", return_value=False),
+              patch.object(game.desktop, "foreground", return_value=W),
+              patch.object(fishing, "dismiss_catch_result", return_value=True),
+              patch.object(fishing, "close_aura_storage", return_value=True),
+              patch.object(fishing, "respawn", return_value=True) as respawn,
+              patch.object(game, "handle_daily_rewards", return_value=True),
+              patch.object(game, "align_camera", return_value=True),
+              patch.object(fishing, "walk", return_value=True),
+              patch.object(fishing, "nap", return_value=True),
+              patch.object(mm, "approach", return_value=True),
+              patch.object(mm, "stand_state", return_value="sign"),
+              patch.object(game, "tap") as tap):
+            self.assertFalse(mm.MemoryMatch(True).open(board, running, Mock()))
+            self.assertEqual(respawn.call_count, 2)
+            tap.assert_not_called()
+
+    def test_pickup_obscures_stand_until_camera_tilts(self):
+        with (patch.object(game.desktop, "foreground", return_value=W),
+              patch.object(mm, "stand_state", return_value=None) as state,
+              patch.object(fishing, "_until", side_effect=lambda check, *_: check()),
+              patch.object(game, "tilt_up", return_value=True) as tilt,
+              patch.object(game, "park_pointer"),
+              patch.object(fishing, "walk") as walk,
+              patch.object(game, "tap") as tap):
+            self.assertFalse(mm.approach(W, running))
+            tilt.assert_called_once()
+            state.side_effect = [None, None, "prompt"]
+            self.assertTrue(mm.approach(W, running))
+            walk.assert_not_called()
+            tap.assert_not_called()
+
     def test_approach_is_bounded_and_stops_before_walking_on_loss_of_focus(self):
         with patch.object(game.desktop, "foreground", return_value=W) as focus, \
                 patch.object(mm, "stand_state", return_value=None) as state, \
                 patch.object(fishing, "walk", return_value=True) as walk, \
                 patch.object(fishing, "_until", return_value=False), \
+                patch.object(game, "tilt_up", return_value=False), \
                 patch.object(fishing, "nap", return_value=True):
             self.assertFalse(mm.approach(W, running))
             state.return_value = "sign"
@@ -133,12 +172,22 @@ class DetectionTests(TestCase):
             header.return_value = "Confirm Purchase"
             self.assertIsNone(mm.dialog_state(rgb))
             header.return_value = "Start Memory Match?"
+            for label in ("Available after Ready!", "AvoilobleofterReody!", "Available after Ready"):
+                lines.return_value = [label]
+                self.assertEqual(mm.dialog_state(rgb), 0)
+            for label in ("Available after Not Ready!", "Available after 03h 10m Ready", "Ready!"):
+                lines.return_value = [label]
+                self.assertNotEqual(mm.dialog_state(rgb), 0)
+            lines.return_value = ["Available after Ready!"]
+            rgb[:, :, 1] = 0
+            self.assertNotEqual(mm.dialog_state(rgb), 0)
+            rgb[164:171, 230:315, 1] = 220
             lines.return_value = ["Buy now"]
             self.assertIsNone(mm.dialog_state(rgb))
             lines.return_value = ["Available after", "03h 10m Left"]
             self.assertEqual(mm.dialog_state(rgb), 11400)
             lines.return_value = ["Available after ???"]
-            self.assertEqual(mm.dialog_state(rgb), mm.RETRY)
+            self.assertIs(mm.dialog_state(rgb), mm.UNREADABLE_TIMER)
 
     def test_close_with_pointer_over_the_o(self):
         # 3440x1440 capture after the last turn. Full-button OCR read "Clnse".
@@ -282,6 +331,33 @@ class SolverTests(TestCase):
             self.assertEqual(task.next_visit, 250)
             self.assertFalse(task.due())
 
+    def test_hourly_fallback_respects_a_confirmed_long_timer(self):
+        for state, delay in ((mm.UNREADABLE_TIMER, 3600), (3600, 3660), (43200, 43260)):
+            task = mm.MemoryMatch(True)
+            with (self.subTest(state=state), patch.object(game.desktop, "require_foreground", return_value=W),
+                  patch.object(fishing, "nap", return_value=True),
+                  patch.object(mm.time, "monotonic", return_value=10) as clock,
+                  patch.object(mm.Board, "state", return_value=state),
+                  patch.object(mm.Board, "click", return_value=True),
+                  patch.object(mm.Board, "wait_closed", return_value=True),
+                  patch.object(mm.Board, "play") as play):
+                task.visit(running, Mock())
+                play.assert_not_called()
+                self.assertEqual(task.outcome, "skip")
+                clock.return_value = 10 + delay - 1
+                self.assertFalse(task.due())
+                clock.return_value += 1
+                self.assertTrue(task.due())
+
+    def test_failed_approach_rechecks_in_one_hour(self):
+        task = mm.MemoryMatch(True)
+        with (patch.object(game.desktop, "require_foreground", return_value=W),
+              patch.object(mm.time, "monotonic", return_value=10),
+              patch.object(task, "open", return_value=False)):
+            task.visit(running, Mock())
+            self.assertIsNone(task.outcome)
+            self.assertEqual(task.next_visit, 3610)
+
     def test_close_rechecks_until_stable_and_does_not_click_again(self):
         board = mm.Board(W, running, Mock())
         visible = Mock(side_effect=[True, False, True, False, False])
@@ -369,23 +445,57 @@ class SolverTests(TestCase):
             self.assertEqual(flip_card.call_count, 20)
             close.assert_called_once()
 
-    def test_cooldown_only_after_confirmed_finish(self):
+    def test_hourly_check_runs_from_confirmed_finish(self):
         record = Mock()
         task = mm.MemoryMatch(False, record=record)
         with (patch.object(game.desktop, "require_foreground", return_value=W), patch.object(fishing, "nap", return_value=True),
-              patch.object(mm.time, "monotonic", return_value=20), patch.object(mm.Board, "state", return_value=0),
+              patch.object(mm.time, "monotonic", side_effect=[20, 40, 100]), patch.object(mm.Board, "state", return_value=0),
               patch.object(mm.Board, "click", return_value=True),
               patch.object(mm.Board, "play", side_effect=[False, True])):
             with self.assertRaises(RuntimeError):
                 task.visit(running, Mock())
-            self.assertEqual(task.next_visit, mm.RETRY + 20)
+            self.assertEqual(task.next_visit, 3620)
             record.assert_not_called()
             task.visit(running, Mock())
             record.assert_called_once_with("memory", 0)
-            self.assertEqual(task.next_visit, mm.COOLDOWN + 20)
+            self.assertEqual(task.next_visit, 3700)
 
 
 class PointerRecoveryTests(TestCase):
+    def test_flip_keeps_the_720p_star_clear_and_rechecks_after_hover(self):
+        window = Window("game", 80, 60, 1280, 720, "nightcap")
+        board = mm.Board(window, running, Mock())
+        fixture = cv2.cvtColor(cv2.imread(str(Path(__file__).parent / "fixtures/memory_card_back_hover.png")),
+                               cv2.COLOR_BGR2RGB)
+        back, hover = fixture[:, :64], fixture[:, 64:]
+        board.back = mm.small(back)
+        matched = np.full_like(back, (0, 255, 0))
+        index = 19
+        left, top, right, bottom = board.cards[index]
+
+        def capture(box):
+            self.assertEqual(box, board.cards[index])
+            if click.called:
+                return matched
+            return hover if move.called and obscured else back
+
+        for visible, obscured in ((True, False), (False, False), (True, True)):
+            with (self.subTest(visible=visible, obscured=obscured),
+                  patch.object(game.desktop, "foreground", return_value=window),
+                  patch.object(game, "move_to") as move,
+                  patch.object(game.desktop, "click_at", return_value=True) as click,
+                  patch.object(board, "title_visible", side_effect=lambda: not move.called or visible),
+                  patch.object(game, "grab", side_effect=capture),
+                  patch.object(fishing, "wait_seconds", return_value=True)):
+                self.assertEqual(board.flip(index), visible and not obscured)
+                x, y = move.call_args_list[0].args
+                self.assertTrue(.8 < (x - left) / (right - left) < 1)
+                self.assertTrue(.8 < (y - top) / (bottom - top) < 1)
+                if visible and not obscured:
+                    click.assert_called_once_with(x, y)
+                else:
+                    click.assert_not_called()
+
     def test_result_parking_stops_on_focus_change_or_interruption(self):
         stopped = Event()
         board = mm.Board(W, stopped.is_set, Mock())

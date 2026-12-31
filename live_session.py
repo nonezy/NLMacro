@@ -1,21 +1,27 @@
 """Short-lived desktop session data. No files, game input or external transport."""
 from collections import Counter, deque
 import math
+import re
 import time
 
-from biome_names import KNOWN_BIOMES
+from aura_data import AURAS
+from aura_watch import details
+from biome_names import KNOWN_BIOMES, OFFERINGS
 from localization import tr
 
 
 PREFIX = "NLMacro.ui/1 "
 TIMERS = ("board", "memory", "br", "sc")
-TOTALS = {"caught", "failed", "uncertain", "sold", "points", "unpriced", "board", "claimed", "accepted",
+TOTALS = {"caught", "failed", "uncertain", "sold", "points", "spent", "unpriced", "board", "claimed", "accepted",
           "memory", "rejoin", "br", "sc", "merchant"}
 STAGES = {
     "waiting": "Ожидаю игру",
     "monitor": "Наблюдение",
     "rejoining": "Жду возвращения в игру",
+    "aura": "Возвращаю ауру",
     "board": "Проверяю доску квестов",
+    "quests": "Выполняю задание или подношение",
+    "controllers": "Использую предметы",
     "memory": "Проверяю Memory Match",
     "br": "Использую Biome Randomizer",
     "sc": "Использую Strange Controller",
@@ -39,6 +45,14 @@ def event(kind, value):
         return f"{PREFIX}stage {value}"
     if kind == "slots" and type(value) is int and 0 <= value <= 3:
         return f"{PREFIX}slots {value}"
+    if kind == "aura" and type(value) is int and 0 <= value <= len(AURAS):
+        return f"{PREFIX}aura {value}"
+    if kind == "grail" and isinstance(value, tuple) and len(value) == 2:
+        names, until = value
+        if (isinstance(names, (set, frozenset)) and names.issubset(OFFERINGS)
+                and type(until) in (float, int) and 0 <= until < 10**12):
+            mask = sum(1 << i for i, name in enumerate(OFFERINGS) if name in names)
+            return f"{PREFIX}grail {mask} {until:.6f}"
     if kind in TOTALS and type(value) is int and 0 <= value <= 999_999_999_999:
         return f"{PREFIX}{kind} {value}"
     if kind.startswith("next-") and kind[5:] in TIMERS and type(value) in (float, int) and math.isfinite(value):
@@ -53,6 +67,9 @@ class Run:
     def clear(self):
         self.started = self.finished = self.changed = None
         self.current = None
+        self.aura = 0
+        self.grail_names = ()
+        self.grail_until = 0
         self.history = deque(maxlen=5)
         self.stage = "waiting"
         self.slots = None
@@ -89,15 +106,33 @@ class Run:
                 self.stage = value
                 if value == "board":
                     self.slots = None
+        elif key == "grail":
+            mask, _, until = value.partition(" ")
+            if (re.fullmatch(r"[0-9]{1,3}", mask) and int(mask) < 1 << len(OFFERINGS)
+                    and re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,6})?", until)):
+                self.grail_names = tuple(name for i, name in enumerate(OFFERINGS) if int(mask) & (1 << i))
+                self.grail_until = float(until)
         elif value.isascii() and value.isdigit() and len(value) <= 12:
             if key == "slots" and int(value) <= 3:
                 self.slots = int(value)
+            elif key == "aura" and int(value) <= len(AURAS):
+                self.aura = int(value)
             elif key in TOTALS:
                 self.counts[key] += int(value)
                 if key == "memory":
                     self.counts["rounds"] += 1
             elif key.startswith("next-") and key[5:] in TIMERS:
                 self.timers[key[5:]] = int(value)
+
+    def grail_status(self):
+        now = time.monotonic()
+        if not self.running or not self.grail_names or self.grail_until <= now:
+            return (), "—"
+        return self.grail_names, duration(math.ceil(self.grail_until - now))
+
+    def aura_name(self):
+        name, odds = details(self.aura, self.current)
+        return f"{name} · ~1 / {odds:,}" if odds else name or "—"
 
     def status(self):
         if self.started is None:

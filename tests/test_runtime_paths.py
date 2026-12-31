@@ -24,24 +24,31 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(paths.launcher_path(), Path(self.image))
         self.assertEqual(paths.launcher_options(), ("--appimage-extract-and-run",))
 
-    def test_independent_client_launchers_keep_their_own_lifetime(self):
-        for mode in ("nightcap", "sober"):
-            self.assertEqual(paths.launcher_command(mode, "--proxy", "2080"),
-                             [self.image, "--appimage-extract-and-run", mode, "--proxy", "2080"])
+    def test_independent_launcher_keeps_its_own_lifetime(self):
+        self.assertEqual(paths.launcher_command("nightcap", "--proxy", "2080"),
+                         [self.image, "--appimage-extract-and-run", "nightcap", "--proxy", "2080"])
 
     def test_installed_launchers_use_private_extractions_and_keep_runner_attached(self):
         root = Path(self.enterContext(TemporaryDirectory())) / "data with spaces"
-        folder = root / "nlmacro"
+        folder = root / f"nlmacro-{paths.SUFFIX}"
         folder.mkdir(parents=True)
         runner = folder / "nlmacro"
         image = str(folder / "NLMacro-x86_64.AppImage")
         with patch.dict(os.environ, XDG_DATA_HOME=str(root), APPIMAGE=image):
-            self.assertEqual(paths.launcher_command("sober"), [image, "--appimage-extract-and-run", "sober"])
+            self.assertEqual(paths.launcher_command("nightcap"), [image, "--appimage-extract-and-run", "nightcap"])
             runner.touch()
             self.assertEqual(paths.launcher_command("nightcap"), [str(runner), "nightcap"])
             self.assertEqual(paths.launcher_options(), ())
             for mode in ("run", "diagnostics", "--fit-background"):
                 self.assertEqual(paths.launcher_command(mode), [str(self.bundle / "AppRun"), mode])
+
+    def test_removing_a_portable_download_keeps_current_bundle_launchable(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            runner = root / "AppRun"
+            runner.touch()
+            with patch.object(paths, "BUNDLE_DIR", str(root)):
+                self.assertEqual(paths.launcher_command("nightcap"), [str(runner), "nightcap"])
 
     def test_unpacked_directory(self):
         os.environ.pop("APPIMAGE")

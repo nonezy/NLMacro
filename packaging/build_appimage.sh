@@ -33,6 +33,14 @@ uv pip install --no-deps --link-mode=copy --python "$python" --target "$packages
     -r "$project/packaging/runtime-requirements.txt"
 
 cp -- "$project"/*.py "$project/packaging/__main__.py" "$work/modules/"
+printf 'RELEASE = False\nREVISION = ""\n' > "$work/modules/_nlmacro_build.py"
+install -m 644 "$project/RELEASE-020.md" "$resources/RELEASE-020.md"
+mkdir -p "$work/modules/installer" "$resources/ui"
+cp -- "$project"/installer/*.{py,html,css,js} "$work/modules/installer/"
+cp -- "$project"/ui/*.{html,js,py,css} "$project"/ui/LICENSE.lucide "$resources/ui/"
+install -m 755 "$project/packaging/nlmacro" "$resources/nlmacro"
+install -m 644 "$project/BETA-016.md" "$resources/BETA-016.md"
+install -m 644 "$project/installer/README.md" "$resources/NL-Setup.md"
 "$python" -m zipapp "$work/modules" -o "$appdir/usr/lib/nlmacro.pyz"
 install -m 755 "$project/packaging/AppRun" "$appdir/AppRun"
 install -m 644 "$project/packaging/nlmacro.desktop" "$appdir/nlmacro.desktop"
@@ -40,8 +48,6 @@ install -m 644 "$project/mmacro.png" "$appdir/nlmacro.png"
 ln -s nlmacro.png "$appdir/.DirIcon"
 cp -- "$project"/{gui_points.json,mmacro.png,LICENSE,NOTICE,README.md,README.en.md} "$resources/"
 cp -r -- "$project/LICENSES" "$resources/"
-install -Dm644 -t "$resources/ui" "$project"/ui/{*.html,*.js,*.py,LICENSE.lucide}
-install -m 755 "$project/packaging/nlmacro" "$resources/nlmacro"
 install -m 755 "$tun2proxy" "$resources/.bin/tun2proxy-bin"
 install -m 644 "$project/.bin/tun2proxy-LICENSE" "$resources/.bin/tun2proxy-LICENSE"
 find "$appdir/usr" -depth -type d -name '__pycache__' -exec rm -rf -- {} +

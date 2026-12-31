@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from io import StringIO
 import os
+import sqlite3
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -15,6 +16,7 @@ import desktop_config
 import game
 from localization import tr
 import session_stats as stats
+import ui_controller
 
 
 class StatisticsTests(TestCase):
@@ -36,6 +38,25 @@ class StatisticsTests(TestCase):
         with self.assertRaises(ValueError):
             stats.summary("typo")
         self.assertFalse(self.file.exists())
+
+    def test_controller_handles_damaged_or_locked_storage_and_recovers(self):
+        request = dict(period="all", order="seen")
+        unavailable = dict(error=tr("Не удалось прочитать статистику."))
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.file.write_bytes(b"not a database" * 40)
+        self.assertEqual(ui_controller.statistics(request), unavailable)
+        self.assertEqual(self.file.read_bytes(), b"not a database" * 40)
+        self.file.unlink()
+        self.start().close()
+        lock = sqlite3.connect(self.file)
+        self.addCleanup(lock.close)
+        lock.execute("PRAGMA journal_mode=delete")
+        lock.execute("BEGIN EXCLUSIVE")
+        self.assertEqual(ui_controller.statistics(request), unavailable)
+        lock.rollback()
+        self.assertEqual(ui_controller.statistics(request)["runs"], 1)
+        invalid = dict(request, period="custom", since="2026-03-10", until="2026-03-09")
+        self.assertEqual(ui_controller.statistics(invalid), dict(error=tr("Дата начала позже даты окончания.")))
 
     def test_calendar_window_exact_events_and_midnight(self):
         begin, end = stats.date_bounds("2026-03-23", "2026-03-23")

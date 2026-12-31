@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-VERSION = "0.1.5-hotfix"
+from season import SUFFIX, VERSION
 SOURCE_DIR = Path(__file__).parent
 BUNDLE_DIR = os.environ.get("NLMACRO_BUNDLE_DIR")
 
@@ -13,7 +13,7 @@ def resource(name):
 
 
 def install_dir():
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "nlmacro"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / f"nlmacro-{SUFFIX}"
 
 
 def launcher_path():
@@ -22,7 +22,12 @@ def launcher_path():
         installed = install_dir() / "nlmacro"
         if image and Path(image) == installed.with_name("NLMacro-x86_64.AppImage") and installed.is_file():
             return installed
-        return Path(image) if image else Path(BUNDLE_DIR) / "AppRun"
+        # A portable session can install the app and then lose its download.
+        # The original extraction stays available until this window closes.
+        runner = Path(BUNDLE_DIR) / "AppRun"
+        if not image or (not Path(image).is_file() and runner.is_file()):
+            return runner
+        return Path(image)
     return SOURCE_DIR / "mmacro"
 
 
@@ -32,7 +37,7 @@ def launcher_options():
 
 
 def launcher_command(*args):
-    if BUNDLE_DIR and args and args[0] in ("run", "diagnostics", "--fit-background"):
+    if BUNDLE_DIR and args and args[0] in ("run", "diagnostics", "--fit-background", "calibrate", "--game-preview"):
         # The GUI keeps this bundle alive until the session exits. AppRun execs
         # Python, so Stop signals the runner directly instead of a second runtime.
         return [str(Path(BUNDLE_DIR) / "AppRun"), *args]

@@ -15,7 +15,57 @@ NLMacro (Nonezyy Linux Macro) is an independently maintained Linux project.
   their respective creators. These remotely hosted images are not bundled.
 - The AppImage bundles tun2proxy under its MIT license. Its notice is in
   .bin/tun2proxy-LICENSE and is included in the AppImage.
+- The integrated Beta 6 and 0.2.0 AppImages use the unmodified uruntime 0.8.5
+  appimage-squashfs-lite launcher by VHSgunzo. The MIT notice is included
+  in LICENSES/uruntime-LICENSE. Source and bundled utility build scripts:
+  https://github.com/VHSgunzo/uruntime/tree/v0.8.5
 
-The Linux port adds Wayland and XWayland capture, Linux input through uinput,
+NLMacro Beta 2 was modified on 2026-12-26. The Linux port adds Wayland and XWayland capture, Linux input through uinput,
 a bilingual desktop application, client log and merchant tracking, scoped
 notification settings, and local SOCKS5 launch support. See LICENSE for GPL-3.0.
+
+Further features adapt code and data from Manas' MMacro Linux test build
+(MMacro_linux_test.zip, build 65553f5, 2026-12-12, GPL-3.0, SHA-256
+913d006f92a1cde256e288581bca1e353f75858f21aa856208afc01a8be22d08).
+The single-slot aura restore draws on app.py. Estimated aura rarities use
+auras.json and the biome rules in clipper.py. Local replay clips also draw
+on its JPEG ring buffer and game-window capture. The title-screen Play
+action draws on game.py. The optional time limit follows the MMacro README
+and the launcher uses its F1 and F2 conventions. Potion, merchant and Stella
+recipes, control locations and routes draw on potions.py, merchant.py,
+crafter.py and craftpath.py. Memory Match exclusions use numerical colour
+and size summaries measured from MMacro's memory_items references.
+Delivery, Resonance, Chalice and biome scheduling use route and interaction
+data adapted from questboard.py, grail.py, chalice.py and selector.py in that
+build. The hover-based calibration adapts its button calibrator. The update
+check draws on the update prompt in app.py. Concert timings follow its
+notification data.
+Eden detection uses visual feature descriptors measured from the Eden
+reference in the same MMacro Linux build. No reference artwork is bundled.
+
+The private Beta 2 vision changes of 2026-12-26 use NLMacro session
+captures to locate controls, recognize panel titles and read the reward,
+inventory, fishing and shop states. The older buttons_data and labels_data
+tables are no longer included. The MMacro movement routes and fallback
+control data in gui_points.json remain in use. The notices above still apply.
+
+The VIP Grail climb after the bench uses two movement recordings made
+by the NLMacro user in Nightcap on 2026-12-27. The approach to the bench still
+uses the adapted route described above. The package excludes the raw
+capture files and screenshots.
+
+NLMacro Beta 3 was modified on 2026-12-28. This build updates Grail and
+Resonance handling, the shared effect timer, the setup interface and
+in-place updates from Beta 2. The upstream notices still apply.
+
+NLMacro Beta 4 was modified on 2026-12-29. It uses Nightcap only, updates
+Flarg and merchant recognition, and fixes the desktop controller, reporting,
+Auto Pop, scenario selection and recovery. The upstream notices still apply.
+
+NLMacro Beta 5 was modified on 2026-12-30. It adds paired Discord control,
+a scenario editor and experimental merchant visits. The upstream notices
+still apply.
+
+NLMacro Beta 6 and 0.2.0 were modified on 2026-12-31. They update fishing
+and inventory recognition, phone control, scenarios, merchants, quests,
+statistics, setup and packaging. All upstream notices still apply.

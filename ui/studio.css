@@ -1,0 +1,196 @@
+/* Scenario workspace and entry from Profiles. */
+#nlm .st-shortcut {
+  width: 100%; padding: 16px 20px; gap: 12px;
+  color: var(--violet); background: var(--selected); border-radius: 12px;
+}
+#nlm .st-shortcut span {flex: 1; min-width: 0; overflow-wrap: anywhere}
+#nlm .st-shortcut strong {font-size: 15px}
+#nlm .st-shortcut small {margin-top: 4px; font-size: 13px; color: var(--ink)}
+#nlm .st-shortcut:hover {color: var(--ink); background: color-mix(in srgb, var(--selected), var(--violet) 8%)}
+
+#nlm .studio {container-type: inline-size}
+#nlm .studio button, #nlm #studioModal button {
+  min-width: 0; min-height: 36px; gap: 8px; font-size: 13px; font-weight: 500;
+}
+#nlm :where(.studio, #studioModal) :is(button, input, select):disabled {
+  cursor: default; opacity: 1; color: var(--sub);
+}
+#nlm :where(.studio, #studioModal) :is(button, input, select):focus-visible {
+  outline: 2px solid var(--violet); outline-offset: 2px;
+}
+
+/* The illustration stays dark in both themes. */
+#nlm .st-hero {
+  isolation: isolate; position: relative; overflow: hidden; border-radius: 12px;
+  background: #202337; color: #faf9ff;
+}
+#nlm .st-intro {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  min-height: 136px; padding: 20px 24px; gap: 4px;
+  background: linear-gradient(90deg, #202337 14%, #202337b3 52%, transparent 72%);
+}
+#nlm .studio .st-title, #nlm .st-caption {
+  max-width: 60%; padding: 0; overflow-wrap: anywhere;
+}
+#nlm .studio .st-title {
+  color: #fff; font-size: 28px; line-height: 1.25; letter-spacing: -.025em; font-weight: 600;
+}
+#nlm .st-title bdi {min-width: 0}
+#nlm .st-title svg {color: #d6d5f8}
+#nlm .st-caption {display: flex; align-items: center; flex-wrap: wrap; gap: 0 20px}
+#nlm .studio .st-clock {padding: 0; font-size: 14px; color: #f0efff}
+#nlm .st-meta, #nlm .st-daily {color: #cdc6ff; font-size: 13px; font-weight: 500}
+#nlm .st-intro button:enabled:hover {
+  background: transparent; color: #e4dfff; text-decoration: underline; text-underline-offset: 4px;
+}
+#nlm .st-intro button:focus-visible {outline-color: white}
+#nlm .st-intro button:disabled {background: transparent; color: #e4e6ff}
+#nlm .st-intro button:disabled svg[data-lucide=pencil] {display: none}
+
+#nlm .st-tools {display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 16px 0}
+#nlm .st-tools button {
+  border: 1px solid var(--line); background: var(--panel); padding: 8px 12px;
+}
+#nlm .st-tools button:enabled:hover {background: var(--selected)}
+#nlm .st-tools .st-primary {
+  margin-left: auto; background: var(--violet); color: var(--base); border-color: transparent;
+}
+#nlm .st-tools .st-primary:enabled:hover {
+  background: color-mix(in srgb, var(--violet) 88%, var(--ink));
+}
+#nlm .st-tools button:disabled, #nlm .studio .st-add:disabled {
+  color: var(--sub); background: var(--side); border-color: var(--line);
+}
+#nlm .st-work {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(272px, 1fr);
+  align-items: start; gap: 20px;
+}
+#nlm .st-row {display: flex; align-items: center; gap: 4px; min-height: 36px}
+#nlm .st-row h2 {margin: 0 auto 0 0; font-weight: 600; font-size: 16px; line-height: 1.25}
+#nlm .st-row > span {font-size: 13px; color: var(--sub)}
+#nlm .st-row button[aria-label] {
+  flex: none; width: 36px; padding: 8px; color: var(--sub); justify-content: center;
+}
+#nlm .st-row button[aria-label]:disabled {color: color-mix(in srgb, var(--sub) 72%, var(--panel)); background: transparent}
+#nlm .st-row button[aria-label]:enabled:hover {color: var(--ink)}
+#nlm .st-row :is([data-studio^="delete"], [data-studio=remove]):enabled:hover {color: var(--danger)}
+
+/* The spine runs to the edge of each 24px step number, even on multi-line rows. */
+#nlm .st-flow {min-width: 0}
+#nlm .st-flow:only-child {grid-column: 1 / -1}
+#nlm .st-flow ol {list-style: none; padding: 0; margin: 8px 0}
+#nlm .st-flow li {position: relative}
+#nlm .st-flow li:not(:last-child)::after, #nlm .st-flow li:not(:first-child)::before {
+  content: ""; position: absolute; left: 20px; width: 1px; height: calc(50% - 12px);
+  background: color-mix(in srgb, var(--sub) 42%, transparent); pointer-events: none;
+}
+#nlm .st-flow li::before {top: 0}
+#nlm .st-flow li::after {bottom: 0}
+#nlm .st-flow li button {
+  width: 100%; min-height: 60px; padding: 8px 12px 8px 8px; gap: 12px;
+  border-radius: 8px; font-variant-numeric: tabular-nums;
+}
+#nlm .st-flow li button:hover {background: var(--line)}
+#nlm .st-flow li button[aria-pressed=true] {background: var(--selected)}
+#nlm .st-flow li button:focus-visible, #nlm .st-add:focus-visible {outline-offset: -2px}
+#nlm .st-index, #nlm .st-glyph {
+  display: grid; place-items: center; flex: none; color: var(--sub);
+}
+#nlm .st-index {
+  width: 24px; height: 24px; font-size: 13px; border-radius: 50%;
+  border: 1px solid var(--control-line); background: var(--panel);
+}
+#nlm .st-flow [aria-pressed=true] .st-index {
+  border-color: transparent; color: var(--base); background: var(--violet); font-weight: 600;
+}
+#nlm .st-flow [aria-current=step] .st-index, #nlm .st-flow button .st-index.st-done {
+  border-color: var(--ok); color: var(--ok); background: var(--panel);
+}
+#nlm .st-flow [aria-current=step] .st-glyph {color: var(--ok)}
+#nlm .st-flow [aria-pressed=true] .st-glyph {color: var(--violet)}
+#nlm .st-label {min-width: 0; flex: 1; overflow-wrap: anywhere}
+#nlm .st-label strong {font-size: 14px; line-height: 20px; font-weight: 600}
+#nlm .st-label small {font-size: 13px; line-height: 20px}
+#nlm .st-label .st-route {color: var(--violet); font-weight: 500}
+#nlm .st-limit {font-size: 13px; color: var(--sub); white-space: nowrap}
+#nlm .studio .st-add {
+  width: 100%; min-height: 40px; justify-content: center; color: var(--violet);
+  border: 1px dashed var(--control-line);
+}
+#nlm .studio .st-add:enabled:hover {border-color: var(--violet); background: var(--selected)}
+
+#nlm .st-inspector {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 16px 16px; position: sticky; top: 4px; min-width: 0;
+}
+#nlm .st-inspector fieldset {border: 0; min-width: 0; padding: 0; margin: 0}
+#nlm :is(.st-inspector, #studioModal) label {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  min-width: 0; font-size: 13px; font-weight: 500; color: var(--sub); margin: 12px 0 0;
+}
+#nlm :is(.st-inspector, #studioModal) :is(input:not([type=checkbox]), select) {
+  font: 400 14px/1.35 system-ui, sans-serif; max-width: 100%; width: 100%; min-width: 0; flex: none;
+  color: var(--ink); height: 40px; text-overflow: ellipsis; padding-inline: 12px;
+}
+#nlm :is(.st-inspector, #studioModal) :is(input, select):disabled {
+  color: var(--sub); -webkit-text-fill-color: currentColor;
+}
+#nlm .st-pair {display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px}
+#nlm .st-pair:has(select) {display: block}
+#nlm .st-help {margin: 12px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere}
+#nlm .st-note {font-size: 13px; color: var(--ok); overflow-wrap: anywhere; margin: 12px 0}
+#nlm .st-error {color: var(--danger)}
+#nlm .st-status {
+  display: flex; gap: 8px; align-items: flex-start; color: var(--sub);
+  font-size: 13px; line-height: 20px; margin: 12px 0; overflow-wrap: anywhere;
+}
+#nlm .st-status svg {margin-top: 2px}
+#nlm .st-empty {padding: 24px 12px; display: grid; justify-items: center; gap: 12px; color: var(--sub)}
+#nlm .st-empty svg {color: var(--violet)}
+
+#nlm #studioModal {
+  width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px;
+  color: var(--ink); background: var(--panel); border: 0; border-radius: 16px;
+  box-shadow: 0 16px 48px #08091640;
+}
+#nlm #studioModal::backdrop {background: rgb(5 6 16 / 58%)}
+#nlm #studioModal p, #nlm #studioModal bdi {overflow-wrap: anywhere; min-width: 0}
+#nlm #studioModal .st-tools {margin: 20px 0 0}
+#nlm #studioModal .st-tools button:not(.st-primary) {border-color: var(--control-line)}
+#nlm #studioModal .st-primary[data-studio^="erase"] {background: var(--danger)}
+#nlm #studioModal .st-row > button:first-child {flex: 1}
+#nlm #studioModal > small {margin: 16px 0 8px; font-size: 13px}
+#nlm #studioModal .st-rewards {
+  flex-direction: row; align-items: center; justify-content: space-between;
+  padding-block: 12px; border-block: 1px solid var(--line); gap: 16px;
+  color: var(--ink); font-size: 14px;
+}
+#nlm #studioModal > .st-preset {width: 100%; margin: 4px 0; background: var(--base); color: var(--ink)}
+#nlm #studioModal > .st-preset svg {color: var(--sub)}
+#nlm #studioModal > .st-preset:hover {color: var(--violet); background: var(--selected)}
+
+@container (max-width: 672px) {
+  #nlm .st-work {gap: 12px; grid-template-columns: minmax(0, 1.12fr) minmax(248px, 1fr)}
+  #nlm .st-flow li button {gap: 8px; padding-right: 8px}
+  #nlm .st-inspector {padding: 8px 12px 12px}
+  #nlm .st-intro {min-height: 120px; padding: 16px}
+  #nlm .studio .st-title {font-size: 24px}
+}
+@container (max-width: 564px) {
+  #nlm .st-work {grid-template-columns: minmax(0, 1fr)}
+  #nlm .st-inspector {position: static}
+  #nlm .st-hero .landscape svg {
+    max-width: none; transform: translateX(12%);
+    mask-image: linear-gradient(to right, transparent 16%, black 68%);
+  }
+  #nlm .st-intro {background: linear-gradient(90deg, #202337 12%, #202337bf 64%, transparent 88%)}
+  #nlm .studio .st-title, #nlm .st-caption {max-width: 76%}
+  #nlm .studio .st-title {font-size: 20px}
+  #nlm .st-caption {column-gap: 12px}
+}
+@container (max-width: 400px) {
+  #nlm .studio .st-tools button {padding-inline: 8px; gap: 4px}
+}
+@media (max-height: 760px) {
+  #nlm .st-inspector {position: static}
+}

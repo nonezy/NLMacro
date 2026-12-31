@@ -25,6 +25,15 @@ class SessionTests(unittest.TestCase):
     def read(self, key, value):
         self.run.read(live.event(key, value))
 
+    def test_confirmed_cost_travels_over_ui_pipe_and_resets_between_runs(self):
+        self.run.start()
+        self.read("points", 500)
+        self.read("spent", 6250)
+        self.assertEqual(self.run.counts["spent"], 6250)
+        self.assertEqual(self.run.counts["points"] - self.run.counts["spent"], -5750)
+        self.run.start()
+        self.assertEqual(self.run.counts["spent"], 0)
+
     def test_idle_running_frozen_stop_and_restart(self):
         self.assertEqual(self.run.status(), tr("Готов к запуску"))
         self.assertEqual(self.run.clocks()["biome"], "—")
@@ -80,6 +89,39 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(self.run.clocks()["board"], "00:00:01")
             self.clock.return_value = start + 3601
             self.assertEqual(self.run.clocks()["board"], tr("В очереди"))
+
+    def test_grail_countdown_rounds_remaining_time_only_once(self):
+        self.run.start()
+        self.clock.return_value = 1200.4
+        self.read("grail", ({"SNOWY"}, 1753.619))
+        self.assertEqual(self.run.grail_status(), (("SNOWY",), "00:09:14"))
+        self.clock.return_value = 1753.618
+        self.assertEqual(self.run.grail_status(), (("SNOWY",), "00:00:01"))
+        self.clock.return_value = 1753.619
+        self.assertEqual(self.run.grail_status(), ((), "—"))
+
+    def test_grail_biomes_share_a_countdown_and_expire_instead_of_queueing(self):
+        self.run.start()
+        self.read("grail", ({"WINDY"}, 3600.))
+        self.assertEqual(self.run.grail_status(), (("WINDY",), "01:00:00"))
+        self.clock.return_value = 3000.
+        self.assertEqual(self.run.grail_status()[1], "00:10:00")
+        self.read("grail", ({"WINDY", "RAINY"}, 6600.))
+        self.clock.return_value = 3600.
+        self.assertEqual(self.run.grail_status(), (("WINDY", "RAINY"), "00:50:00"))
+        for line in ("grail -1 7212", "grail 512 8595", "grail 0 42 x", "grail 2 nan", "grail foo 6000",
+                     "grail 1 4.3.2", "grail 1 -10.0", "grail 1 42e5", "grail 1 0.1234567"):
+            self.run.read(live.PREFIX + line)
+        self.assertEqual(self.run.grail_status(), (("WINDY", "RAINY"), "00:50:00"))
+        self.clock.return_value = 6600.
+        self.assertEqual(self.run.grail_status(), ((), "—"))
+        for data in (({"NORMAL"}, 123.), ({"WINDY"}, float("inf")), ("WINDY", 30.)):
+            self.assertIsNone(live.event("grail", data))
+        self.read("grail", ({"WINDY"}, 8800.))
+        self.run.stop()
+        self.assertEqual(self.run.grail_status(), ((), "—"))
+        self.run.start()
+        self.assertEqual(self.run.grail_status(), ((), "—"))
 
     def test_slots_unknown_until_current_visit_is_confirmed(self):
         self.run.start()

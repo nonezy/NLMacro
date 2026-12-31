@@ -4,16 +4,16 @@ import os
 from pathlib import Path
 import tempfile
 
+import season
+from season import AURA_FLOORS
 from desktop_environment import DESKTOP_MODES
 
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / "desktop.json"
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux" / f"desktop-{season.SUFFIX}.json"
 KEYBOARD_LAYOUTS = ("QWERTY", "QWERTZ")
 CLICK_ENGINES = ("evdev", "ydotool")
 LANGUAGES = {"ru": "Русский", "en": "English"}
-THEMES = ("dark", "light")
 PC_SPEEDS = tuple(step / 10 for step in range(5, 21))
-PACE_ACTIONS = ("aura", "memory", "board", "fishing", "sale", "controllers")
-PACE_KEYS = tuple(f"pace_{action}" for action in PACE_ACTIONS)
+STAR_FILTERS = {level: f"skip_stars_{level}" for level in range(1, 6)}
 QUEST_KINDS = {
     "aura": "Охота за аурами",
     "biome": "Прорыв в биоме",
@@ -48,6 +48,11 @@ BIOME_HOLDS = {
 }
 MERCHANT_NOTICES = {"Mari": "notify_mari", "Rin": "notify_rin", "Jester": "notify_jester"}
 ACTIVITY_LABELS = {
+    "notify_eden": "Обнаружение Eden",
+    "notify_aura": "Смена экипированной ауры",
+    "notify_unknown": "Новые событийные биомы",
+    "notify_times": "Время в уведомлениях",
+    "notify_connection": "Ожидание входа и ошибки переподключения",
     "notify_stages": "Этапы работы макроса",
     "capture_stages": "Снимки этапов на диске (без автоудаления)",
     "notify_quests": "Принятые задания и собранные награды",
@@ -68,20 +73,25 @@ NOTIFICATION_LABELS = {
     "notify_status": "Запуск и остановка макроса",
     **ACTIVITY_LABELS,
 }
+PACE_ACTIONS = ("aura", "memory", "board", "fishing", "sale", "controllers")
+
 DEFAULTS = {
+    **season.DEFAULTS,
+    **{f"pace_{action}": 0.0 for action in PACE_ACTIONS},
     "desktop_mode": "auto",
+    "launch_client": "Nightcap",
     "click_engine": "evdev",
     "language": "ru",
     "theme": "dark",
     "keyboard_layout": "QWERTY",
     "pc_speed": 1.0,
-    **dict.fromkeys(PACE_KEYS, 0.0),  # Zero inherits the device speed when a session starts.
     "fishing": True,
     "record_stats": True,
     "memory_match": False,
     "quest_board": False,
     "quest_claim": False,
     "quest_skip": "",
+    **dict.fromkeys(STAR_FILTERS.values(), False),
     **{f"quest_{kind}": kind in DEFAULT_QUESTS for kind in QUEST_KINDS},
     "biome_randomizer": True,
     "strange_controller": True,
@@ -90,6 +100,7 @@ DEFAULTS = {
     "anti_afk_interval": 60,
     "vip": False,
     "sell_every": 25,
+    "finish_batch": False,
     "sell_on_start": True,
     "unequip_once": True,
     "sell_limit": 0,
@@ -98,7 +109,7 @@ DEFAULTS = {
     "webhook_url_2": "",
     "private_server": "",
     "proxy_port": "2080",
-    "merchant_chat_ocr": True,
+    "merchant_chat_ocr": False,
     **dict.fromkeys(NOTIFICATION_LABELS, True),
     **dict.fromkeys(ACTIVITY_LABELS, False),
     "summary_minutes": 0,
@@ -132,7 +143,11 @@ def held_biomes(settings):
 
 
 def load():
-    source = CONFIG if CONFIG.exists() else CONFIG.with_name("desktop.json")
+    source = CONFIG
+    if not source.exists():
+        # First launch only. Keep the existing 0.1.6 hotfix profile read-only.
+        previous = CONFIG.with_name("desktop-016-beta1.json")
+        source = previous if previous.exists() else CONFIG.with_name("desktop.json")
     try:
         with source.open(encoding="utf-8") as file:
             saved = json.load(file)
@@ -146,34 +161,66 @@ def load():
             saved.setdefault(key, saved["items"])
     settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
                 for key, value in DEFAULTS.items()}
+    if source != CONFIG:
+        # Preserve readable plans from older desktop files for review. Only this
+        # beta's own settings may authorize use, purchase, or transfer of items.
+        settings.update(dict.fromkeys((*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat"), False))
     if "sell_limit" in saved and type(saved["sell_limit"]) is not int:
         # A damaged limit must not silently expand to selling every fish.
         settings["sell_limit"] = -1
+    if "memory_skip" in saved and not isinstance(saved["memory_skip"], str):
+        settings["memory_skip"] = "?"
+    if "craft_single" in saved and not isinstance(saved["craft_single"], str):
+        # A corrupt single-recipe selection must never activate the full queue.
+        settings["auto_craft"] = False
     if "quest_skip" in saved and not isinstance(saved["quest_skip"], str):
         settings["quest_skip"] = "?"
     if settings["desktop_mode"] not in DESKTOP_MODES:
         settings["desktop_mode"] = DEFAULTS["desktop_mode"]
+    # Keep the existing profile schema, but never restore a retired launcher.
+    settings["launch_client"] = DEFAULTS["launch_client"]
     if settings["click_engine"] not in CLICK_ENGINES:
         settings["click_engine"] = DEFAULTS["click_engine"]
     if settings["keyboard_layout"] not in KEYBOARD_LAYOUTS:
         settings["keyboard_layout"] = DEFAULTS["keyboard_layout"]
     if settings["language"] not in LANGUAGES:
         settings["language"] = DEFAULTS["language"]
-    if settings["theme"] not in THEMES:
+    if settings["theme"] not in ("light", "dark"):
         settings["theme"] = DEFAULTS["theme"]
-    for key in ("pc_speed", *PACE_KEYS):
-        speed = saved.get(key)
-        settings[key] = float(speed) if type(speed) in (int, float) and speed in PC_SPEEDS else DEFAULTS[key]
+    if settings["pc_speed"] not in PC_SPEEDS:
+        settings["pc_speed"] = DEFAULTS["pc_speed"]
+    for action in PACE_ACTIONS:
+        key = f"pace_{action}"
+        if settings[key] not in PC_SPEEDS:
+            settings[key] = 0.0
     if settings["anti_afk_interval"] < 1:
         settings["anti_afk_interval"] = DEFAULTS["anti_afk_interval"]
     if settings["summary_minutes"] not in SUMMARY_MINUTES:
         settings["summary_minutes"] = 0
-    return settings
+    _retire_event_settings(settings)
+    return season.sanitize(settings)
+
+
+def _retire_event_settings(settings):
+    """Keep unrelated rows, ordering and even malformed drafts for normal validation."""
+    if settings["memory_skip"]:
+        from memory_rewards import RETIRED_REWARDS
+        names = settings["memory_skip"].split(",")
+        if any(n.strip() in RETIRED_REWARDS for n in names):
+            settings["memory_skip"] = ",".join(n.strip() for n in names if n.strip() not in RETIRED_REWARDS)
+    if settings["pop_rules"]:
+        from biome_names import RETIRED_BIOMES, base_biome
+        rows = settings["pop_rules"].replace("\n", ";").split(";")
+        active = [r for r in rows if "=" not in r or base_biome(r.partition("=")[0]) not in RETIRED_BIOMES]
+        if len(active) != len(rows):
+            settings["pop_rules"] = ";".join(active)
+            if not any(r.strip() for r in active):
+                settings.update(auto_pop=False, pop_rules="")
 
 
 def save_appearance(language, theme):
-    """Persist only appearance changes, preserving other options on disk."""
-    if not isinstance(language, str) or language not in LANGUAGES or theme not in THEMES:
+    """Keep the two views in sync without saving unsaved gameplay options."""
+    if language not in LANGUAGES or theme not in ("light", "dark"):
         raise ValueError("Invalid language or theme")
     current = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.is_file() else load()
     if not isinstance(current, dict):
@@ -186,11 +233,7 @@ def save(settings):
     interval = settings.get("anti_afk_interval", DEFAULTS["anti_afk_interval"])
     if type(interval) is not int or interval < 1:
         raise ValueError("anti_afk_interval must be a positive integer")
-    for key in PACE_KEYS:
-        speed = settings.get(key, 0.)
-        if type(speed) not in (int, float) or (speed != 0 and speed not in PC_SPEEDS):
-            raise ValueError(f"Invalid menu speed for {key}")
-    write_json(CONFIG, settings)
+    write_json(CONFIG, settings | {"launch_client": DEFAULTS["launch_client"]})
 
 
 def write_json(path, data):

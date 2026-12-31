@@ -3,7 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from merchant_watch import MerchantWatch
 
@@ -22,6 +22,18 @@ class MerchantTests(unittest.TestCase):
     def watch(self):
         return MerchantWatch({"Jester", "Mari"}, self.alerts.append, cache=self.cache,
                              report=self.log.append, job=lambda: self.job)
+
+    def test_ocr_never_dispatches_even_with_expchat_enabled(self):
+        arrivals = Mock()
+        watch = MerchantWatch({"Jester"}, self.alerts.append, job=lambda: self.job,
+                              arrivals=arrivals, expchat_trips=True)
+        watch.observe_chat(set())
+        for t in (3, 6, 9):
+            self.frames.return_value = t
+            watch.observe_chat({"Jester"})
+        watch.read_log(LINE, allow_undated=True)
+        self.assertEqual(self.alerts, ["Jester"])
+        arrivals.offer.assert_not_called()
 
     def test_log_then_chat_restart_and_expiry(self):
         w = self.watch()

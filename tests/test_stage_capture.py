@@ -2,15 +2,32 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import game
+import reward_panel
+from linux_desktop import Window
 import linux_desktop
 import local_stages
 
 
 class StageTests(unittest.TestCase):
+    def test_controller_stage_does_not_repeat_biome_to_webhooks(self):
+        for term, setting in (("biome randomizer", "notify_br"), ("strange controller", "notify_sc")):
+            channels = [Mock(), Mock()]
+            notifier = Mock(events={"notify_stages"}, channels=channels)
+            monitor = local_stages.Monitor(Path("."), notifier, None, False)
+            action = f'item_use_confirmed term="{term}"'
+            line = action + ' biome="unfiltered game data"'
+            monitor.event(line)
+            notifier.events.add(setting)
+            monitor.event(line)
+            monitor.event('item_use_confirmed term="unknown" biome="other"')
+            for channel in channels:
+                channel.enqueue.assert_called_once()
+                self.assertEqual(channel.enqueue.call_args.args[0]["embeds"][0]["description"], action)
+
     def test_hyprland_grim_and_focus_change(self):
         info = dict(address="0x1", initialClass="io.github.CoderDayton.nightcap",
                     at=[80, 30], size=[16, 10])
@@ -34,17 +51,14 @@ class StageTests(unittest.TestCase):
                 self.assertEqual(bool(event["image"]), not lost)
                 self.assertEqual(len(list(monitor.dest.glob("*.jpg"))), int(not lost))
 
-    def test_rewards_over_shop(self):
-        header = np.zeros((48, 288, 3), np.uint8)
-        header[18:23, 80:210] = 220
-        button = np.zeros((42, 288, 3), np.uint8)
-        button[12:30, 115:175, 1] = 180
-        for title, label, expected in (("Daily Rewards", "Claim", "claim"),
-                                       ("Doity Reweads", "Claim", "claim"),
-                                       ("Sell Confirm", "Claim", None),
-                                       ("Daily Rewards", "Sell", "unreadable")):
-            with (patch("points.rule_box", side_effect=[(0, 100, 288, 142), (430, 10, 462, 42)]),
-                  patch.object(game, "grab", side_effect=[header, button]),
-                  patch("ocr.read_lines", return_value=[title]),
-                  patch("ocr.read_word", side_effect=["?", label])):
-                self.assertEqual(game.daily_state(), expected)
+    def test_daily_capture_cannot_follow_a_switch_to_a_different_client(self):
+        original = Window("daily", -1920, 30, 1920, 1052, "nightcap")
+        replacement = Window("other", -1920, 30, 1920, 1052, "sober")
+        geometry = reward_panel.layout(original.width, original.height)
+        l, t, r, b = geometry.capture
+        frame = np.ones((b-t, r-l, 3), np.uint8)
+        with (patch.object(game, "roblox_window", side_effect=[original, replacement]),
+              patch.object(game, "grab", return_value=frame) as capture,
+              patch.object(reward_panel, "read", return_value="claim")):
+            self.assertEqual(game.daily_state(), "unreadable")
+            capture.assert_called_once_with((original.x+l, original.y+t, original.x+r, original.y+b))

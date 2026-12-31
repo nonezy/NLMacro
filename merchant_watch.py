@@ -13,15 +13,29 @@ from desktop_config import MERCHANT_NOTICES
 from linux_desktop import create_desktop
 import ocr
 from localization import tr
+from performance_mode import Cadence
 
 DUPLICATE_SECONDS = 180
 CHAT_CLEAR_SECONDS = 30
+SHOPS = {"Mari", "Jester"}
 NAMES = "|".join(MERCHANT_NOTICES)
 # The game chat announcement format is also recognized by MultiFMacro.
 LOG_ANNOUNCEMENT = re.compile(rf"\[Merchant\]\s*:\s*({NAMES})\s+has arrived\b", re.IGNORECASE)
 # OCR can merge adjacent words or read the double "r" as a single letter.
 CHAT_ANNOUNCEMENT = re.compile(rf"\b({NAMES})\s*has\s*ar{{1,2}}ived\s*on\s*the\s*island\b", re.IGNORECASE)
 LOG_TIMESTAMP = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?=,)")
+# Spending requires the full Player header, optionally wrapped by Nightcap.
+# Do not strip arbitrary tags here: a player name such as <John> is not markup.
+SYSTEM_LINE = re.compile(
+    r"(?:\[I/Roblox\] )?" + LOG_TIMESTAMP.pattern
+    + r",[0-9]+(?:\.[0-9]+)?,[0-9a-fA-F]+,[0-9a-fA-F]+(?:,Info)? \[FLog::Output\] "
+    rf"\[Merchant\][ \t]*:[ \t]*(?:{NAMES}|<b>(?:{NAMES})</b>)[ \t]+has arrived on the island(?:[.!]|\.\.\.)?[ \t]*\r?\n?")
+# CreatorOutput also carries ordinary player chat. Never accept a substring,
+# a quoted announcement or arbitrary formatting for an opted-in trip.
+EXPCHAT_LINE = re.compile(
+    LOG_TIMESTAMP.pattern + r",[0-9]+\.[0-9]{6},[0-9a-fA-F]+,6,Info \[FLog::CreatorOutput\] "
+    r"\[ExpChat/mountClientApp \(Debug\)\] - Incoming MessageReceived Status: Success Text: "
+    rf"\[Merchant\]: (?:{NAMES}) has arrived on the island\.\.\.\r?\n?")
 
 
 def arrival_from_log(text, started_at, *, allow_undated):
@@ -43,15 +57,23 @@ def arrival_from_log(text, started_at, *, allow_undated):
 
 
 class MerchantWatch:
-    def __init__(self, names, announce, *, report=None, cache=None, job=lambda: None):
+    def __init__(self, names, announce, *, report=None, cache=None, job=lambda: None, arrivals=None,
+                 expchat_trips=False, record=None):
         self.started_at = datetime.now(timezone.utc)
         self.names = frozenset(names)
         self.announce = announce
+        self.record = record
+        self.last_recorded = {}
         self.report = report or (lambda message: None)
         self.cache = cache
         self.job = job
+        self.arrivals = arrivals
+        self.expchat_trips = expchat_trips is True
+        self.last_expchat = {}
+        self.trips = {}
         self.last_seen = {}
         self.last_logged = {}
+        self.last_trip = self.started_at
         self.visible = None
         self.last_frame = None
         self.lock = Lock()
@@ -70,8 +92,62 @@ class MerchantWatch:
                 self.report("WARN merchant_cache_read_failed")
 
     def read_log(self, text, *, allow_undated):
-        if event := arrival_from_log(text, self.started_at, allow_undated=allow_undated):
-            self.arrived(*event, source="LOG")
+        event = arrival_from_log(text, self.started_at, allow_undated=allow_undated)
+        if not event:
+            return
+        name, stamp = event
+        if name not in self.names:
+            return
+        count = False
+        if stamp and (self.record or self.arrivals):
+            scope = self.job()
+            with self.lock:
+                source = None
+                if SYSTEM_LINE.fullmatch(text):
+                    source = "Output"
+                elif (EXPCHAT_LINE.fullmatch(text) and self.last_expchat.get(name, self.started_at) < stamp
+                      and stamp.timestamp() <= time.time() + 2):
+                    # BiomeLog only sets allow_undated on live appends. Mark
+                    # replays seen so a repeated line cannot become live later.
+                    self.last_expchat[name] = stamp
+                    if allow_undated is True:
+                        source = "ExpChat"
+                if source:
+                    if self.arrivals and name in SHOPS and (source == "Output" or self.expchat_trips):
+                        self._offer(name, scope, stamp, source)
+                    if self.record:
+                        count = self._new_record(name, scope, stamp)
+        # A quote or a partial OCR match can notify, but must neither finish
+        # a scenario step nor suppress the next exact log event for that step.
+        if count:
+            self.record("merchant", 1, name)
+        self.arrived(*event, source="LOG")
+
+    def _new_record(self, name, scope, stamp):
+        """Deduplicate complete log records independently of the notification cache."""
+        now = time.time()
+        if stamp <= self.started_at or not -2 <= now - stamp.timestamp() < DUPLICATE_SECONDS:
+            return False
+        self.last_recorded = {key: t for key, t in self.last_recorded.items() if now - t < DUPLICATE_SECONDS}
+        key = (scope, name)
+        if scope and (None, name) in self.last_recorded:
+            self.last_recorded[key] = self.last_recorded.pop((None, name))
+        if key in self.last_recorded:
+            return False
+        self.last_recorded[key] = now
+        return True
+
+    def _offer(self, name, scope, stamp, source):
+        """Under lock. A second source cannot refresh a ticket or replace a newer NPC."""
+        now = time.time()
+        if not scope or stamp <= self.last_trip or stamp.timestamp() > now + 2 or scope != self.job():
+            return
+        self.trips = {key: t for key, t in self.trips.items() if now - t < DUPLICATE_SECONDS}
+        if (scope, name) in self.trips or not self.arrivals.offer(name, scope, stamp):
+            return
+        self.trips[scope, name] = now
+        self.last_trip = stamp
+        self.report(f"merchant_queued name={name} source={source}")
 
     def arrived(self, name, received_at=None, *, source="OCR"):
         if name not in self.names:
@@ -112,7 +188,8 @@ class MerchantWatch:
         if self.visible is not None:
             if now - self.last_frame > 6:
                 self.visible = dict.fromkeys(self.visible, now)
-            for name in sorted(names - self.visible.keys()):
+            fresh = names - self.visible.keys()
+            for name in sorted(fresh):
                 self.arrived(name, source="OCR")
         else:
             self.visible = {}
@@ -123,11 +200,15 @@ class MerchantWatch:
             if now - self.visible[name] >= CHAT_CLEAR_SECONDS:
                 del self.visible[name]
 
-    def follow_chat(self, stop, report):
+    def follow_chat(self, stop, report, economy=False):
         desktop = create_desktop()
         had_error = False
+        # Preserve the normal notification cadence when a shopping list is active.
+        cadence = Cadence(3, 4.5, .3) if economy is True and self.arrivals is None else None
         try:
             while not stop.is_set():
+                if cadence:
+                    cadence.begin()
                 try:
                     window = desktop.window()
                     if window:
@@ -137,7 +218,8 @@ class MerchantWatch:
                                y + min(window.height, 400))
                         crop = desktop.grab(box)
                         image = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-                        text = " ".join(ocr.read_lines(image))
+                        lines = ocr.read_lines(image)
+                        text = " ".join(lines)
                         names = {match[1].capitalize() for match in CHAT_ANNOUNCEMENT.finditer(text)}
                         self.observe_chat(names)
                     had_error = False
@@ -145,6 +227,6 @@ class MerchantWatch:
                     if not had_error:
                         report(tr("Торговцы: чтение чата недоступно ({error}).", error=error))
                         had_error = True
-                stop.wait(3)
+                stop.wait(cadence.finish() if cadence else 3)
         finally:
             desktop.close()

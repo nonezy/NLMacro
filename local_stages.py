@@ -25,12 +25,18 @@ def summary(text):
         return None
     if text.startswith(('WARN ', 'ERROR ')):
         return ' '.join(text.split()[:2])
+    if text.startswith('item_use_confirmed'):
+        # Only biome notifications apply unknown-biome and per-channel filters.
+        # The controller log also contains a raw name from the game.
+        action = re.match(r'item_use_confirmed term="(?:biome randomizer|strange controller)"', text)
+        return action[0] if action else None
     if text.startswith(('item_', 'sell_', 'aura_', 'cast_', 'walk_to_spot', 'respawn_', 'catch n=')):
         return text.split(' results=')[0][:140]
-    if text.startswith(('Квест ·', 'Принимаю квест ·', 'Забираю награду ·', 'Отклоняю квест ·', 'Dismissing quest ·')):
+    if text.startswith(('Квест ·', 'Принимаю квест ·', 'Забираю награду ·', 'Отклоняю квест ·',
+                        'Quest ·', 'Accepting quest ·', 'Claiming reward ·', 'Dismissing quest ·')):
         return text.split(' ·')[0]
     if text.startswith(('Этап ·', 'Flarg ·', 'Поклёвка ·', 'Окно результата рыбалки ·',
-                        'Инвентарь ·', 'Поиск предмета ·', 'Доска квестов открыта',
+                        'Инвентарь ·', 'Поиск предмета ·', 'Доска квестов открыта', 'Quest Board opened',
                         'Anti-AFK ·', 'Memory Match ·', 'Иду к ', 'Walking to ',
                         'Cast confirmed.', 'Заброс подтверждён', 'Reached the water.',
                         'Маршрут к воде завершён', 'Доска проверена.', 'Занято мест',

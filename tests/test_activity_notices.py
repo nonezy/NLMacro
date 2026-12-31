@@ -54,6 +54,18 @@ class Reports(unittest.TestCase):
                 self.assertEqual(a["embeds"][0][key], b["embeds"][0][key])
         return [data["embeds"][0] for data in first]
 
+    def test_failed_checks_show_zero_accepted_in_summary(self):
+        out = self.notifier(events={"notify_summary"})
+        out.record_activity("board_failed", 2, "")
+        out.record_activity("invalid_quest", 1, "")
+        out.poll_summary(final=True)
+        out.close()
+        description = self.embeds()[0]["description"]
+        self.assertIn("0 complete · 2 failed", description)
+        self.assertIn("Accepted · 0   Rewards · 0", description)
+        self.assertIn("Invalid quest · 1", description)
+        self.assertNotIn("FP", description)
+
     def test_existing_webhooks_receive_no_additional_messages(self):
         old = {key: value for key, value in ENABLED.items() if key not in config.ACTIVITY_LABELS}
         config.save(old)
@@ -192,6 +204,8 @@ class Reports(unittest.TestCase):
             record("memory", 3)
             record("rejoin")
             record("caught", 7)
+            record("spent", 6250)
+            record("points", 7250)
             self.clock.return_value += 1800
             notifier.poll_summary()
             return 0
@@ -208,7 +222,9 @@ class Reports(unittest.TestCase):
                          ["✅ Monitoring Started", "Quest rewards claimed", "Memory Match complete",
                           "Rejoined the game", "Session update", "Session summary", "🛑 Monitoring Stopped"])
         self.assertIn("Caught · 7", entries[-2]["description"])
-        self.assertNotIn("FP", entries[-2]["description"])
+        for summary in entries[-3:-1]:
+            self.assertIn("Confirmed FP · 7,250", summary["description"])
+            self.assertIn("Spent FP · 6,250   Net confirmed FP · 1,000", summary["description"])
         self.assertFalse((app.STATE_DIR / session_stats.FILENAME).exists())
 
     def simulate_failure(self, error, *, cancel=False, enabled=True):

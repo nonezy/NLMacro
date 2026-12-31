@@ -22,8 +22,10 @@ class SessionPanel(ttk.Frame):
                                 ("br", "Biome Randomizer"), ("sc", "Strange Controller")))
         self.card("За этот сеанс", (("rate", "Уловов в час"), ("failed", "Срывы"),
                                     ("points", "Выручка у Flarg, FP"), ("claimed", "Собрано наград"),
+                                    ("spent", "Расходы, FP"), ("net", "Итог, FP"),
                                     ("accepted", "Принято заданий"), ("memory_pairs", "Найдено пар"),
-                                    ("board_count", "Проверки доски"), ("uncertain", "Уловы без подтверждения")))
+                                    ("board_count", "Проверки доски"), ("uncertain", "Уловы без подтверждения"),
+                                    ("unpriced", "Продаж без данных FP")))
         biomes = ttk.Frame(self, padding=(12, 8), style="Card.TFrame")
         biomes.pack(fill="x")
         self.metric(biomes, "biome", "CardAccent.TLabel").pack(side="right")
@@ -55,8 +57,12 @@ class SessionPanel(ttk.Frame):
         data["board_count"] = str(run.counts["board"])
         data["slots"] = "" if run.slots is None else tr("На доске · {n} из 3", n=run.slots)
         data.update(status=run.status(), history="  ←  ".join(run.history) or tr("Здесь появятся последние биомы."),
-                    points=str(run.counts["points"] or "—"), memory_pairs=str(run.counts["memory"]))
-        for key in ("failed", "accepted", "claimed", "uncertain"):
+                    points=str(run.counts["points"] or "—"), spent=str(run.counts["spent"]),
+                    net=str(run.counts["points"] - run.counts["spent"]), memory_pairs=str(run.counts["memory"]))
+        active, remaining = run.grail_status()
+        if active:
+            data["history"] += "\nResonance · " + remaining + " · " + ", ".join(active)
+        for key in ("failed", "accepted", "claimed", "uncertain", "unpriced"):
             data[key] = str(run.counts[key])
         for key, value in data.items():
             if self.values[key].get() != value:

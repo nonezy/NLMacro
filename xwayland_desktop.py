@@ -1,4 +1,4 @@
-"""Sober XWayland window capture and pointer positioning under KDE Plasma and labwc."""
+"""Game window capture and pointer positioning on X11 and XWayland."""
 import time
 
 import numpy as np
@@ -12,10 +12,11 @@ from localization import tr
 
 class XWaylandDesktop(Desktop):
     commands = ()
-    game_window_label = "Sober или Nightcap в XWayland. Используй кнопки запуска NLMacro."
+    game_window_label = "Nightcap через X11 или XWayland. Используй кнопки запуска NLMacro."
 
     def __init__(self):
         super().__init__()
+        self._xtest_held = set()
         self._display = None
         self._root = None
         self._active_atom = None
@@ -23,11 +24,12 @@ class XWaylandDesktop(Desktop):
     def _connect(self):
         if self._display is None:
             try:
-                self._display = display.Display()
-                self._root = self._display.screen().root
-                self._active_atom = self._display.intern_atom("_NET_ACTIVE_WINDOW")
-            except (error.DisplayError, OSError) as exc:
-                raise RuntimeError(tr("Нет доступа к XWayland. Запусти NLMacro из графического сеанса.")) from exc
+                connection = display.Display()
+                root = connection.screen().root
+                active_atom = connection.intern_atom("_NET_ACTIVE_WINDOW")
+            except (error.DisplayError, error.ConnectionClosedError, OSError) as exc:
+                raise RuntimeError(tr("Нет доступа к X11 или XWayland. Запусти NLMacro из графического сеанса.")) from exc
+            self._display, self._root, self._active_atom = connection, root, active_atom
         return self._display
 
     def _xwindow(self, address):
@@ -35,24 +37,48 @@ class XWaylandDesktop(Desktop):
 
     def foreground(self):
         self._connect()
-        active = self._root.get_full_property(self._active_atom, Xatom.WINDOW)
-        if active is None or not len(active.value) or not active.value[0]:
-            return None
-        address = hex(int(active.value[0]))
-        if self._target is not None and address != self._target:
-            return None
-        window = self._xwindow(address)
         try:
-            client = client_name({name.casefold() for name in window.get_wm_class() or ()})
-            if not client or window.get_attributes().map_state != X.IsViewable:
+            # A minimal WM may not publish EWMH. A published None, on the
+            # other hand, explicitly means there is no active X client.
+            active = self._root.get_full_property(self._active_atom, Xatom.WINDOW)
+            if active is not None:
+                # Xfwm4 may append a zero word to the 32-bit client XID.
+                ids = active.value
+                if not (len(ids) == 1 or (len(ids) == 2 and ids[1] == 0)) or not ids[0]:
+                    return None
+            window = self._display.get_input_focus().focus
+            for _ in range(16):
+                if window in (X.NONE, X.PointerRoot, self._root):
+                    return None
+                names = window.get_wm_class()
+                if names:
+                    break
+                window = window.query_tree().parent
+            else:
+                return None
+            if active is not None and window.id != active.value[0]:
+                return None
+            address = hex(window.id)
+            if self._target is not None and address != self._target:
+                return None
+            client = client_name({name.casefold() for name in names})
+            if not client or window.get_wm_transient_for() not in (None, X.NONE, self._root):
+                return None
+            attrs = window.get_attributes()
+            if attrs.map_state != X.IsViewable or attrs.override_redirect:
                 return None
             geometry = window.get_geometry()
             position = self._root.translate_coords(window, 0, 0)
-        except (error.BadWindow, error.BadDrawable, AttributeError):
+        except (error.BadWindow, error.BadDrawable, error.BadMatch, AttributeError):
             return None
         if min(geometry.width, geometry.height) <= 3:
             return None
         return Window(address, position.x, position.y, geometry.width, geometry.height, client)
+
+    def arm(self, expected=None):
+        if not self._connect().has_extension("XTEST"):
+            raise RuntimeError(tr("Для точных кликов через X11 или XWayland нужно расширение XTEST."))
+        super().arm(expected)
 
     def cursor(self):
         self._connect()
@@ -66,37 +92,80 @@ class XWaylandDesktop(Desktop):
         self._root.warp_pointer(x, y)
         self._display.sync()
 
+    def point_on_screen(self, x, y):
+        self._connect()
+        try:
+            root = self._root.get_geometry()
+        except (error.BadWindow, error.BadDrawable, error.BadMatch, error.ConnectionClosedError) as exc:
+            raise NotFocused(tr("Игровое окно исчезло или изменило размер во время захвата")) from exc
+        return 0 <= x < root.width and 0 <= y < root.height
+
     def move_for_click(self, x, y):
         self.move(x, y)
 
+    def _pointer_over(self, window, point=None):
+        # A reparenting WM puts one or more frames between the root and the
+        # client. Follow the actual hit-test path, including any occlusion.
+        node = self._root
+        target = int(window.address, 16)
+        try:
+            for _ in range(16):
+                pointer = node.query_pointer()
+                position = (pointer.root_x, pointer.root_y)
+                if not pointer.same_screen or not window.contains(*position):
+                    return False
+                if point is None:
+                    point = position
+                elif position != point:
+                    return False
+                node = pointer.child
+                if not node:
+                    return False
+                if node.id == target:
+                    return True
+        except (error.BadWindow, error.BadDrawable, AttributeError):
+            return False
+        return False
+
+    def _xtest(self, press, code, pressed):
+        event = press, code
+        if pressed:
+            self.check_input()
+        elif event not in self._xtest_held:
+            return
+        release = X.KeyRelease if press == X.KeyPress else X.ButtonRelease
+        xtest.fake_input(self._display, press if pressed else release, detail=code)
+        if pressed:
+            self._xtest_held.add(event)
+        self._display.sync()
+        if not pressed:
+            self._xtest_held.discard(event)
+
     def click_at(self, x, y):
-        """Send the click through the same XWayland pointer used for positioning."""
+        """Check focus and the actual pointer destination again after motion."""
         window = self.require_foreground()
-        pointer = self._root.query_pointer()
-        if (not self._display.has_extension("XTEST")
-                or getattr(pointer.child, "id", None) != int(window.address, 16)
-                or (pointer.root_x, pointer.root_y) != (x, y)):
+        if (window.address != self._target or not self._display.has_extension("XTEST")
+                or not self._pointer_over(window, (x, y))):
             return False
         xtest.fake_input(self._display, X.MotionNotify, root=self._root, x=x, y=y)
-        xtest.fake_input(self._display, X.ButtonPress, detail=1)
+        if self.require_foreground() != window or not self._pointer_over(window, (x, y)):
+            return False
         try:
-            self._display.sync()
+            self._xtest(X.ButtonPress, 1, True)
             time.sleep(0.14)
         finally:
-            xtest.fake_input(self._display, X.ButtonRelease, detail=1)
-            self._display.sync()
+            self._xtest(X.ButtonPress, 1, False)
         return True
 
     def button(self, name, pressed):
-        if pressed:
-            window = self.require_foreground()
-            pointer = self._root.query_pointer()
-            if getattr(pointer.child, "id", None) != int(window.address, 16):
-                # A decoration frame can wrap the actual client in XWayland.
-                hover = self._xwindow(window.address).query_pointer()
-                if not (0 <= hover.win_x < window.width and 0 <= hover.win_y < window.height):
-                    raise NotFocused(tr("Указатель вышел за границы игрового окна"))
+        if pressed and not self._pointer_over(self.require_foreground()):
+            raise NotFocused(tr("Указатель вышел за границы игрового окна"))
         return super().button(name, pressed)
+
+    def scroll(self, steps):
+        if not self._pointer_over(self.require_foreground()):
+            raise NotFocused(tr("Указатель вышел за границы игрового окна"))
+        super().scroll(steps)
 
     def grab(self, box):
         left, top, right, bottom = map(int, box)
@@ -113,9 +182,12 @@ class XWaylandDesktop(Desktop):
                 x - window.x, y - window.y, r - x, b - y, X.ZPixmap, 0xFFFFFF)
         except (error.BadDrawable, error.BadMatch, error.BadWindow) as exc:
             self._cached_until = time.monotonic()
+            if isinstance(exc, error.BadMatch) and (
+                    not self.point_on_screen(x, y) or not self.point_on_screen(r - 1, b - 1)):
+                raise NotFocused(tr("Часть окна игры за пределами экрана. Перемести или уменьши окно и повтори проверку.")) from exc
             raise NotFocused(tr("Игровое окно исчезло или изменило размер во время захвата")) from exc
         if image is None or len(image.data) != (r - x) * (b - y) * 4:
-            raise RuntimeError(tr("XWayland вернул неожиданный формат снимка игры"))
+            raise RuntimeError(tr("X11 или XWayland вернул неожиданный формат снимка игры"))
         rgb = np.asarray(Image.frombytes("RGB", (r - x, b - y), image.data, "raw", "BGRX"))
         if (x, y, r, b) == (left, top, right, bottom):
             return rgb
@@ -125,8 +197,18 @@ class XWaylandDesktop(Desktop):
 
     def close(self):
         try:
+            for press, code in tuple(self._xtest_held):
+                try:
+                    self._xtest(press, code, False)
+                except (OSError, error.ConnectionClosedError):
+                    continue
+            self._xtest_held.clear()
             super().close()
         finally:
             if self._display is not None:
-                self._display.close()
-                self._display = self._root = self._active_atom = None
+                try:
+                    self._display.close()
+                except (OSError, error.ConnectionClosedError):
+                    pass
+                finally:
+                    self._display = self._root = self._active_atom = None

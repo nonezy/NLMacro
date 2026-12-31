@@ -140,7 +140,7 @@ class FilterTests(TestCase):
             start.assert_not_called()
 
     def test_cli_and_profile_exclusions_combine_without_writing(self):
-        profiles.save("one", dict(config.DEFAULTS, quest_board=True, quest_skip="Snowy Breakthrough"))
+        profiles.save("one", dict(config.DEFAULTS, quest_board=True, skip_stars_2=True, quest_skip="Snowy Breakthrough"))
         before = profiles.path().read_bytes()
         with (patch.object(app.sys, "argv", ["mmacro", "run", "--profile", "one", "--skip-quest", "Basic Hunt",
                                              "--skip-quest", "Meditation II"]),
@@ -148,6 +148,7 @@ class FilterTests(TestCase):
               patch.object(game.desktop, "commands", ()), patch.object(game.desktop, "close"),
               patch.object(game, "ABORT", False), patch.object(app, "say")):
             self.assertEqual(app.main(), 0)
+            self.assertEqual(run.call_args.args[0].skip_stars, (2,))
             self.assertEqual(set(run.call_args.args[0].skip_quest),
                              {"Snowy Breakthrough", "Basic Hunt", "Meditation II"})
         self.assertEqual(profiles.path().read_bytes(), before)
@@ -165,7 +166,7 @@ class FilterTests(TestCase):
         with (patch.object(qb, "quests_button", return_value=(10, 543, 58, 591)),
               patch.object(qb, "badge", return_value=True),
               patch.object(game.desktop, "foreground", return_value=window), patch.object(game, "grab"),
-              patch.object(qb.ocr, "read_word", side_effect=["Quests", "Quests", "Quests", ""]),
+              patch.object(qb, "quests_visible", side_effect=[True, True, True, False]),
               patch.object(qb.fishing, "nap", return_value=True),
               patch.object(qb.fishing, "click_with_hover", return_value=True) as click):
             qb.clear_badge(window, lambda: False)

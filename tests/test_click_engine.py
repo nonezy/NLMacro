@@ -54,9 +54,9 @@ class ClickEngineTests(unittest.TestCase):
     def test_choice_does_not_override_x11_or_background(self):
         with patch.dict('os.environ', {}, clear=True), \
                 patch.object(desktop_config, 'load', return_value=dict(desktop_config.DEFAULTS, click_engine='ydotool')), \
-                patch('linux_desktop.uses_xwayland', return_value=False):
+                patch('linux_desktop.backend_name', return_value='Hyprland'):
             self.assertIsInstance(create_desktop(), YdotoolDesktop)
         with patch.dict('os.environ', {}, clear=True), \
                 patch.object(desktop_config, 'load', return_value=dict(desktop_config.DEFAULTS, click_engine='ydotool')), \
-                patch('linux_desktop.uses_xwayland', return_value=True):
+                patch('linux_desktop.backend_name', return_value='XWayland'):
             self.assertNotIsInstance(create_desktop(), YdotoolDesktop)

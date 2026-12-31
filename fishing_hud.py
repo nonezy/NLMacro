@@ -1,4 +1,4 @@
-"""The 1080p FishSol HUD measurements, used with MMacro's window capture."""
+"""Fishing panel signals. Reel measurements use a normalized client crop."""
 import re
 
 import cv2
@@ -17,6 +17,18 @@ def ui_word(label):
 def panel_heading(rgb):
     enlarged = cv2.resize(rgb, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     return ui_word(ocr.read_word(enlarged)) == "fishing"
+
+
+def button_ink(rgb):
+    """Measure Fish, Exit and neutral ink in one RGB crop, without integer wrap-around."""
+    if (not isinstance(rgb, np.ndarray) or rgb.dtype != np.uint8
+            or rgb.ndim != 3 or rgb.shape[2] != 3 or min(rgb.shape[:2]) < 8):
+        return 0., 0., 0.
+    r, g, b = cv2.split(rgb)
+    blue = (b >= 140) & (cv2.subtract(b, cv2.max(r, g)) > 30)
+    red = (r >= 140) & (cv2.subtract(r, g) > 50) & (cv2.subtract(r, b) > 20)
+    white = cv2.inRange(rgb, (225,) * 3, (255,) * 3)
+    return float(blue.mean()), float(red.mean()), cv2.countNonZero(white)/white.size
 
 
 def button_word(rgb):
@@ -41,35 +53,76 @@ def runs(mask):
     return zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1))
 
 
+def _pointer(frame):
+    """Locate the foot of the arrow even when its top diamond is still rising."""
+    white = cv2.inRange(frame[:37], (172,) * 3, (255,) * 3)
+    # The pointer is a small bright glyph against a shaded panel. Snow and
+    # studded floors can also leave a diamond-like island above a coloured edge.
+    if cv2.countNonZero(white) > .20 * white.size:
+        return None
+    ledges = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((1, 15), np.uint8))
+    _, _, components, _ = cv2.connectedComponentsWithStats(ledges)
+    found = []
+    for x, y, width, height, area in components[1:].tolist():
+        if not (15 <= width <= 29 and height <= 4 and 14 <= y <= 34):
+            continue
+        mid = x + width // 2
+        # The short horizontal foot has a pair of white chevrons above it.
+        chevrons = white[y-14:y, mid-6:mid+6]
+        if chevrons.any(axis=1).sum() >= 8 and cv2.countNonZero(chevrons) > 24:
+            found.append((x + (width-1)/2, y + height))
+    if found:
+        return found[0] if len(found) == 1 else None
+
+    # In a low-detail frame the bright core may be the only connected mark.
+    # Require an isolated compact shape and use the settled track position.
+    _, _, components, _ = cv2.connectedComponentsWithStats(white[:25])
+    cores = [x + (w-1)/2 for x, y, w, h, area in components[1:].tolist()
+             if 5 <= w <= 15 and 8 <= h <= 16 and y <= 9 and area > .45 * w * h]
+    if len(cores) != 1:
+        return None
+    center = round(cores[0])
+    area = frame[:25, max(0, center-18):center+19].min(axis=2)
+    if np.count_nonzero(area >= 210) < 15 or np.median(area) > 140:
+        return None
+    return cores[0], 30
+
+
 def reel_geometry(rgb):
-    """Read the white arrow and the colored target interval from one HUD frame."""
+    """Return pointer X and [left, right) of a single unambiguous colour zone.
+
+    Read just below the arrow to avoid the Ready caption. The target changes
+    colour where it crosses the progress fill, so each side needs its own
+    estimate of the background. Every input here comes from the same frame.
+    """
+    if (not isinstance(rgb, np.ndarray) or rgb.dtype != np.uint8 or rgb.ndim != 3
+            or rgb.shape[2] != 3 or min(rgb.shape[:2]) < 12):
+        return None
     if rgb.shape[1::-1] != HUD_SIZE:
-        rgb = cv2.resize(rgb, HUD_SIZE, interpolation=cv2.INTER_NEAREST)
-    white = rgb.min(axis=2) >= 220
-    markers = [(left + right - 1) / 2 for left, right in runs(white[7]) if 4 <= right - left <= 14]
-    if len(markers) != 1:
+        rgb = cv2.resize(rgb, HUD_SIZE, interpolation=cv2.INTER_AREA)
+    position = _pointer(rgb)
+    if position is None:
         return None
-    marker = markers[0]
-    x = int(marker)
-    if not white[16, max(0, x - 2):x + 3].any():
+    marker, baseline = position
+    # The median suppresses one-pixel borders and isolated particle effects.
+    row = np.median(rgb[baseline+4:baseline+7], axis=0)
+    coloured = (np.ptp(row, axis=1) > 24) & (row.max(axis=1) >= 70)
+    mid = round(marker)
+    fill = np.median(row[20:35], axis=0)
+    coloured[:mid] &= np.abs(row[:mid] - fill).max(axis=1) > 22
+    # A target can cover the entire right edge. Sample only uncoloured
+    # pixels of the remaining track. If there are none, reject a seamless
+    # continuation of the fill instead of treating the target as background.
+    empty = row[mid:409][~coloured[mid:409]]
+    background = np.median(empty, axis=0) if len(empty) else fill
+    coloured[mid:] &= np.abs(row[mid:] - background).max(axis=1) > 22
+    coloured[:19] = coloured[409:] = False
+    connected = cv2.morphologyEx(coloured[None, :].astype(np.uint8),
+                                 cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))
+    zones = [(int(l), int(r)) for l, r in runs(connected[0]) if 18 <= r-l <= 116]
+    if len(zones) != 1:
         return None
-    track = rgb[[34, 49]].astype(np.int16)
-    highlighted = (track.max(axis=2) >= 65) & (np.ptp(track, axis=2) >= 32)
-    if marker > 31:
-        highlighted &= np.abs(track - track[:, 15:16]).max(axis=2) > 24
-    zone = highlighted.any(axis=0)
-    zone[:10] = zone[415:] = False
-    merged = []
-    for left, right in runs(zone):
-        if merged and left - merged[-1][1] <= 5:
-            merged[-1] = merged[-1][0], right
-        else:
-            merged.append((left, right))
-    plausible = [(left, right) for left, right in merged if 25 <= right - left <= 105]
-    if not plausible:
-        return None
-    left, right = max(plausible, key=lambda pair: pair[1] - pair[0])
-    return marker, left, right
+    return (marker, *zones[0])
 
 
 def result_frame(rgb, close):

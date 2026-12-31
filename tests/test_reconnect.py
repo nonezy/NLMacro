@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -38,6 +38,90 @@ def arrived(session, job):
 
 
 class RobloxSessionTests(unittest.TestCase):
+    def test_select_player_log_before_starting_the_watcher(self):
+        explicit = Path("test_Player_log.log")
+        for flags, paths in (([], biome.player_sources("nightcap")),
+                             (["--log-file", str(explicit)], (explicit,))):
+            with (patch.object(app.sys, "argv", ["nlmacro", "run", *flags]),
+                  patch.object(app.game, "desktop", Mock(commands=(), background=False)),
+                  patch.object(app, "run_instance", return_value=0) as start,
+                  patch.object(app.signal, "signal"), patch.object(app.game, "ABORT", False),
+                  patch.object(app.desktop_config, "load", return_value=app.desktop_config.DEFAULTS),
+                  patch.object(app, "say")):
+                self.assertEqual(app.main(), 0)
+                log = start.call_args.args[2]
+                self.assertTrue(log.track_session)
+                self.assertEqual(log.paths, paths)
+
+    def test_only_the_last_join_in_a_new_log_can_start_actions(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "game.log"
+            log = biome.BiomeLog((path,), track_session=True)
+            initial = None
+            for _ in range(2):
+                entered, proceed = Event(), Event()
+                old = [join(FIRST), ACCEPTED, PRESENCE % "Equipped _None_"]
+                latest = [join(SECOND), ACCEPTED, (PRESENCE % "Equipped _None_").replace("Normal", "Rainy")]
+                # The second pass replaces an already tracked log.
+                new = path.with_suffix(".new")
+                new.write_text("\n".join(old + latest) + "\n")
+                new.replace(path)
+                records = log._records
+
+                def pause_after_first(source):
+                    for index, line in enumerate(records(source)):
+                        yield line
+                        if index == 2:
+                            entered.set()
+                            proceed.wait(3)
+
+                with patch.object(log, "_records", side_effect=pause_after_first):
+                    worker = Thread(target=log.poll)
+                    worker.start()
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        self.assertFalse(log.session.ready)
+                        self.assertIsNone(log.current)
+                        self.assertIsNone(log.snapshot()[0])
+                        with patch.object(app, "BIOME_STARTUP_WAIT", 0):
+                            self.assertFalse(app.wait_for_initial_biome(Event(), log, Mock()))
+                    finally:
+                        proceed.set()
+                        worker.join(3)
+                self.assertFalse(worker.is_alive())
+                self.assertTrue(log.session.confirms(SECOND))
+                self.assertEqual(log.current, "RAINY")
+                if initial is not None:
+                    self.assertGreater(log.session.generation, initial)
+                initial = log.session.generation
+                self.assertEqual(log.poll(), "RAINY")
+                self.assertEqual(log.session.generation, initial)
+
+    def test_live_loss_is_visible_before_the_next_record_is_read(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "game.log"
+            path.write_text("\n".join([join(FIRST), ACCEPTED, PRESENCE % "Equipped _None_"]) + "\n")
+            log = biome.BiomeLog((path,), track_session=True)
+            self.assertEqual(log.poll(), "NORMAL")
+            initial = log.session.generation
+            with path.open("a") as out:
+                out.write(LOSS + "\n" + join(SECOND) + "\n" + ACCEPTED + "\n")
+
+            records = log._records
+
+            def observe_loss(source):
+                for line in records(source):
+                    yield line
+                    if line.strip() == LOSS:
+                        self.assertFalse(log.session.ready)
+                        self.assertGreater(log.session.generation, initial)
+                        self.assertIsNone(log.snapshot()[0])
+
+            with patch.object(log, "_records", side_effect=observe_loss):
+                self.assertIsNone(log.poll())
+            self.assertTrue(log.session.accepted)
+            self.assertFalse(log.session.ready)
+
     def test_nightcap_wrapper_and_native_log_agree(self):
         session = RobloxSession()
         timestamp = "[I/Roblox] 2026-12-17T10:27:02.113Z,2.52,abc,6 "
@@ -107,6 +191,52 @@ class RobloxSessionTests(unittest.TestCase):
                     file.write(marker + "\n")
                 self.assertIsNone(log.poll())
                 self.assertFalse(log.session.ready)
+
+    def test_loading_gap_survives_full_nightcap_log_replay_only_for_the_same_player(self):
+        account = "[FLog::GameJoinLoadTime] placeid:15532962292, userid:7234512345, universeid:12,"
+
+        def line(clock, record):
+            return f"[I/Roblox] 2026-12-28T{clock}Z,1.00,abab,6,Info {record}\n"
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "player.log"
+            path.write_text("".join(line("09:10:30", record) for record in
+                                    (join(FIRST), account, ACCEPTED, PRESENCE % "Equipped _None_")))
+            log = biome.BiomeLog((path,), track_session=True)
+            self.assertEqual(log.poll(), "NORMAL")
+            with path.open("a") as out:
+                out.write(line("09:26:27.315", TELEPORT))
+                for record in (join(SECOND), account, ACCEPTED, PRESENCE % "In Main Menu"):
+                    out.write(line("09:26:33.938", record))
+            log.poll()
+            self.assertFalse(log.session.ready)
+            self.assertFalse(log.session.pauses)
+            with path.open("a") as out:
+                out.write(line("09:26:57.900", PRESENCE % "Equipped _None_"))
+                out.write(line("09:27:20", PRESENCE % "Equipped _None_"))
+            log.poll()
+            (start, end), = log.session.pauses
+            self.assertAlmostEqual(end - start, 30.585, places=5)
+            replay = biome.BiomeLog((path,), track_session=True)
+            replay.poll()
+            self.assertEqual(replay.session.pauses, log.session.pauses)
+            with path.open("a") as out:
+                for record in (LOSS, join(FIRST), account.replace("7234", "9234"), ACCEPTED,
+                               PRESENCE % "Equipped _None_"):
+                    out.write(line("09:28:00", record))
+            replay.poll()
+            self.assertTrue(replay.session.ready)
+            self.assertFalse(replay.session.pauses)
+
+    def test_without_trustworthy_timestamps_there_is_no_pause_to_credit(self):
+        load = "[FLog::GameJoinLoadTime] placeid:15532962292, userid:7234512345, universeid:12,"
+        first = RobloxSession().read(join(FIRST)).read(load).read(ACCEPTED).read(
+            PRESENCE % "Equipped _None_", in_game=True)
+        for damaged in ("", "2026-99-55T21:40:00Z,1.00,aa,6,Info ", "prefix 2026-12-28T12:00:00Z,1,1,6 "):
+            second = first.read(damaged + TELEPORT).read(join(SECOND)).read(load).read(ACCEPTED)
+            second = second.read("2026-12-28T12:01:00Z,1,1,6 " + PRESENCE % "Equipped _None_", in_game=True)
+            self.assertTrue(second.ready)
+            self.assertFalse(second.pauses)
 
     def test_player_log_ignores_stale_biome_and_incomplete_lines(self):
         with TemporaryDirectory() as directory:
@@ -216,7 +346,11 @@ class RecoveryTests(unittest.TestCase):
                                hold_biome=("STARFALL",))
         menu = self.original.read(TELEPORT).read(join(SECOND)).read(ACCEPTED).read(PRESENCE % "In Main Menu")
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record,
+                finish_batch, keeper, daily_rewards, scenario_goal=None):
+            self.assertIsNone(scenario_goal)
+            self.assertFalse(daily_rewards)
+            self.assertIsNone(keeper)
             self.assertEqual(held, ("STARFALL",))
             self.assertFalse(halt())
             if log.session == self.original:
@@ -297,11 +431,16 @@ class RecoveryTests(unittest.TestCase):
                                vip=False, sell_every=25, hold_biome=())
         fisher = app.fishing.Fisher(say=self.report, sell_on_start=False, sell_limit=2, track_points=True)
         fisher.caught, fisher.since_sell = 100, 7
+        fisher.sale_retry_gap, fisher.sale_retry_at = 4, 10
         fisher.at_spot = fisher.line_out = True
         fisher.failure = "stale failure"
         steps = []
 
-        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record):
+        def run(stop, log, report, notifier, fisher, due, restarts, halt, *, anti_afk, visits, held, record,
+                finish_batch, keeper, daily_rewards, scenario_goal=None):
+            self.assertIsNone(scenario_goal)
+            self.assertFalse(daily_rewards)
+            self.assertIsNone(keeper)
             steps.append(fisher)
             if len(steps) == 1:
                 fisher.unequip_on_spawn = False
@@ -315,6 +454,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(fisher.sell_limit, 2)
             self.assertTrue(fisher.track_points)
             self.assertEqual((fisher.caught, fisher.since_sell, fisher.failure), (100, 7, None))
+            self.assertEqual((fisher.sale_retry_gap, fisher.sale_retry_at), (4, 10))
             stop.set()
             return None
 

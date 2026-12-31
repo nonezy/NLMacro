@@ -10,7 +10,7 @@ import subprocess
 import time
 
 import desktop_config
-from desktop_environment import uses_xwayland
+from desktop_environment import backend_name, uses_uinput
 from evdev import UInput, ecodes
 import numpy as np
 from PIL import Image
@@ -37,8 +37,6 @@ class Window:
 def client_name(names):
     if "io.github.coderdayton.nightcap" in names:
         return "nightcap"
-    if {"org.vinegarhq.sober", "sober"} & names:
-        return "sober"
     return None
 
 
@@ -80,11 +78,12 @@ class Desktop:
     keyboard_layout = "QWERTY"
     window_type = Window
     commands = ("hyprctl", "grim")
-    game_window_label = "Sober или Nightcap"
+    game_window_label = "Nightcap"
 
     def __init__(self):
         self.device = None
         self.held = set()
+        self.cancelled = None
         self._target = None
         self._cached_window = None
         self._cached_until = 0.0
@@ -106,7 +105,14 @@ class Desktop:
         window = self.foreground()
         if window is None:
             raise NotFocused(tr("Игровое окно потеряло фокус"))
+        self.check_input()
         return window
+
+    def check_input(self):
+        # Stop may arrive during a blocking focus or pointer query. Releases
+        # must remain possible after cancellation and after the focus changes.
+        if self.cancelled and self.cancelled():
+            raise NotFocused(tr("Выполнение остановлено"))
 
     def arm(self, expected=None):
         window = self.require_foreground()
@@ -131,6 +137,10 @@ class Desktop:
         x = max(window.x + 2, min(int(x), window.x + window.width - 3))
         y = max(window.y + 2, min(int(y), window.y + window.height - 3))
         command("hyprctl", "dispatch", f"hl.dsp.cursor.move({{x={x}, y={y}}})")
+
+    def point_on_screen(self, x, y):
+        # Native Wayland outputs can have negative origins. There is no X root.
+        return True
 
     def move_for_click(self, x, y):
         """Deliver a pointer motion event after the Hyprland warp."""
@@ -170,10 +180,10 @@ class Desktop:
         elif code not in self.held:
             return
         self.device.write(ecodes.EV_KEY, code, int(pressed))
-        self.device.syn()
         if pressed:
             self.held.add(code)
-        else:
+        self.device.syn()
+        if not pressed:
             self.held.discard(code)
 
     def text_key(self, character):
@@ -225,17 +235,23 @@ class Desktop:
         return output
 
     def close(self):
+        self._target = None
+        self._cached_until = 0.0
         if self.device is not None:
             device, self.device = self.device, None
             try:
+                failure = None
                 for code in self.held:
-                    device.write(ecodes.EV_KEY, code, 0)
+                    try:
+                        device.write(ecodes.EV_KEY, code, 0)
+                    except OSError as exc:
+                        failure = exc
                 device.syn()
+                if failure:
+                    raise failure
             finally:
                 self.held.clear()
                 device.close()
-        self._target = None
-        self._cached_until = 0.0
 
 
 class YdotoolDesktop(Desktop):
@@ -270,6 +286,7 @@ class YdotoolDesktop(Desktop):
         index = {"left": 0, "right": 1, "middle": 2}[name]
         if pressed:
             # Retain this until a release succeeds, including command timeouts.
+            self.check_input()
             self.mouse_held.add(name)
         try:
             subprocess.run([self.ydotool, "click", hex(index | (0x40 if pressed else 0x80))],
@@ -281,8 +298,14 @@ class YdotoolDesktop(Desktop):
 
     def close(self):
         try:
+            failure = None
             for name in tuple(self.mouse_held):
-                self.button(name, False)
+                try:
+                    self.button(name, False)
+                except RuntimeError as exc:
+                    failure = exc
+            if failure:
+                raise failure
         finally:
             super().close()
 
@@ -291,9 +314,14 @@ def create_desktop():
     if "NLMACRO_WINDOW_PID" in os.environ or "NLMACRO_WINDOW_CLIENT" in os.environ:
         from nested_desktop import NestedDesktop
         return NestedDesktop()
-    if uses_xwayland(mode=desktop_config.load()["desktop_mode"]):
+    settings = desktop_config.load()
+    backend = backend_name(mode=settings["desktop_mode"])
+    if not uses_uinput(backend):
+        from x11_desktop import X11Desktop
+        return X11Desktop()
+    if backend == "XWayland":
         from xwayland_desktop import XWaylandDesktop
         return XWaylandDesktop()
-    if desktop_config.load()["click_engine"] == "ydotool":
+    if settings["click_engine"] == "ydotool":
         return YdotoolDesktop()
     return Desktop()

@@ -1,11 +1,12 @@
 """Read-only preflight. Expose counters and known labels only, never raw log or window data."""
 from datetime import datetime, timezone
 import os
+import shutil
 import time
 
 import biome
 import desktop_config
-from desktop_environment import DESKTOP_MODES, detect_desktop, uses_xwayland
+from desktop_environment import DESKTOP_MODES, backend_name, background_server, detect_desktop, session_type, uses_uinput
 import game
 from localization import tr
 from merchant_watch import arrival_from_log
@@ -13,7 +14,7 @@ from roblox_session import RobloxSession
 from runtime_paths import VERSION
 
 TAIL = 2 * 1024 * 1024
-CLIENTS = {"nightcap": "Nightcap", "sober": "Sober"}
+CLIENTS = {"nightcap": "Nightcap"}
 
 
 def log_summary(sources):
@@ -72,18 +73,49 @@ def active_window(wait):
         game.desktop.close()
 
 
+def display_report(mode):
+    """Report only fixed labels, never socket names, user paths or display numbers."""
+    if getattr(game.desktop, "background", False) is True:
+        server = "Xephyr" if os.environ.get("NLMACRO_WINDOW_SERVER") == "Xephyr" else "Xwayland"
+        return [f"NLMacro v{VERSION} · " + tr("Фоновое окно") + f" · {server} · XTEST"]
+    detected = detect_desktop()
+    backend = backend_name(mode=mode)
+    protocol = {"x11": "X11", "wayland": "Wayland"}.get(session_type())
+    labels = [DESKTOP_MODES[detected]]
+    if protocol and protocol not in labels:
+        labels.append(protocol)
+    if mode != "auto" and mode != detected:
+        labels.append(tr("Вручную · {mode}", mode=DESKTOP_MODES[mode]))
+    if backend not in labels:
+        labels.append(backend)
+    if backend != "Hyprland":
+        labels.append("XTEST")
+    lines = [f"NLMacro v{VERSION} · " + " · ".join(labels)]
+    if uses_uinput(backend):
+        access = "OK" if os.access("/dev/uinput", os.W_OK) else tr("нет прав на запись")
+        lines.append(f"/dev/uinput · {access}")
+    if backend == "Hyprland":
+        missing = [tool for tool in ("hyprctl", "grim") if not shutil.which(tool)]
+        if missing:
+            lines.append(tr("Не найдены команды: ") + ", ".join(missing))
+    elif not os.environ.get("DISPLAY"):
+        if detected == "niri":
+            lines.append(tr("Нет DISPLAY. Проверь xwayland-satellite в niri или используй фоновое окно."))
+        elif detected in ("sway", "swayfx"):
+            lines.append(tr("Нет DISPLAY. Проверь параметр xwayland enable в Sway или используй фоновое окно."))
+        else:
+            lines.append(tr("Нет DISPLAY для X11. Проверь XWayland или запусти игру в фоновом окне NLMacro."))
+    server = background_server()
+    tools = [server, "flatpak"]
+    missing = [tool for tool in tools if not shutil.which(tool)]
+    lines.append(tr("Фоновое окно") + " · " + (tr("Не найдены команды: ") + ", ".join(missing)
+                                             if missing else " + ".join(tools)))
+    return lines
+
+
 def report(wait=0, *, paths=None):
     custom = tuple(path.expanduser() for path in paths) if paths else ()
-    mode = desktop_config.load()["desktop_mode"]
-    mode = detect_desktop() if mode == "auto" else mode
-    backend = "XWayland" if uses_xwayland(mode=mode) else "Hyprland"
-    access = "OK" if os.access("/dev/uinput", os.W_OK) else tr("нет прав на запись")
-    desktop = DESKTOP_MODES[mode]
-    if desktop != backend:
-        desktop += " · " + backend
-    lines = [f"NLMacro v{VERSION} · {desktop} · /dev/uinput {access}"]
-    if getattr(game.desktop, "background", False) is True:
-        lines = [f"NLMacro v{VERSION} · " + tr("Фоновое окно") + " · Xwayland · XTEST"]
+    lines = display_report(desktop_config.load()["desktop_mode"])
     try:
         window = active_window(wait)
     except Exception:
@@ -96,9 +128,60 @@ def report(wait=0, *, paths=None):
             lines.append("")
             lines.append(tr("В игре · ") + log_summary(custom or biome.player_sources(window.client)))
         else:
-            lines.append(tr("Переключись в Sober или Nightcap и повтори проверку."))
+            lines.append(tr("Переключись в Nightcap и повтори проверку."))
     lines.append("")
     lines.append(tr("Наблюдение · ") + log_summary(custom or biome.LOG_SOURCES))
     lines.append("")
     lines.append(tr("Счётчики учитывают последние 2 МиБ каждого журнала."))
     return "\n".join(lines)
+
+
+def export_zip(path, stage, running):
+    """Export fixed diagnostic labels from the log, without copying free text."""
+    import re
+    from pathlib import Path
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from live_session import STAGES
+
+    warnings = {
+        "aura_storage_unrecognized", "aura_unequip_unconfirmed", "bite_no_bar",
+        "bite_no_bar_timeout", "cast_button_lost", "cast_not_taken", "cast_skipped",
+        "catch_failed", "catch_window_closed", "catch_window_unconfirmed", "failsafe",
+        "flarg_no_prompt", "flarg_unreached", "sale_not_cleared", "sell_all_unverified",
+        "sell_confirm_missing", "sell_confirm_stuck", "sell_incomplete",
+        "sell_selection_unverified", "sell_shop_not_opened", "sell_tab_unverified",
+    }
+    fixed_events = {
+        "Could not check the whole board. Retrying in 15 minutes.": "board_check_incomplete",
+        "Не удалось проверить всю доску. Повторю через 15 минут.": "board_check_incomplete",
+        "The macro stopped.": "macro_stopped",
+        "Макрос остановлен.": "macro_stopped",
+    }
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    events = []
+    try:
+        with (state / "mmacro-linux/mmacro.log").open("rb") as log:
+            offset = max(0, os.fstat(log.fileno()).st_size - 256 * 1024)
+            log.seek(offset)
+            recent = log.read(256 * 1024).decode("utf-8", "replace").splitlines()
+    except OSError:
+        recent = []
+    for line in recent:
+        stamp, _, message = line.partition(" ")
+        if not re.fullmatch(r"[0-9]{2}:[0-9]{2}:[0-9]{2}", stamp):
+            continue
+        if message.startswith("WARN "):
+            code = message[5:].partition(" ")[0]
+            event = code if code in warnings else None
+        elif message.startswith(("NLMacro error:", "Ошибка NLMacro:")):
+            event = "macro_error"
+        else:
+            event = fixed_events.get(message)
+        if event:
+            events.append(f"{stamp} {event}")
+    phase = stage if stage in STAGES else "unknown"
+    summary = f"{report()}\n\nRunning: {bool(running)}\nStage: {phase}\n"
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("diagnostics.txt", summary)
+        archive.writestr("events.txt", "\n".join(events[-100:]))

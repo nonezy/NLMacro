@@ -1,16 +1,16 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ "$#" = 0 ] || [ "$1" = gui ]; then exec /usr/bin/python3 -I "$root/ui/window.py"; fi
 python="$root/.venv/bin/python"
 if [ ! -x "$python" ]; then
     echo "Run $root/setup first. / Сначала запусти $root/setup." >&2
     exit 1
 fi
 case "${1-}" in
-    sober|nightcap)
-        client=$1
+    nightcap)
         shift
-        exec "$python" "$root/${client}_launch.py" "$@"
+        exec "$python" "$root/nightcap_launch.py" "$@"
         ;;
 esac
 tk="$root/.tk-runtime/usr"
@@ -18,22 +18,5 @@ if [ -r "$tk/lib/libtk8.6.so" ]; then
     export LD_LIBRARY_PATH="$tk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export TK_LIBRARY="$tk/lib/tk8.6"
 fi
-if [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && { [ "$1" = gui ] || [ "$1" = --ui-controller ]; }; }; then
-    system_python=/usr/bin/python3
-    if [ ! -x "$system_python" ]; then
-        system_python="$(command -v python3)"
-    fi
-    if ! "$system_python" -c 'import tkinter' 2>/dev/null; then
-        echo "The GUI requires system Tkinter (the tk package on CachyOS/Arch)." >&2
-        echo "Графическому окну нужен системный Tkinter (пакет tk на CachyOS/Arch)." >&2
-        exit 1
-    fi
-    if [ "${1-}" = --ui-controller ]; then
-        exec "$system_python" "$root/ui_controller.py"
-    fi
-    if [ "${NLMACRO_UI-}" != tk ]; then
-        exec "$system_python" -I "$root/ui/window.py"
-    fi
-    exec "$system_python" "$root/desktop_ui.py"
-fi
+if [ "$1" = --ui-controller ]; then exec /usr/bin/python3 "$root/ui_controller.py"; fi
 exec "$python" "$root/app.py" "$@"

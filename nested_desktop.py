@@ -1,25 +1,16 @@
-"""XTEST input restricted to the private Xwayland process owned by the launcher."""
+"""XTEST input restricted to the private Xwayland or Xephyr process owned by the launcher."""
 import os
 import re
 import socket
 import struct
 import time
 
-from Xlib import X, XK, error
-from Xlib.ext import xtest
+from Xlib import X, error
 
-from linux_desktop import KEYS, NotFocused, Window, client_name
+from linux_desktop import NotFocused, Window, client_name
 from localization import tr
 from nested_display import CLIENT_KEY, PID_KEY, SIZE_KEY, SIZES
-from xwayland_desktop import XWaylandDesktop
-
-
-SYMBOLS = {
-    " ": "space", "shift": "Shift_L", "ctrl": "Control_L", "esc": "Escape",
-    "enter": "Return", "backspace": "BackSpace", "left": "Left", "delete": "Delete",
-    "-": "minus", "=": "equal", ".": "period", "/": "slash", "\\": "backslash",
-}
-BUTTONS = {"left": 1, "middle": 2, "right": 3}
+from x11_desktop import X11Desktop
 
 
 def _visible(target, root):
@@ -38,22 +29,20 @@ def _verify(connection, pid):
     raise RuntimeError(tr("Не удалось подтвердить отдельный дисплей. Ввод отключён."))
 
 
-class NestedDesktop(XWaylandDesktop):
+class NestedDesktop(X11Desktop):
     background = True
-    game_window_label = "Sober или Nightcap в фоновом окне NLMacro"
+    game_window_label = "Nightcap в фоновом окне NLMacro"
 
     def __init__(self):
         super().__init__()
         self.client = os.environ.get(CLIENT_KEY)
         self.pid = os.environ.get(PID_KEY)
         self.explicit_size = os.environ.get(SIZE_KEY) in SIZES[1:]
-        self.active = False
-        self._bounds = None
 
     def _connect(self):
         if self._display is not None:
             return self._display
-        if not (self.client in ("nightcap", "sober") and self.pid and self.pid.isdigit()
+        if not (self.client == "nightcap" and self.pid and self.pid.isdigit()
                 and re.fullmatch(r":[0-9]+", os.environ.get("DISPLAY", "")) and os.environ.get("XAUTHORITY")):
             raise RuntimeError(tr("Не удалось подтвердить отдельный дисплей. Ввод отключён."))
         connection = super()._connect()
@@ -177,86 +166,3 @@ class NestedDesktop(XWaylandDesktop):
         if self.require_foreground() != self._bounds:
             raise NotFocused(tr("Фоновое окно изменило размер. Запусти макрос ещё раз."))
         self.active = True
-
-    def _require_active(self):
-        if not self.active:
-            raise NotFocused(tr("Устройство ввода ещё не запущено"))
-        return self.require_foreground()
-
-    def move(self, x, y):
-        target = self._require_active()
-        x = max(target.x + 2, min(int(x), target.x + target.width - 3))
-        y = max(target.y + 2, min(int(y), target.y + target.height - 3))
-        # Rootful Xwayland can clear the pointer's child after WarpPointer.
-        # XTEST motion preserves hit testing inside the private display.
-        xtest.fake_input(self._display, X.MotionNotify, root=self._root, x=x, y=y)
-        self._display.sync()
-
-    def click_at(self, x, y):
-        self._require_active()
-        return super().click_at(x, y)
-
-    def _send(self, press, code, pressed):
-        if pressed:
-            self._require_active()
-        elif (press, code) not in self.held:
-            return
-        release = X.KeyRelease if press == X.KeyPress else X.ButtonRelease
-        xtest.fake_input(self._display, press if pressed else release, detail=code)
-        if pressed:
-            self.held.add((press, code))
-        else:
-            self.held.discard((press, code))
-        self._display.sync()
-
-    def text_key(self, character):
-        # The private X server resolves symbols via keysym_to_keycode itself.
-        return character
-
-    def key(self, key, pressed):
-        if key not in KEYS:
-            raise KeyError(key)
-        if not pressed and not self.active:
-            return
-        code = self._connect().keysym_to_keycode(XK.string_to_keysym(SYMBOLS.get(key, key)))
-        if not code:
-            raise RuntimeError(tr("В фоновом окне нет нужной клавиши."))
-        self._send(X.KeyPress, code, pressed)
-
-    def _pointer(self):
-        target = self._require_active()
-        pointer = self._root.query_pointer()
-        if getattr(pointer.child, "id", None) != int(target.address, 16):
-            raise NotFocused(tr("Указатель вышел за границы игрового окна"))
-
-    def button(self, name, pressed):
-        if pressed:
-            self._pointer()
-        self._send(X.ButtonPress, BUTTONS[name], pressed)
-
-    def relative(self, dx, dy):
-        self._require_active()
-        xtest.fake_input(self._display, X.MotionNotify, detail=1, x=int(dx), y=int(dy))
-        self._display.sync()
-
-    def scroll(self, steps):
-        self._pointer()
-        for _ in range(abs(steps)):
-            code = 4 if steps > 0 else 5
-            self._send(X.ButtonPress, code, True)
-            self._send(X.ButtonPress, code, False)
-
-    def close(self):
-        try:
-            for press, code in tuple(self.held):
-                self._send(press, code, False)
-        except (OSError, error.ConnectionClosedError):
-            pass
-        finally:
-            self.active = False
-            self._bounds = None
-            self.held.clear()
-            try:
-                super().close()
-            except (OSError, error.ConnectionClosedError):
-                self._display = self._root = self._active_atom = None

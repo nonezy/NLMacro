@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>NL Setup</title>
+<style>/* styles */</style>
+</head>
+<body>
+<div id="nl-setup" aria-label="NLMacro Setup">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+ <defs>
+ <symbol id="nl-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+ <symbol id="nl-rocket" viewBox="0 0 24 24"><path d="M7.5 13C9 7 15 2.5 21 3c.4 6.5-3.5 12-10 13.5L7.5 13ZM9.5 8.5 5 9l-3 4 5.5.2m8.2 1.1-.6 4.7L11 22v-5.5M7 17c-2 .1-3.6 1.4-4 4 2.4-.2 4-1.6 4-4Z"/><circle cx="15.3" cy="8.7" r="1.5"/></symbol>
+ <symbol id="nl-spark" viewBox="0 0 24 24"><path d="M10 4c1.4 6.7 2.7 8.1 9 9.5-6.3 1.4-7.6 2.8-9 9-1.3-6.2-2.7-7.6-8.5-9C7.2 12.1 8.7 10.7 10 4ZM19 2v6m-3-3h6"/></symbol>
+ <symbol id="nl-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2.2c-1.4 1-2 1.3-2 2.7M12 17h.01" stroke-width="2"/></symbol>
+ <symbol id="nl-chat" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-9 9c-1.8 0-3.3-.4-4.8-1.4L3 21l1.2-4.6A9 9 0 1 1 21 12Z"/><path d="M8 12h.02M12 12h.02M16 12h.02" stroke-width="2.2"/></symbol>
+ <symbol id="nl-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+ <symbol id="nl-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.6 4.6l1.8 1.8m11.2 11.2 1.8 1.8m-14.8 0 1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
+ <symbol id="nl-moon" viewBox="0 0 24 24"><path d="M21 14.5A9.2 9.2 0 0 1 9.5 3 9.3 9.3 0 1 0 21 14.5Z"/></symbol>
+ <symbol id="nl-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6L4.1 18.5A1.7 1.7 0 0 0 5.6 21h12.8c1.5 0 2.2-1.3 1.5-2.5L14 9V3M7 14h10"/></symbol>
+ <symbol id="nl-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="nl-cmd" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-1h7"/></symbol>
+ <symbol id="nl-refresh" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-4l1.7 2M21 4v5h-5m5 4a9 9 0 0 1-16 4l-1.7-2M3 20v-5h5"/></symbol>
+ <symbol id="nl-arch" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx=".7"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+ <symbol id="nl-screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M12 18v3m-4 0h8"/></symbol>
+ <symbol id="nl-pad" viewBox="0 0 24 24"><path d="M8 6c-3.2-.5-4.5 1.3-5.2 4.7l-1 5.3c-.6 3.8 2 5 4.2 2.2l2-2.7h8l2 2.7c2.2 2.8 4.8 1.6 4.2-2.2l-1-5.3C20.5 7.3 19.2 5.5 16 6a20 20 0 0 1-8 0ZM6 10.8h4m-2-2v4m7-.8h.1m2.8-2.5h.1"/></symbol>
+ <symbol id="nl-keys" viewBox="0 0 24 24"><rect x="1.6" y="5" width="20.8" height="14" rx="2.7"/><path d="M5.5 9h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M5.5 12h.1m4.2 0h.1m4.2 0h.1m4.2 0h.1M8 15.1h8"/></symbol>
+ <symbol id="nl-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.8" fill="currentColor" opacity=".16" stroke="none"/><path d="m7.2 12 3.3 3.5L17 8.7" stroke-width="2.5"/></symbol>
+ <symbol id="nl-bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.8" fill="currentColor" opacity=".16" stroke="none"/><path d="M12 6.8v6m0 4h.01" stroke-width="2.6"/></symbol>
+ <symbol id="nl-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9h.01" stroke-width="2.2"/></symbol>
+ <symbol id="nl-loader" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-9.5-9.5"/></symbol>
+ <symbol id="nl-tick" viewBox="0 0 24 24"><path d="m5 12 4.6 4.8L19 7" stroke-width="2.3"/></symbol>
+ <symbol id="nl-cancel" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="nl-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15.5 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8.5a2 2 0 0 0 2 2h1"/></symbol>
+ <symbol id="nl-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+ <symbol id="nl-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+ <symbol id="nl-shield" viewBox="0 0 24 24"><path d="M12 2c2.4 2 5.6 3 8 3v7c0 5.3-4.4 8.3-8 10-3.6-1.7-8-4.7-8-10V5a16 16 0 0 0 8-3Zm-3.5 9.5 2.7 2.8 4.8-5"/></symbol>
+ </defs>
+</svg>
+<div class="window">
+ <aside class="sidebar">
+   <div class="brand" aria-label="NL Setup">
+     <svg viewBox="-330 -180 660 360" aria-hidden="true">
+       <path class="nl-n" d="M-330 174V-174H-230L-78 3V-174H28V174H-72L-224 -4V174Z"/>
+       <path class="nl-l" d="M61 -174H168V80H330V174H61Z M270 -181 Q277 -120 334 -111 Q277 -102 270 -41 Q262 -102 206 -111 Q262 -120 270 -181Z"/>
+     </svg>
+     <span>Setup</span>
+   </div>
+   <nav class="sections"></nav>
+   <div class="sidebottom">
+    <button class="navitem" data-go="support"></button>
+    <div class="tools">
+     <div class="lang" data-pop>
+      <button class="tool language" aria-expanded="false" aria-controls="nl-language"></button>
+      <div class="menu" id="nl-language" hidden>
+       <button data-lang="ru" lang="ru">Русский<svg class="ic" aria-hidden="true"><use href="#nl-tick"/></svg></button>
+       <button data-lang="en" lang="en">English<svg class="ic" aria-hidden="true"><use href="#nl-tick"/></svg></button>
+      </div>
+     </div>
+     <button class="tool theme"></button>
+    </div>
+   </div>
+ </aside>
+ <main class="surface">
+  <div class="toolbar">
+    <h1></h1>
+    <button class="quiet open" data-act="open" hidden></button>
+  </div>
+  <section id="nl-home" aria-label="NLMacro">
+   <div class="hero">
+    <svg class="sky" aria-hidden="true" viewBox="0 0 700 260" preserveAspectRatio="xMidYMid slice">
+     <defs>
+      <path id="nl-star" d="M0 -12Q1 -1.5 10 0Q1 1.3 0 12Q-1 1.3-10 0Q-1 -1.5 0 -12Z"/>
+     </defs>
+     <g class="stars" fill="#d5baff"></g>
+     <g fill="#e1caff">
+      <use href="#nl-star" transform="translate(437 73) scale(1.05)"/>
+      <use href="#nl-star" transform="translate(452 56) scale(.43)" fill="#fff5ff"/>
+      <use href="#nl-star" transform="translate(427 144) scale(.6)" opacity=".8"/>
+      <use href="#nl-star" transform="translate(523 23) scale(.5)" opacity=".7"/>
+      <use href="#nl-star" class="sparklet" transform="translate(350 44) scale(.38)"/>
+      <use href="#nl-star" transform="translate(485 206) scale(.77)" opacity=".95"/>
+      <use href="#nl-star" transform="translate(616 229) scale(.55)"/>
+     </g>
+    </svg>
+    <svg class="waves" aria-hidden="true" viewBox="0 0 700 260" preserveAspectRatio="none">
+     <defs><linearGradient id="nl-trail" x2="1" y2="0"><stop stop-color="#b88fff" stop-opacity=".04"/><stop offset=".34" stop-color="#bc98ff" stop-opacity=".22"/><stop offset=".7" stop-color="#d5b9ff" stop-opacity=".92"/><stop offset="1" stop-color="#cbb4ff" stop-opacity=".45"/></linearGradient></defs>
+     <g fill="none" stroke="url(#nl-trail)" stroke-width="1"></g>
+    </svg>
+    <div class="meta"><span class="channel"></span><span class="size">AppImage · <b></b></span></div>
+    <h2>NLMacro</h2>
+    <p class="subtitle"></p>
+    <div class="actions">
+     <button class="action primary" data-act="install" disabled></button>
+     <button class="action secondary" data-go="command"></button>
+    </div>
+    <div class="launch-progress" hidden>
+      <div class="progress-line"><span class="step" aria-live="polite"></span><span class="pct"></span><button data-act="cancel"><svg class="ic" aria-hidden="true"><use href="#nl-cancel"/></svg></button></div>
+      <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+    </div>
+   </div>
+   <div role="alert" class="notice error" hidden></div>
+   <div class="section-head">
+    <h2></h2>
+    <button class="quiet refresh" data-act="refresh"></button>
+   </div>
+   <div class="checks group"></div>
+  </section>
+  <section id="nl-page" hidden></section>
+  <div aria-live="polite" class="sro live"></div>
+ </main>
+</div>
+</div>
+<script type="application/json" id="release">/* release */</script>
+<script>/* application */</script>
+</body>
+</html>

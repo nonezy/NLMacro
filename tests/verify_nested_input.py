@@ -10,7 +10,7 @@ from nested_display import GameWindow, PID_KEY
 from nested_desktop import NestedDesktop
 
 
-def game_window(d, client="Sober", width=1280, height=720):
+def game_window(d, client="io.github.CoderDayton.nightcap", width=1280, height=720, *, managed=False):
     screen = d.screen()
     masks = X.KeyPressMask | X.KeyReleaseMask | X.PointerMotionMask | X.ButtonPressMask | X.ButtonReleaseMask
     win = screen.root.create_window(0, 0, width, height, 0, screen.root_depth, X.InputOutput,
@@ -18,10 +18,15 @@ def game_window(d, client="Sober", width=1280, height=720):
     win.set_wm_class(client, client)
     win.map()
     d.sync()
-    for _ in range(50):
-        if win.get_attributes().map_state == X.IsViewable:
+    # A window can be viewable for an instant before Openbox unmaps it
+    # to install its frame. Focusing it then generates X11 BadMatch.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if (not managed or win.query_tree().parent != screen.root) and win.get_attributes().map_state == X.IsViewable:
             break
         time.sleep(.02)
+    else:
+        raise RuntimeError(f"Test window {client} did not become viewable")
     win.set_input_focus(X.RevertToParent, X.CurrentTime)
     d.sync()
     return win
@@ -52,7 +57,7 @@ def check():
     private = GameWindow()
     d = None
     try:
-        env = private.open("sober", "1280x720")
+        env = private.open("nightcap", "1280x720")
         assert "WAYLAND_DISPLAY" not in env
         assert env["DISPLAY"] != host_env["DISPLAY"]
         with patch.dict(os.environ, env, clear=True), patch("linux_desktop.UInput", side_effect=AssertionError):
@@ -64,11 +69,11 @@ def check():
             window = game_window(d)
             game = NestedDesktop()
             w = game.require_foreground()
-            assert w == Window(hex(window.id), 0, 0, 1280, 720, "sober"), w
+            assert w == Window(hex(window.id), 0, 0, 1280, 720, "nightcap"), w
             assert list(game.grab((0, 0, 2, 2))[0, 0]) == [0x20, 0x30, 0x40]
             assert game.grab((-1, -1, 1, 1))[0, 0].sum() == 0
             rejected(lambda: game.key("w", True))
-            rejected(lambda: game.arm(Window("0xdead", 0, 0, 1, 1, "sober")))
+            rejected(lambda: game.arm(Window("0xdead", 0, 0, 1, 1, "nightcap")))
             # A saved desktop rectangle can extend past both display edges.
             window.configure(x=320, y=180, width=1714, height=1428)
             d.sync()

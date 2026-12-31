@@ -3,24 +3,27 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+import hashlib
 import os
+import re
 from pathlib import Path
 import sqlite3
 from threading import Lock
 import time
 
-from biome_names import KNOWN_BIOMES
-from desktop_config import MERCHANT_NOTICES, QUEST_NAMES
-from localization import tr
+from biome_names import HISTORICAL_BIOMES, KNOWN_BIOMES
+from desktop_config import MERCHANT_NOTICES, PACE_ACTIONS, QUEST_NAMES
+from localization import language, tr
 
-FILENAME = "stats.sqlite3"
+from season import AURA_FLOORS, SUFFIX
+FILENAME = f"stats-{SUFFIX}.sqlite3"
 READ_ERRORS = (OSError, sqlite3.Error, TypeError, ValueError, OverflowError)
 PERIODS = {"last": "Последний сеанс", "hour": "Последний час", "today": "Сегодня",
            "week": "За 7 дней", "month": "За 30 дней", "all": "За всё время", "custom": "Выбрать даты"}
 BIOME_ORDERS = {"seen": "Сначала частые", "least": "Сначала редкие", "missing": "Не встречались"}
-COUNTERS = {"caught", "failed", "sold", "board", "accepted", "claimed", "memory", "br", "sc", "rejoin",
-            "points", "unpriced", "uncertain"}
-LIMITS = {"points": (1, 999_999_999_999), "memory": (0, 10)}
+COUNTERS = {"caught", "failed", "sold", "board", "board_failed", "invalid_quest", "claim_failed", "accepted", "claimed", "memory", "br", "sc", "rejoin",
+            "points", "spent", "unpriced", "uncertain"}
+LIMITS = {"points": (1, 999_999_999_999), "spent": (1, 999_999_999_999), "memory": (0, 10)}
 LABELS = {"biome": KNOWN_BIOMES, "merchant": MERCHANT_NOTICES}
 PULSE = 30
 
@@ -31,6 +34,44 @@ def path():
 
 def ignore(*_args):
     pass
+
+
+PROFILE = re.compile(r"(?:Fishing|Quests|Memory|Anti-AFK|Monitor|Sell|Board|Mixed)-[0-9a-f]{10}")
+
+
+def profile_key(args):
+    """Compare equivalent runs without recording profile names or configuration strings."""
+    modes = [name for name, flag in (("Fishing", "fishing"), ("Quests", "quest_board"),
+                                     ("Memory", "memory_match")) if getattr(args, flag, False)]
+    mode = "Mixed" if len(modes) > 1 else modes[0] if modes else (
+        "Anti-AFK" if getattr(args, "anti_afk", False) else "Monitor")
+    action = getattr(args, "scenario_action", "timed")
+    if action in ("sell", "board", "memory"):
+        mode = action.title()
+    # Fixed order, no user-entered names, private links, excludes or log paths.
+    values = tuple(getattr(args, key, None) for key in (
+        "fishing", "memory_match", "claim_quests", "biome_randomizer", "strange_controller",
+        "anti_afk", "anti_afk_interval", "vip", "sell_every", "sell_limit", "sell_on_start",
+        "unequip_once", "finish_batch", "auto_craft", "auto_heavenly_fp", "auto_selector",
+        "auto_delivery", "auto_resonance", "auto_chalice", "merchant_buy", "auto_pop",
+        "merchant_auto", "aura_floor"))
+    inputs = [v if type(v) in (int, bool) else None for v in values]
+    if getattr(args, "merchant_expchat", False) is True:
+        inputs.append("merchant_expchat")
+    for key in ("quest_board", "hold_biome", "skip_stars"):
+        entries = getattr(args, key, ())
+        if isinstance(entries, (tuple, list, set)):
+            inputs.append(sorted(str(v) for v in entries if type(v) in (str, int)))
+    # Preserve older identifiers at default speed. Never hash arbitrary config fields.
+    speed = getattr(args, "pc_speed", 1)
+    speeds = getattr(args, "action_speeds", {}) or {}
+    timing = tuple(round(float(v) * 10) for v in (speed, *(speeds.get(k, speed) or speed for k in PACE_ACTIONS)))
+    fps = getattr(args, "background_fps", 0)
+    economy = getattr(args, "performance_mode", False) is True
+    if economy or fps or any(v != 10 for v in timing):
+        inputs.append(("timing", timing, fps, economy))
+    digest = hashlib.blake2s(repr(inputs).encode(), digest_size=5).hexdigest()
+    return f"{mode}-{digest}"
 
 
 class Recorder:
@@ -70,7 +111,25 @@ class Recorder:
             self.db = None
         self.report(tr("Статистика недоступна. Макрос продолжит работу без записи."))
 
+    def profile(self, args):
+        if self.db is not None:
+            self._write(("profile", 1, profile_key(args)))
+
+    def aura(self, index, biome, floor):
+        """Store only dictionary matches, using the odds at the instant of the change."""
+        if self.db is None or type(floor) is not int or floor not in AURA_FLOORS:
+            return
+        from aura_watch import details
+        name, odds = details(index, biome)
+        if name and odds >= floor:
+            self._write(("aura", odds, name))
+
     def record(self, kind, n=1, label=""):
+        # A gap or an unrecognised biome ends the previous observed interval.
+        if kind == "biome_end" or (kind == "biome" and label not in KNOWN_BIOMES):
+            if type(n) is int and n == 1:
+                self._write(("biome_end", 1, ""))
+            return
         if kind not in COUNTERS and kind not in LABELS:
             return
         low, high = LIMITS.get(kind, (1, 100))
@@ -138,12 +197,18 @@ class Summary:
 
     def details(self):
         n = self.counts
+        balance = ()
+        if n["spent"]:
+            en = language() == "en"
+            balance = (("Confirmed spending, FP" if en else "Подтверждённые расходы, FP", str(n["spent"])),
+                       ("Net confirmed FP" if en else "Итог по подтверждённым FP", str(n["points"] - n["spent"])))
         return (
             (tr("Сеансы"), str(self.runs)),
             (tr("Срывы"), str(n["failed"])),
             (tr("Уловы без подтверждения"), str(n["uncertain"])),
             (tr("Продано групп"), str(n["sold"])),
             (tr("Выручка у Flarg, FP"), str(n["points"]) if n["points"] else "—"),
+            *balance,
             (tr("Продаж без данных FP"), str(n["unpriced"])),
             (tr("Проверки доски"), str(n["board"])),
             (tr("Принято заданий"), str(n["accepted"])),
@@ -229,13 +294,13 @@ def summary(period="last", *, file=None, now=None, since=None, until=None):
                 result.counts[kind] += n
                 if kind == "memory":
                     result.counts["rounds"] += events
-            elif kind == "biome" and label in KNOWN_BIOMES:
+            elif kind == "biome" and label in HISTORICAL_BIOMES:
                 result.biomes[label] += n
             elif kind == "merchant" and label in MERCHANT_NOTICES:
                 result.merchants[label] += n
         result.recent = [label for (label,) in db.execute(
             f"SELECT label FROM events WHERE {where} AND kind='biome' ORDER BY rowid DESC LIMIT 5", values)
-            if label in KNOWN_BIOMES]
+            if label in HISTORICAL_BIOMES]
     return result
 
 

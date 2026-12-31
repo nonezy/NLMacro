@@ -49,7 +49,8 @@ class FishPointsTests(TestCase):
         self.assertIsNone(fp.balance(None))
 
     def test_both_counters_must_agree_and_follow_the_window(self):
-        top = np.zeros((35, 163, 3), np.uint8)
+        # Header area measured relative to the shop panel, before the screen offset.
+        top = np.zeros((33, 160, 3), np.uint8)
         for results, value in ((["124,797", "124,797"], 124797), (["0", "0"], 0),
                                (["124,797", "124,798"], None), (["9", ""], None),
                                (["bad"], None), (RuntimeError("OCR failed"), None)):
@@ -58,7 +59,66 @@ class FishPointsTests(TestCase):
                   patch.object(game, "grab", side_effect=[top, hud()]) as grab,
                   patch.object(ocr, "read_word", side_effect=results)):
                 self.assertEqual(fp.read_both(W), value)
-                self.assertEqual(grab.call_args_list, [call((-32, 290, 131, 325)), call((-1280, 990, -1053, 1050))])
+                self.assertEqual(grab.call_args_list, [call((-36, 291, 124, 324)), call((-1280, 990, -1053, 1050))])
+
+    def test_720p_hud_excludes_icon_without_clipping_the_top_of_the_amount(self):
+        win = Window("game", 0, 0, 1280, 720, "nightcap")
+        # At 720p the last cyan icon pixel is x=30. The amount starts at (35, 11).
+        top = np.zeros((23, 109, 3), np.uint8)
+        bottom = np.zeros((39, 151, 3), np.uint8)
+        cyan = (81, 218, 255)
+        bottom[7:22, 15:31] = cyan
+        bottom[11:21, 35:98:2] = cyan
+        bottom[20:22, 67] = cyan  # comma
+        for label, amount in (("250,729", 250729), ("250,728", None), ("250729", None)):
+            with (self.subTest(label=label), patch.object(game.desktop, "foreground", return_value=win),
+                  patch.object(game, "roblox_window", return_value=win),
+                  patch.object(game, "grab", side_effect=[top, bottom]),
+                  patch.object(ocr, "read_word", side_effect=["250,729", label]) as read):
+                self.assertEqual(fp.read_both(win), amount)
+                self.assertEqual(read.call_count, 2)
+
+        for x, y in ((31, 11), (35, 10)):
+            clipped = np.zeros_like(bottom)
+            clipped[y:y+11, x:x+63] = cyan
+            with self.subTest(x=x, y=y), patch.object(ocr, "read_word") as read:
+                self.assertIsNone(fp.balance(clipped, window_width=win.width))
+                read.assert_not_called()
+
+    def test_1018p_hud_keeps_a_margin_before_the_leading_one(self):
+        win = Window("game", 0, 0, 1808, 1018, "nightcap")
+        top = np.zeros((34, 154, 3), np.uint8)
+        bottom = np.zeros((56, 214, 3), np.uint8)
+        cyan = (81, 218, 255)
+        # Native Nightcap: the icon ends at x=39 and the 1 begins at x=44.
+        bottom[14:36, 17:40] = cyan
+        bottom[19:33, 44:50] = cyan
+        bottom[30:36, 53:56] = cyan
+        bottom[19:33, 59:100:3] = cyan
+        for label, expected in (("1,329", 1329), ("329", None)):
+            with (self.subTest(label=label), patch.object(game.desktop, "foreground", return_value=win),
+                  patch.object(game, "roblox_window", return_value=win),
+                  patch.object(game, "grab", side_effect=[top, bottom]),
+                  patch.object(ocr, "read_word", side_effect=["1,329", label])):
+                self.assertEqual(fp.read_both(win), expected)
+
+        bottom[19:33, 43] = cyan
+        with patch.object(ocr, "read_word") as read:
+            self.assertIsNone(fp.balance(bottom, window_width=win.width))
+            read.assert_not_called()
+
+    def test_small_total_retries_with_cyan_crop_and_requires_matching_hud(self):
+        top = np.zeros((35, 163, 3), np.uint8)
+        top[9:26, 60:107] = (81, 218, 255)
+        for labels, expected in ((["¥750時", "750", "750"], 750), (["。", "0", "0"], 0),
+                                 (["¥750時", "750", "751"], None), (["751", "750"], None),
+                                 (["¥750時", "75O"], None)):
+            with (self.subTest(labels=labels), patch.object(game.desktop, "foreground", return_value=W),
+                  patch.object(game, "roblox_window", return_value=W),
+                  patch.object(game, "grab", side_effect=[top, hud()]),
+                  patch.object(ocr, "read_word", side_effect=labels) as read):
+                self.assertEqual(fp.read_both(W), expected)
+                self.assertEqual(read.call_count, len(labels))
 
     def test_focus_changes_cannot_feed_a_reading(self):
         with (patch.object(game.desktop, "foreground", return_value=None),
@@ -231,6 +291,28 @@ class SalesTests(TestCase):
                 self.assertEqual(fishing.sell(running, say=self.say, income=self.income), (2, True))
                 self.income.assert_called_once_with("unpriced")
                 self.groups.assert_called_once()
+
+    def test_stop_after_a_confirmed_group_keeps_unpriced_sale_without_more_reads(self):
+        stop = Event()
+
+        def partial_sale(*_):
+            stop.set()
+            return 1, False
+
+        self.read.return_value = 120
+        self.groups.side_effect = partial_sale
+        self.assertEqual(fishing.sell(stop.is_set, say=self.say, income=self.income), (1, False))
+        self.income.assert_called_once_with("unpriced")
+        self.read.assert_called_once()
+        self.groups.assert_called_once()
+
+    def test_stop_during_balance_read_keeps_unpriced_sale(self):
+        stop = Event()
+        self.read.side_effect = lambda *_, **options: stop.set() if "above" in options else 120
+        self.assertEqual(fishing.sell(stop.is_set, say=self.say, income=self.income), (2, True))
+        self.income.assert_called_once_with("unpriced")
+        self.assertEqual(self.read.call_count, 2)
+        self.groups.assert_called_once()
 
     def test_disabled_or_unopened_shop_skips_reads(self):
         fishing.sell(running, say=self.say)

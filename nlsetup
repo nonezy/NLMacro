@@ -1,0 +1,21 @@
+#!/bin/sh
+# Compatibility entry point for the integrated setup page in the Beta 6 checkout.
+set -eu
+project=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+image=${NLMACRO_APPIMAGE:-"$project/dist/NLMacro-0.1.6-beta-6-x86_64.AppImage"}
+if [ -z "${NLMACRO_APPIMAGE:-}" ] && [ -x "$project/dist/NLMacro-0.2.0-x86_64.AppImage" ]; then
+    image="$project/dist/NLMacro-0.2.0-x86_64.AppImage"
+fi
+if [ -n "${NLMACRO_APPIMAGE:-}" ] || [ -x "$image" ]; then
+    exec "$image" --setup "$@"
+fi
+installed=${XDG_DATA_HOME:-"$HOME/.local/share"}/nlmacro-016-beta2
+if [ -f "$installed/installation.json" ] && [ -x "$installed/nlmacro" ]; then
+    exec "$installed/nlmacro" --setup "$@"
+fi
+if [ "${1-}" = --check ]; then
+    cd -- "$project"
+    exec /usr/bin/python3 -B -m installer "$@"
+fi
+echo 'Сначала собери 0.2.0 или Beta 6 в dist/ или укажи путь через NLMACRO_APPIMAGE.' >&2
+exit 1

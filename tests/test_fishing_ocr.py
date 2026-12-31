@@ -2,12 +2,50 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 import fishing
+from linux_desktop import Window
 
 
 class FishingOcrTests(unittest.TestCase):
+    def test_framed_inventory_warning_routes_to_flarg_instead_of_retrying_cast(self):
+        # A 1808x1018 Nightcap window. Only one red pixel on either side of
+        # the heading is enough to extend its bounding box across the toast.
+        warning = np.full((509, 434, 3), 28, np.uint8)
+        red = (250, 94, 101)
+        cv2.rectangle(warning, (62, 253), (423, 355), red, 1)
+        cv2.putText(warning, "Cannot Fish", (177, 283), cv2.FONT_HERSHEY_DUPLEX, .65, red, 1, cv2.LINE_AA)
+        cv2.putText(warning, "You do not have enough inventory space.", (80, 313),
+                    cv2.FONT_HERSHEY_DUPLEX, .43, red, 1, cv2.LINE_AA)
+        window = Window("game", 0, 0, 1808, 1018)
+        clock = SimpleNamespace(now=0.)
+
+        def wait(seconds, halt):
+            clock.now += seconds
+            return not halt()
+
+        fisher = fishing.Fisher(vip=True, sell_every=25, sell_on_start=False, say=lambda _: None)
+        fisher.caught = fisher.since_sell = 21
+        fisher.at_spot = True
+        with (patch.object(fishing.game, "roblox_window", return_value=window),
+              patch.object(fishing.game, "take_foreground", return_value=window),
+              patch.object(fishing.game, "handle_daily_rewards", return_value=True),
+              patch.object(fishing.game, "grab", return_value=warning),
+              patch.object(fishing, "window_state", return_value="fish"),
+              patch.object(fishing, "flarg_prompt_visible", return_value=False),
+              patch.object(fishing.time, "monotonic", side_effect=lambda: clock.now),
+              patch.object(fishing, "nap", side_effect=wait),
+              patch.object(fishing, "cast_click", return_value=True) as cast,
+              patch.object(fishing, "sell", side_effect=AssertionError)):
+            self.assertTrue(fisher.cast(lambda: False), fisher.failure)
+            self.assertEqual(cast.call_count, 1)
+            self.assertTrue(fisher.sell_pending)
+            self.assertFalse(fisher.at_spot)
+            self.assertIsNone(fisher.failure)
+            self.assertEqual((fisher.caught, fisher.since_sell), (21, 21))
+
     def test_flarg_rejects_reversed_floor_colours(self):
         image = np.zeros((47, 834, 3), dtype=np.uint8)
         image[:, :130, 0] = 180
@@ -18,7 +56,16 @@ class FishingOcrTests(unittest.TestCase):
             image[:] = 0
             image[10:36, 90:170, 1] = 220
             image[10:36, 660:750, 0] = 220
+            self.assertFalse(fishing.flarg_choices_visible())  # solid floor tiles
+            image[:, ::3] = 0  # separated strokes
             self.assertTrue(fishing.flarg_choices_visible())
+
+    def test_skip_is_an_exact_single_word_and_allows_its_trailing_dots(self):
+        tile = np.zeros((13, 30, 3), np.uint8)
+        with patch.object(fishing.points, 'grab', return_value=tile):
+            for label in ('skip.', 'Skip...', 'SKIP', 'skip…', 'Skip All', 'skip2', 'X skip', ''):
+                with self.subTest(label=label), patch.object(fishing.ocr, 'read_word', return_value=label):
+                    self.assertEqual(fishing.skip_visible(), label in ('skip.', 'Skip...', 'SKIP', 'skip…'))
 
     def test_only_inventory_space_errors_schedule_a_sale(self):
         image = np.zeros((54, 96, 3), dtype=np.uint8)
@@ -91,6 +138,7 @@ class FishingOcrTests(unittest.TestCase):
     def test_dismiss_does_not_click_if_result_moves_during_hover(self):
         observed = [('catch', (1113, 342)), ('catch', (1113, 362)), None, None]
         with (patch.object(fishing, 'result_overlay', side_effect=observed),
+              patch.object(fishing.game, 'take_foreground', return_value=Window('game', 0, 0, 1920, 1080)),
               patch.object(fishing, 'nap', return_value=True),
               patch.object(fishing.game, 'move_to'),
               patch.object(fishing.game.desktop, 'click_at') as click):
@@ -104,6 +152,8 @@ class FishingOcrTests(unittest.TestCase):
         # Two missed hovers, one click, then the panel slides out of view.
         observed = [result(y) for y in (342, 336, 336, 343, 343, 343, 397)] + [None, None, None]
         with (patch.object(fishing, 'result_overlay', side_effect=observed),
+              patch.object(fishing.game, 'take_foreground', return_value=Window('game', 0, 0, 1920, 1080)),
+              patch.object(fishing.game, 'daily_state', return_value=None),
               patch.object(fishing, 'nap', return_value=True),
               patch.object(fishing.game, 'move_to'),
               patch.object(fishing.game.desktop, 'click_at', return_value=True) as click):

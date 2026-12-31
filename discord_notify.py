@@ -3,7 +3,12 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException
+from io import BytesIO
 import json
+import os
+from pathlib import Path
+import secrets
+import stat
 from queue import Full, Queue
 import re
 from threading import Lock, Thread
@@ -12,6 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
+from biome_names import KNOWN_BIOMES, base_biome
 from desktop_config import MERCHANT_NOTICES, QUEST_NAMES, SUMMARY_MINUTES
 from private_server import server_link as server_link
 from localization import tr
@@ -20,14 +26,16 @@ DISCORD_HOSTS = {"discord.com", "discordapp.com", "canary.discord.com", "ptb.dis
 WEBHOOK_FIELDS = ("webhook_url", "webhook_url_2")
 BLUE, GREEN, RED = 0x5865F2, 0x00FF00, 0xFF0000
 
+# MMacro concert durations. Estimate only after an observed transition.
+CONCERT_SECONDS = {"うっせぇわ": 191, "唱": 189, "踊": 208, "ビバリウム": 271, "モンストロ": 193}
+MAX_PNG = 1024 * 1024
 FOOTER = "NLMacro · Nonezyy Linux Macro"
 # Embed colors and thumbnails follow Parham's GPL-3.0 BiomeMacro.
 BIOME_COLORS = {
     "WINDY": 0xFFFFFF, "RAINY": 0x55925F, "SNOWY": 0xFFFFFF,
     "SAND STORM": 0xFFA500, "HELL": 0xFB4F29, "STARFALL": 0xFFFFFF,
     "CORRUPTION": 0x800080, "NULL": 0x808080, "GLITCHED": 0xFFFF00,
-    "DREAMSPACE": 0xFF00FF, "CYBERSPACE": 0x4169E1, "BLOOD RAIN": 0x8B0000,
-    "PUMPKIN MOON": 0xFF8C00, "GRAVEYARD": 0x4B0082, "HEAVEN": 0xE7DB43, "NORMAL": 0x00FF00,
+    "DREAMSPACE": 0xFF00FF, "CYBERSPACE": 0x4169E1, "HEAVEN": 0xE7DB43, "NORMAL": 0x00FF00,
 }
 BIOME_THUMBNAILS = {
     "GLITCHED": "https://i.postimg.cc/mDzwFfX1/GLITCHED.png",
@@ -55,6 +63,7 @@ class Webhook:
     number: int
     endpoint: str
     private_server: str
+    local_images: bool = False
 
 
 def checked_endpoint(number, url):
@@ -80,7 +89,9 @@ def webhook_settings(settings):
             raise ValueError(tr("Вебхук указан дважды. Укажи разные адреса или оставь один."))
         seen.add(webhook_id)
         # Privacy is tied to the field, not the order of the non-empty URLs.
-        hooks.append(Webhook(number, endpoint, link if number == 1 else ""))
+        share = number == 1 or (number == 2 and settings.get("second_webhook_link") is True)
+        hooks.append(Webhook(number, endpoint, link if share else "",
+                             local_images=settings.get("local_biome_images") is True))
     if not hooks:
         raise ValueError(tr("Укажи хотя бы один вебхук Discord."))
     return tuple(hooks)
@@ -105,11 +116,15 @@ def status_payload(starting):
     return embed_message("🛑 Monitoring Stopped", RED, "Biome monitoring has been stopped")
 
 
-def summary_payload(seconds, counts, final):
-    hours, seconds = divmod(int(seconds), 3600)
+def elapsed(seconds):
+    hours, seconds = divmod(max(0, int(seconds)), 3600)
     minutes, seconds = divmod(seconds, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}"
+
+
+def summary_payload(seconds, counts, final):
     c = counts
-    lines = [f"Run time · {hours:02}:{minutes:02}:{seconds:02}",
+    lines = [f"Run time · {elapsed(seconds)}",
              f"Biomes · {c['biome']}   Merchants · {c['merchant']}"]
     if c['caught'] or c['failed'] or c['sold']:
         lines.append(f"Caught · {c['caught']}   Lost · {c['failed']}   Groups sold · {c['sold']}")
@@ -118,8 +133,12 @@ def summary_payload(seconds, counts, final):
     if c['points'] or c['unpriced']:
         points = f"{c['points']:,}" if c["points"] else "—"
         lines.append(f"Confirmed FP · {points}   Sales without a reading · {c['unpriced']}")
-    if c['board'] or c['claimed'] or c['accepted']:
-        lines.append(f"Board visits · {c['board']}   Accepted · {c['accepted']}   Rewards · {c['claimed']}")
+    if c['spent']:
+        lines.append(f"Spent FP · {c['spent']:,}   Net confirmed FP · {c['points'] - c['spent']:,}")
+    lines.append(f"Board checks · {c['board']} complete · {c['board_failed']} failed")
+    lines.append(f"Accepted · {c['accepted']}   Rewards · {c['claimed']}")
+    if c['invalid_quest'] or c['claim_failed']:
+        lines.append(f"Invalid quest · {c['invalid_quest']}   Unconfirmed claims · {c['claim_failed']}")
     if c['rounds']:
         lines.append(f"Memory Match games · {c['rounds']}   Pairs · {c['memory']}")
     if c['br'] or c['sc'] or c['rejoin']:
@@ -128,7 +147,10 @@ def summary_payload(seconds, counts, final):
 
 
 def biome_payload(name, private_server, *, ended=False):
-    base = re.sub(r"^\W*EVENT\W*", "", name.upper()).strip(" []")
+    base = base_biome(name)
+    if base not in KNOWN_BIOMES:
+        base, private_server = "UNKNOWN", ""
+    name = base
     title = f"Biome {'Ended' if ended else 'Started'}: {name}"
     description = f"Join the server below:\n{private_server}" if private_server and not ended else ""
     data = embed_message(title, BIOME_COLORS.get(base, BLUE), description)
@@ -143,9 +165,53 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _thumbnail(name):
+    """Read only allowlisted PNGs, with bounded decoding and no source metadata."""
+    if name not in KNOWN_BIOMES:
+        return None
+    from PIL import Image
+    root = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "nlmacro/biomes"
+    try:
+        with os.fdopen(os.open(root / f"{name}.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PNG:
+                return None
+            raw = f.read(MAX_PNG + 1)
+        if len(raw) > MAX_PNG:
+            return None
+        with Image.open(BytesIO(raw), formats=["PNG"]) as source:
+            if max(source.size) > 1024:
+                return None
+            pixels = source.convert("RGBA")
+            pixels.thumbnail((320, 320))
+            pixels.info.clear()
+            out = BytesIO()
+            pixels.save(out, format="PNG")
+            return out.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _body(data):
+    payload = data.copy()
+    local = payload.pop("_local_biome", None)
+    png = _thumbnail(local) if local else None
+    if not png:
+        return json.dumps(payload).encode("utf-8"), "application/json"
+    boundary = secrets.token_hex(24)
+    payload["embeds"] = [dict(payload["embeds"][0], thumbnail={"url": "attachment://biome.png"})]
+    payload["attachments"] = [{"id": 0, "filename": "biome.png"}]
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\n'
+            f'Content-Type: application/json\r\n\r\n{json.dumps(payload)}\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="biome.png"\r\n'
+            'Content-Type: image/png\r\n\r\n').encode() + png + f"\r\n--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
 def send(endpoint, data):
-    request = Request(endpoint, method="POST", data=json.dumps(data).encode("utf-8"),
-                      headers={"Content-Type": "application/json", "User-Agent": "NLMacro"})
+    body, media_type = _body(data)
+    request = Request(endpoint, method="POST", data=body,
+                      headers={"Content-Type": media_type, "User-Agent": "NLMacro"})
     opener = build_opener(NoRedirect())
     for attempt in range(2):
         try:
@@ -229,6 +295,10 @@ class Notifier:
     def __init__(self, hooks, log, *, events, summary_minutes=0):
         self.events = frozenset(events)
         self.started = time.monotonic()
+        self.rejoined = None
+        self.observed = None
+        self.observed_since = None
+        self.connection = None
         self.period = 60 * summary_minutes if summary_minutes in SUMMARY_MINUTES else 0
         self.next_report = self.started + self.period
         self.counts = Counter()
@@ -264,6 +334,8 @@ class Notifier:
         elif kind == "memory":
             self._emit("notify_memory", lambda _: embed_message("Memory Match complete", GREEN, f"Pairs · {n}"))
         elif kind == "rejoin":
+            self.rejoined = time.monotonic()
+            self.connection = None
             self._emit("notify_rejoin", lambda _: embed_message("Rejoined the game", GREEN))
 
     def poll_summary(self, *, final=False):
@@ -277,12 +349,80 @@ class Notifier:
             self.next_report = now + self.period
             self._emit("notify_summary", lambda _: summary_payload(now - self.started, self.counts, final))
 
-    def emit_biome(self, name, *, ended=False):
+    def _time_fields(self, *, observed_for=None, concert=None):
+        if "notify_times" not in self.events:
+            return []
+        now, wall = time.monotonic(), int(time.time())
+        fields = [("Observed", f"<t:{wall}:R>"), ("Run time", elapsed(now - self.started))]
+        if self.rejoined is not None:
+            fields.append(("Since rejoin", elapsed(now - self.rejoined)))
+        if observed_for is not None:
+            fields.append(("Time observed", elapsed(observed_for)))
+        if concert in CONCERT_SECONDS:
+            fields.append(("Estimated song end", f"<t:{wall + CONCERT_SECONDS[concert]}:R>"))
+        return [{"name": k, "value": v, "inline": True} for k, v in fields]
+
+    def observe_biome(self, current, *, first=False):
+        """Suppress aliases and duplicate starts. Never forward untrusted presence text."""
+        name = base_biome(current) if current else None
+        if name is not None and name not in KNOWN_BIOMES:
+            name = "UNKNOWN"
+        if self.observed == name:
+            return
+        previous, since = self.observed, self.observed_since
+        self.observed, self.observed_since = name, time.monotonic()
+        if first or not name:
+            return
+        if previous in KNOWN_BIOMES:
+            self.emit_biome(previous, ended=True, observed_for=self.observed_since - since)
+        if name != "UNKNOWN" or "notify_unknown" in self.events:
+            self.emit_biome(name, transition=bool(previous))
+
+    def emit_biome(self, name, *, ended=False, observed_for=None, transition=False):
         event = "notify_biome_end" if ended else "notify_biome_start"
-        self._emit(event, lambda link: biome_payload(name, link, ended=ended))
+        if event not in self.events:
+            return
+        base = base_biome(name)
+        if base not in KNOWN_BIOMES:
+            base = "UNKNOWN"
+        fields = self._time_fields(observed_for=observed_for if ended else None,
+                                   concert=base if transition and not ended else None)
+        for channel in self.channels:
+            hook = channel.hook
+            data = biome_payload(base, hook.private_server, ended=ended)
+            embed = data["embeds"][0]
+            if fields:
+                embed["fields"] = fields
+            if not ended and base in KNOWN_BIOMES and hook.local_images:
+                embed.pop("thumbnail", None)
+                data["_local_biome"] = base
+            channel.enqueue(data)
 
     def emit_merchant(self, name):
-        self._emit(MERCHANT_NOTICES[name], lambda link: embed_message(f"Merchant Arrived: {name}", BLUE, link))
+        fields = self._time_fields()
+
+        def payload(link):
+            data = embed_message(f"Merchant Arrived: {name}", BLUE, link)
+            if fields:
+                data["embeds"][0]["fields"] = fields
+            return data
+
+        self._emit(MERCHANT_NOTICES[name], payload)
+
+    def emit_connection(self, state):
+        if self.connection == state:
+            return
+        title, note = {
+            "waiting": ("Waiting for Roblox to reconnect", "Game actions are paused."),
+            "failed": ("Could not confirm rejoin", "Check the game window before restarting."),
+            "changed": ("Roblox log changed", "Restart after joining the game."),
+        }[state]
+        self.connection = state
+        self._emit("notify_connection", lambda _: embed_message(title, BLUE if state == "waiting" else RED, note))
+
+    def emit_aura(self, name, odds):
+        self._emit("notify_aura", lambda _: embed_message("Equipped aura", BLUE,
+                                                         f"{name} · Estimated rarity 1 in {odds:,}"))
 
     def emit_controller(self, term):
         event = {"biome randomizer": "notify_br", "strange controller": "notify_sc"}[term]

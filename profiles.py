@@ -3,13 +3,15 @@ import json
 import unicodedata
 
 import desktop_config as config
+from season import SUFFIX
 from localization import tr
 
 MAX_PROFILES = 30
 SWITCHES = ("fishing", "memory_match", "quest_board", "quest_claim",
             "biome_randomizer", "strange_controller", "anti_afk")
 KEYS = (*SWITCHES, "anti_afk_interval", "vip", "sell_every", "sell_limit", "sell_on_start", "unequip_once",
-        *config.BIOME_HOLDS.values(), *("quest_" + kind for kind in config.QUEST_KINDS), "quest_skip")
+        *config.BIOME_HOLDS.values(), *("quest_" + kind for kind in config.QUEST_KINDS), "quest_skip",
+        *config.STAR_FILTERS.values(), "finish_batch")
 PRESETS = {
     "Наблюдение": (),
     "Anti-AFK": ("anti_afk",),
@@ -58,18 +60,24 @@ def name_for(value):
 
 
 def path():
-    return config.CONFIG.with_name("profiles.json")
+    return config.CONFIG.with_name(f"profiles-{SUFFIX}.json")
 
 
 def read():
     try:
-        with path().open(encoding="utf-8") as file:
+        source = path()
+        if not source.exists():
+            source = source.with_name("profiles-016-beta1.json")
+        with source.open(encoding="utf-8") as file:
             stored = json.load(file)
         if not isinstance(stored, dict) or len(stored) > MAX_PROFILES:
             raise ValueError
         for name, data in stored.items():
             if isinstance(data, dict):
                 config.migrate_quest_kinds(data)
+                data.setdefault("finish_batch", False)
+                for key in config.STAR_FILTERS.values():
+                    data.setdefault(key, False)
                 # Before beta.20, aura removal was always enabled.
                 data.setdefault("unequip_once", config.DEFAULTS["unequip_once"])
             if isinstance(data, dict) and data.keys() == set(KEYS) - {"quest_skip"}:
@@ -84,7 +92,7 @@ def read():
     except FileNotFoundError:
         return {}
     except (ValueError, RecursionError):
-        raise ValueError(tr("Файл профилей повреждён. Проверь profiles.json.")) from None
+        raise ValueError(tr("Файл профилей повреждён.")) from None
 
 
 def save(name, fields, *, overwrite=False):

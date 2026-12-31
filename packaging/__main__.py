@@ -4,16 +4,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
 bundle = Path(os.environ["NLMACRO_BUNDLE_DIR"])
 sys.path.insert(0, str(bundle / "usr/lib/nlmacro"))
 
 import desktop_config
-from desktop_environment import uses_xwayland
-from install_desktop import register
+from desktop_environment import backend_name, uses_uinput
 from localization import language
-from runtime_paths import install_dir, resource
 
 
 def message(english, russian):
@@ -28,65 +25,57 @@ def doctor():
     import ocr
     import PIL
     import tkinter
-    import Xlib
+    import Xlib.display
 
     tkinter.Tcl()
     ocr.reader()
     print(message("Bundled Python, Tk, OpenCV, input and OCR: OK",
                   "Встроенные Python, Tk, OpenCV, ввод и OCR: OK"))
     mode = desktop_config.load()["desktop_mode"]
-    required = ("flatpak",) if uses_xwayland(mode=mode) else ("flatpak", "hyprctl", "grim")
+    backend = backend_name(mode=mode)
+    required = ("hyprctl", "grim") if backend == "Hyprland" else ()
     missing = [command for command in required if shutil.which(command) is None]
-    writable = os.access("/dev/uinput", os.W_OK)
     print(message("Required host tools: ", "Системные утилиты: ") + (", ".join(missing) or "OK"))
-    print("/dev/uinput: " + ("OK" if writable else message("write access unavailable", "нет прав на запись")))
+    valid = not missing
+    if uses_uinput(backend):
+        writable = os.access("/dev/uinput", os.W_OK)
+        print("/dev/uinput: " + ("OK" if writable else message("write access unavailable", "нет прав на запись")))
+        valid = valid and writable
+    if backend != "Hyprland":
+        try:
+            from contextlib import closing
+            with closing(Xlib.display.Display()) as connection:
+                xtest = connection.has_extension("XTEST")
+        except Exception:
+            xtest = False
+        print(backend + " · XTEST: " + ("OK" if xtest else message("unavailable", "недоступно")))
+        valid = valid and xtest
+    import biome
+
     clients = []
-    if "flatpak" not in missing:
+    if shutil.which("flatpak"):
         try:
             apps = subprocess.run(["flatpak", "list", "--app", "--columns=application"],
                                   capture_output=True, check=True, text=True, timeout=5).stdout.splitlines()
-            clients = [name for app, name in (("org.vinegarhq.Sober", "Sober"),
-                                            ("io.github.CoderDayton.nightcap", "Nightcap")) if app in apps]
+            if "io.github.CoderDayton.nightcap" in apps:
+                clients.append("Nightcap")
         except (OSError, subprocess.SubprocessError):
             pass
+    if shutil.which("nightcap") or shutil.which("mocktail"):
+        clients.append("Nightcap (native)")
+    elif biome.NATIVE_WRAPPER.is_file() or any(
+        path.is_dir() for path in biome.player_sources("nightcap")
+        if path != biome.PLAYER_LOG_SOURCES["nightcap"]
+    ):
+        clients.append(message("Nightcap (native log path)", "Nightcap (путь к нативным логам)"))
     print(message("Roblox client: ", "Клиент Roblox: ")
-          + (", ".join(clients) or message("install Nightcap or Sober", "установи Nightcap или Sober")))
+          + (", ".join(clients) or message("not detected automatically", "не обнаружен автоматически")))
     proxy_missing = [name for name in ("ip", "mount", "nsenter") if shutil.which(name) is None]
     if not os.access("/dev/net/tun", os.R_OK | os.W_OK):
         proxy_missing.append("/dev/net/tun")
     print(message("Optional SOCKS5 tools: ", "Дополнительно для SOCKS5: ") + (", ".join(proxy_missing) or "OK"))
     print(diagnostics.report())
-    return int(bool(missing or not writable or not clients))
-
-
-def copy_atomic(source, destination, mode):
-    if source.resolve() == destination.resolve():
-        return
-    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as file:
-        temporary = Path(file.name)
-    try:
-        shutil.copyfile(source, temporary)
-        temporary.chmod(mode)
-        temporary.replace(destination)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def install():
-    image = os.environ.get("APPIMAGE")
-    if not image or not Path(image).is_file():
-        print(message("Run the original AppImage to install it.",
-                      "Для установки запусти исходный файл AppImage."), file=sys.stderr)
-        return 1
-    destination = install_dir()
-    destination.mkdir(parents=True, exist_ok=True)
-    launcher = destination / "nlmacro"
-    icon = destination / "nlmacro.png"
-    copy_atomic(resource("mmacro.png"), icon, 0o644)
-    copy_atomic(Path(image), destination / "NLMacro-x86_64.AppImage", 0o755)
-    copy_atomic(resource("nlmacro"), launcher, 0o755)
-    register(launcher, icon)
-    return 0
+    return int(not valid)
 
 
 def main():
@@ -96,18 +85,15 @@ def main():
         return controller()
     if args == ["--doctor"]:
         return doctor()
-    if args == ["--install"]:
-        return install()
+    if args == ["--install"] or args[:1] == ["--setup"]:
+        from installer.__main__ import main as setup
+        return setup(args if args == ["--install"] else args[1:])
     if not args or args == ["gui"]:
         from desktop_ui import main as gui
         return gui()
     if args[0] == "nightcap":
         from nightcap_launch import main as nightcap
         return nightcap(args[1:])
-    if args[0] == "sober":
-        from sober_launch import main as sober
-        sys.argv.pop(1)
-        return sober()
     from app import main as cli
     return cli()
 

@@ -1,4 +1,4 @@
-"""MMacro's screen recognition and inventory routines, adapted to Hyprland."""
+"""Linux game input, screen checks and inventory actions for NLMacro."""
 import atexit
 from contextlib import contextmanager
 import difflib
@@ -6,15 +6,18 @@ import json
 import math
 import os
 from pathlib import Path
-import random
 import re
-import threading
 import time
 from time import sleep as _sleep
 
 import cv2
 import numpy as np
 
+import calibration
+import inventory_signals
+import panel_anchors
+import panel_titles
+import reward_panel
 from linux_desktop import NotFocused, create_desktop
 from localization import tr
 
@@ -23,79 +26,18 @@ desktop = create_desktop()
 atexit.register(desktop.close)
 APP_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux"
 CONFIG_FILE = APP_DIR / "config.json"
-DEFAULTS = {"clicks": {}}
+
+
 class DialogError(RuntimeError):
     """The game may still have a modal open. Stop before sending other input."""
 
 
-def _kind(value):
-    return "bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float)) else type(value).__name__
-
-
-def load_settings():
-    """Settings, with anything unreadable or the wrong type left at its default."""
-    cfg = dict(DEFAULTS)
-    try:
-        with open(CONFIG_FILE, encoding="utf-8") as f:
-            stored = json.load(f)
-        if isinstance(stored, dict):
-            cfg.update({k: v for k, v in stored.items() if k not in DEFAULTS or _kind(v) == _kind(DEFAULTS[k])})
-    except (OSError, ValueError):
-        pass
-    return cfg
-
-
-_settings_lock = threading.Lock()
-
-
-def save_settings(cfg):
-    """Merge into the stored file. Retries the swap since antivirus can lock it."""
-    with _settings_lock:
-        merged = load_settings()
-        merged.update(cfg)
-        os.makedirs(APP_DIR, exist_ok=True)
-        tmp = CONFIG_FILE.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(merged, f, indent=2)
-        for attempt in range(10):
-            try:
-                os.replace(tmp, CONFIG_FILE)
-                break
-            except PermissionError:
-                if attempt == 9:
-                    raise
-                time.sleep(0.1)
-        return merged
-
-
-
-RPC_MARKER = "[BloxstrapRPC]"
-_decoder = json.JSONDecoder()
-
-
-def _presence(line):
-    """The `data` of a SetRichPresence RPC line, or None."""
-    at = line.find(RPC_MARKER)
-    if at < 0:
-        return None
-    try:
-        payload, _ = _decoder.raw_decode(line[at + len(RPC_MARKER):].strip())
-    except ValueError:
-        return None
-    if not isinstance(payload, dict) or payload.get("command") != "SetRichPresence":
-        return None
-    data = payload.get("data")
-    return data if isinstance(data, dict) else {}
-
-
 STEP_DELAY = 0.06
 SETTLE_S = 0.3
-PACE = 1.0               # menu delay scale
+PACE = 1.0               # PC speed: 0.6 fast to 2 potato
 MOUSE_PACE = 1.0         # mouse travel scale
 WAIT_FLOOR = 0.6         # shorter waits miss late drawing
 LIMIT = 1.0              # show-wait scale, never under 1
-ACTION_SPEEDS = {}
-
 
 def paced(s):
     _sleep(s * PACE)
@@ -107,22 +49,24 @@ def held(s):
 
 
 def set_pace(base):
+    """Apply a valid timing factor as a unit, preserving the previous settings on failure."""
     global PACE, LIMIT, MOUSE_PACE
     if type(base) not in (int, float) or not .5 <= base <= 2:
         raise ValueError("Invalid UI timing factor")
+    # The pointer can travel faster than menus redraw. Only slow machines
+    # need longer animation timeouts. Neither affects movement timestamps.
     PACE, MOUSE_PACE, LIMIT = max(WAIT_FLOOR, base), float(base), max(1., base)
+
+ACTION_SPEEDS = {}
 
 
 @contextmanager
 def action_pace(action):
-    """Temporarily change menu timing on the single game input thread."""
     global PACE, MOUSE_PACE, LIMIT
     speed = ACTION_SPEEDS.get(action)
-    if speed is None:
+    if not speed:
         yield
         return
-    if type(speed) not in (int, float) or not .5 <= speed <= 2:
-        raise ValueError("Invalid action speed")
     previous = PACE, MOUSE_PACE, LIMIT
     set_pace(1 / speed)
     try:
@@ -132,8 +76,6 @@ def action_pace(action):
 
 
 MOVE_DELAY_S = 0.10
-INVENTORY_TITLE = (0.46, 0.262, 0.54, 0.29)
-INVENTORY_X = (0.7285, 0.2639, 0.7426, 0.2889)
 
 roblox_window = desktop.window
 find_roblox_window = desktop.window
@@ -144,11 +86,6 @@ grab = desktop.grab
 
 def client_rect(window):
     return window.x, window.y, window.width, window.height
-
-
-def window_scale(window):
-    # Capture and input both use Hyprland's logical coordinates.
-    return 1.0
 
 
 def window_size():
@@ -225,196 +162,123 @@ def _mouse(flags, data=0, dx=0, dy=0):
     desktop.relative(dx, dy) if flags == 0x0001 else desktop.scroll(data // 120)
     return True
 
+
 def client_box(fractions):
-    """A rectangle given as fractions of the Roblox client, in screen pixels."""
-    try:
-        w = roblox_window()
-    except Exception:
-        w = None
-    if w is None:
-        cw, ch, x0, y0 = 2560, 1440, 0, 0
-    else:
-        x0, y0, cw, ch = client_rect(w)
+    """Convert a client-relative crop. Never guess a desktop area without a client."""
+    window = roblox_window()
+    if window is None or min(window.width, window.height) <= 0:
+        raise NotFocused(tr("Игровое окно потеряло фокус"))
     l, t, r, b = fractions
-    box = (int(x0 + l * cw), int(y0 + t * ch), int(x0 + r * cw), int(y0 + b * ch))
-    return box[0], box[1], max(box[0] + 1, box[2]), max(box[1] + 1, box[3])
+    if not (0 <= l < r <= 1 and 0 <= t < b <= 1):
+        raise ValueError("Invalid client crop")
+    # Round local edges before translating, including on monitors left of the origin.
+    left, top = int(l * window.width), int(t * window.height)
+    return (window.x + left, window.y + top,
+            window.x + max(left + 1, int(r * window.width)),
+            window.y + max(top + 1, int(b * window.height)))
 
 
-def area_scale():
-    l, t, r, b = client_box((0.0, 0.0, 1.0, 1.0))
-    return max(0.05, (r - l) * (b - t) / (2560.0 * 1440.0))
-
-def hsv(rgb):
-    """H 0..179, S and V 0..255."""
-    a = rgb.astype(np.int32)
-    r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    v = a.max(axis=-1)
-    c = v - a.min(axis=-1)
-    safe = np.where(c == 0, 1, c)
-    h = np.where(v == r, 30 * (g - b) / safe,
-                 np.where(v == g, 60 + 30 * (b - r) / safe, 120 + 30 * (r - g) / safe))
-    h = np.where(c == 0, 0, h) % 180
-    s = np.where(v == 0, 0, 255 * c / np.where(v == 0, 1, v))
-    return h, s, v
+_STORAGE_TITLES = ("Inventory", "Aura Storage", reward_panel.TITLE)
 
 
-def window_part(box, w, h):
-    """Inventory fractions use a centred layout with width capped by height."""
-    width = min(w, 2 * h)
-    def x(fraction):
-        return round(w / 2 + (fraction - 0.5) * width)
-    def y(fraction):
-        return round(h / 2 + (fraction - 0.5) * width * 9 / 16)
-    return x(box[0]), y(box[1]), x(box[2]), y(box[3])
-
-
-WINDOW_TOP = 0.2556      # top edge on a 16:9 client
+def storage_title(rgb=None):
+    """Classify both side panels together. Their outer frames and X are identical."""
+    if rgb is None:
+        window = roblox_window()
+        if window is None:
+            return None
+        size = window.width, window.height
+        l, t, r, b = panel_titles.region(*size, only=_STORAGE_TITLES)
+        image = grab((window.x+l, window.y+t, window.x+r, window.y+b))
+        found = panel_titles.detect_region(image, *size, only=_STORAGE_TITLES)
+    else:
+        found = panel_titles.detect(rgb, only=_STORAGE_TITLES)
+    if reward_panel.TITLE in found or len(found) > 1:
+        return "blocked"
+    return next(iter(found), None)
 
 
 def inventory_open(rgb=None):
-    """Is the Inventory / Aura Storage up? White title and X on darker, plus the window's top edge."""
-
-    if rgb is None:
-        rgb = grab(client_box((0.0, 0.0, 1.0, 1.0)))
-    h, w = rgb.shape[:2]
-
-    def lettering(box):
-        x0, y0, x1, y1 = window_part(box, w, h)
-        c = rgb[max(0, y0):y1, x0:x1].astype(np.int16)
-        if not c.size:
-            return 0.0, 255.0
-        white = (c.min(-1) > 185) & (c.max(-1) - c.min(-1) < 40)
-        rest = c.mean(-1)[~white]
-        return float(white.mean()), float(rest.mean()) if rest.size else 255.0
-
-    title, behind = lettering(INVENTORY_TITLE)
-    cross, _ = lettering(INVENTORY_X)
-    if not (0.06 <= title <= 0.5 and behind < 120 and 0.02 <= cross <= 0.5):
-        return False
-    top = window_part((0, WINDOW_TOP, 0, WINDOW_TOP), w, h)[1]
-    g = rgb[:, int(0.27 * w):int(0.73 * w)].mean(-1)
-    d = max(2, int(round(w / 512.0)))
-    edge = max((float((g[y] - g[y + 3 * d] >= 20).mean()) for y in range(top - 3 * d, top + 3 * d + 1)
-                if 0 <= y < h - 3 * d), default=0.0)
-    return edge >= 0.7
-
-
-def _group(mask, origin, row_gap, col_gap, min_area):
-    out = []
-    rows = np.flatnonzero(mask.any(axis=1))
-    if not rows.size:
-        return out
-    for r0, r1 in runs(rows, row_gap):
-        band = mask[r0:r1 + 1]
-        for c0, c1 in runs(np.flatnonzero(band.any(axis=0)), col_gap):
-            area = int(band[:, c0:c1 + 1].sum())
-            if area >= min_area:
-                ys, xs = np.nonzero(band[:, c0:c1 + 1])
-                out.append((origin[0] + c0 + xs.mean(), origin[1] + r0 + ys.mean(), area))
-    out.sort(key=lambda b: -b[2])
-    return out
+    return storage_title(rgb) == "Inventory"
 
 
 def runs(idx, gap):
-    """Split sorted indices wherever they jump by more than gap."""
-    cuts = np.flatnonzero(np.diff(idx) > gap)
-    start = 0
-    for c in cuts:
-        yield int(idx[start]), int(idx[c])
-        start = c + 1
-    yield int(idx[start]), int(idx[-1])
+    """Group occupied rows or columns into inclusive text spans."""
+    if len(idx):
+        for span in np.split(idx, np.flatnonzero(np.diff(idx) > gap) + 1):
+            yield int(span[0]), int(span[-1])
 
 
-def move_path(start, end, jitter=3.0, most=40):
-    """Slightly bowed pointer path to near the target: speeds up, then about half the time goes on the last 20%."""
-    sx, sy = start
-    tx = end[0] + random.uniform(-jitter, jitter)
-    ty = end[1] + random.uniform(-jitter, jitter)
-    dist = math.hypot(tx - sx, ty - sy)
-    steps = max(min(8, most), min(most, int(dist / 18)))
-    bow = random.uniform(-1, 1) * dist * 0.06
-    nx, ny = (-(ty - sy) / dist, (tx - sx) / dist) if dist else (0.0, 0.0)
-    out = []
-    for i in range(1, steps + 1):
-        t = i / steps
-        e = 1 - (1 - t) ** 4 * (1 + 4 * t)          # fast start, long slow finish
-        k = math.sin(math.pi * e) * bow
-        out.append((sx + (tx - sx) * e + nx * k + random.uniform(-0.6, 0.6),
-                    sy + (ty - sy) * e + ny * k + random.uniform(-0.6, 0.6)))
-    out[-1] = (tx, ty)
-    return out
+def move_path(start, end, most=12):
+    """Bounded pointer interpolation with an exact final pixel, even on a small X."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    count = max(1, min(most, math.ceil(math.hypot(dx, dy) / 32)))
+    path = []
+    for i in range(1, count):
+        t = i / count
+        weight = t * t * (3 - 2 * t)
+        path.append((round(start[0] + dx * weight), round(start[1] + dy * weight)))
+    return path + [end]
 
 
 GLIDE_S = 0.3
 
 
 def glide(x, y, settle=MOVE_DELAY_S, travel=GLIDE_S):
-    path = move_path(cursor(), (x, y), most=12)
-    # move_to already scales its settle time. Apply the mouse multiplier only once.
-    step = travel * MOUSE_PACE / (PACE * len(path))
-    for i, (px, py) in enumerate(path):
-        last = i == len(path) - 1
-        move_to(int(round(px)), int(round(py)), settle=settle if last else step * random.uniform(0.8, 1.2))
+    path = move_path(cursor(), (x, y))
+    delay = travel * MOUSE_PACE / (PACE * len(path))
+    for px, py in path[:-1]:
+        move_to(px, py, settle=delay)
+    move_to(*path[-1], settle=settle)
 
 
-def click(x, y, park=True, settle=MOVE_DELAY_S, travel=GLIDE_S):
-    """Focus Roblox, glide there, click. Nothing is sent if Roblox won't come forward."""
-    if take_foreground() is None:
+def click(x, y, park=True, settle=MOVE_DELAY_S, travel=GLIDE_S, *, verify=None):
+    """Reject stale targets after the hover, including after a slow verification."""
+    window = take_foreground()
+    if not window or stopped() or not window.contains(x, y):
         return False
-    glide(x, y, settle, travel)                                   # button needs the hover
-    if not button('left', True):
+    glide(x, y, settle, travel)
+    if (stopped() or take_foreground() != window or
+            (verify is not None and not verify()) or stopped() or take_foreground() != window):
+        return False
+    if not button("left", True):
         return False
     try:
-        time.sleep(0.09 * LIMIT)
+        time.sleep(.09 * LIMIT)
     finally:
-        button('left', False)
-    if park:
-        time.sleep(0.1 * LIMIT)
-        glide(int(x + random.uniform(-40, 40)), int(y + random.uniform(140, 200)))
+        button("left", False)
+    if park and not stopped() and take_foreground() == window:
+        park_pointer(window)
     return True
-
-
-def close_guis():
-    """Shut the Inventory if it was left open."""
-    if ABORT or not steady_front():
-        return False
-    shut_by_sight()
-    return True
-
-
-def shut_by_sight():
-    """close_inventory that never raises."""
-    try:
-        close_inventory()
-    except Exception:
-        pass
 
 
 def close_inventory():
-    """Close the Inventory by its X if it's up. True if it was."""
-    global _side_open
-    _side_open = None
-    if take_foreground() is None or not inventory_open():
-        return False
+    """Only close a named Inventory panel, never the overlapping Aura Storage X."""
     import points
-    at = points.centre('inventoryInvClose')       # Aura Storage's X is under it too
-    if at is None:
+    window = take_foreground()
+    if not window or stopped() or not inventory_open():
         return False
-    print('inventory_close')
-    for _ in range(3):
-        click(*at)
-        time.sleep(0.5)
+    at = points.centre("inventoryInvClose")
+
+    # A compositor warp alone may leave Nightcap's hit target in Search.
+    # Use the same verified device motion as the item cards.
+    if not inventory_click(at, lambda: stopped() or take_foreground() != window):
+        return False
+    for _ in range(5):
+        paced(.2)
+        if stopped() or take_foreground() != window:
+            return False
         if not inventory_open():
             return True
-    print('WARN inventory_close_failed tries=3')
     return False
-
 
 
 BUILT_IN = {'play': 'loadingPlayButton', 'collection': 'mainInterfaceCollection',
             'exit_collection': 'collectionLeftExitButton', 'inventory': 'mainInterfaceInventory',
             'items': 'inventoryItemsTab', 'search': 'inventorySearchContent', 'slot1': 'inventoryInvItem[1,1]',
-            'slot2': 'inventoryInvItem[1,2]', 'use': 'inventoryUseButton', 'aura_storage': 'mainInterfaceAuraStorage'}
+            'slot2': 'inventoryInvItem[1,2]', 'slot3': 'inventoryInvItem[1,3]',
+            'use': 'inventoryUseButton', 'aura_storage': 'mainInterfaceAuraStorage'}
+RANKED_POTION = re.compile(r"(haste|fortune) potion (i{1,3})", re.I | re.ASCII)
 SC, BR = 'strange controller', 'biome randomizer'
 
 
@@ -435,18 +299,27 @@ def fold(text):
 
 
 def fuzzy_has(text, word, cutoff=0.8):
-    """Does `word` show in screen-read `text`: exactly once folded, or (5+ letters) as a close stretch of it."""
-    t, w = fold(text), fold(word)
-    if not w or w in t:
-        return bool(w)
-    if len(w) < 5:                                     # one letter off a short word is another word
+    """Search OCR text for a phrase with a bounded number of glyph errors.
+
+    Compute a local edit distance in one pass. Each zero at the beginning
+    of a row lets the next letter start a new match inside the longer text.
+    """
+    phrase = fold(word)
+    if not phrase or not 0 < cutoff <= 1:
         return False
-    m = difflib.SequenceMatcher(b=w, autojunk=False)
-    for n in (len(w) - 1, len(w), len(w) + 1):
-        for i in range(max(1, len(t) - n + 1)):
-            m.set_seq1(t[i:i + n])
-            if m.ratio() >= cutoff:
-                return True
+    source = fold(text)
+    if phrase in source:
+        return True
+    errors = math.floor(len(phrase) * (1 - cutoff) + 1e-9)
+    if len(phrase) < 5 or not errors or len(source) + errors < len(phrase):
+        return False
+    row = list(range(len(phrase) + 1))
+    for symbol in source:
+        previous, row = row, [0]
+        for i, wanted in enumerate(phrase):
+            row.append(min(row[i]+1, previous[i+1]+1, previous[i]+(symbol != wanted)))
+        if row[-1] <= errors:
+            return True
     return False
 
 
@@ -478,67 +351,104 @@ MERCHANT_POINTS = (
 )
 BUILT_IN.update({name: name for name, _ in FISH_POINTS})
 BUILT_IN.update({'daily_claim': 'dailyRewardsClaimButton', 'daily_close': 'dailyRewardsCloseButton'})
-def daily_state():
-    """Find the Daily Rewards window and read its Claim button state."""
-    import points
-    import ocr
 
-    claim = points.rule_box('dailyRewardsClaimButton')
-    close = points.rule_box('dailyRewardsCloseButton')
-    if claim is None or close is None:
-        return None
-    left, top, right, bottom = claim
-    side = max(1, close[3] - close[1])
-    margin = max(2, round(side * 0.25))
-    header = grab((left, close[1] - margin, right, close[3] + margin))
-    if not header.size:
-        return None
-    # Look for a title bar edge before spending time on OCR. On small
-    # windows one of the thin lines can vanish when rasterized.
-    edge = (header.min(axis=2) > 145).mean(axis=1) > 0.65
-    bordered = edge[:margin + 1].any() or edge[-margin - 1:].any()
-    title = header[margin + max(1, round(side * 0.06)):-margin - 1]
-    # Overlapping shop dialogs and UI scaling can obscure both thin edges.
-    # Require bright title lettering before spending time on the fallback.
-    if not bordered and (title.min(axis=2) > 145).mean() < .01:
-        return None
-    verified = bordered and fuzzy_has(''.join(ocr.read_lines(title)), 'daily rewards', cutoff=.9)
-    rgb = grab((left, top, right, bottom))
-    if not rgb.size:
-        return 'unreadable' if verified else None
-    label = cv2.resize(rgb, None, fx=2, fy=2) if bottom - top < 35 else rgb
-    r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    greenish = (g - r > 40) & (g - b > 30) & (b >= r - 5)
-    pad = rgb.shape[1] // 4
-    bright_text = (greenish & (g > 145))[:, pad:-pad].mean() > .035
-    if not verified:
-        if not bright_text and (rgb.min(axis=2) > 160).mean() < .015:
-            return None
-        words = ''.join(ocr.read_lines(header[margin:-margin]))
-        if not fuzzy_has(words, 'daily rewards', cutoff=.8):
-            return None
-    word = fold(ocr.read_word(label))
-    if bright_text and word != fold('claim'):
-        center = label.shape[1] // 4
-        if fold(ocr.read_word(label[:, center:-center])) == fold('claim'):
-            word = fold('claim')
-    if word in (fold('claimed'), fold('already claimed')):
-        return 'claimed'
-    if not verified:
-        if bright_text and word == fold('claim'):
-            return 'claim'
+
+class DailyClaims:
+    """One local grant for the armed game session, shared by every route."""
+    def __init__(self, enabled=False, on_uncertain=None):
+        self.enabled = enabled is True
+        self.pending = False
+        self.on_uncertain = on_uncertain
+
+    @property
+    def allowed(self):
+        return self.enabled and not self.pending
+
+
+daily_claims = DailyClaims()
+
+
+def daily_state():
+    """Interpret one capture so an earlier heading cannot authorize a later button."""
+    window = roblox_window()
+    if window is None:
         return 'unreadable'
-    enabled = bright_text or (greenish & (g > 200)).mean() > 0.03
-    if word == fold('claim'):
-        return 'claim' if enabled else 'claimed'
-    return 'unreadable' if enabled else 'inactive'
+    geometry = reward_panel.layout(window.width, window.height)
+    if geometry is None:
+        return 'unreadable'
+    l, t, r, b = geometry.capture
+    frame = grab((window.x + l, window.y + t, window.x + r, window.y + b))
+    state = reward_panel.read(frame, geometry)
+    return state if roblox_window() == window else 'unreadable'
+
+
+def unobstructed(window, halt):
+    """Approve a hover only while the same client is in front and no reward covers it."""
+    if window is None or halt() or take_foreground() != window:
+        return False
+    # Reading a title can take time. Revalidate focus and cancellation afterwards.
+    return daily_state() is None and not halt() and take_foreground() == window and not halt()
+
+
+def press_daily(state, halt, *, dismiss=False):
+    """Recheck the header and action after hovering, using the same boxes as the reader."""
+    import points
+    if state not in ('claim', 'claimed', 'disabled', 'inactive') or halt():
+        return False
+    claim = state == 'claim' and not dismiss
+    if claim and not daily_claims.allowed:
+        return False
+    window = take_foreground()
+    if window is None:
+        return False
+    name = 'daily_claim' if claim else 'daily_close'
+    box = points.rule_box(BUILT_IN[name])
+    if not box or halt():
+        return False
+    left, top, right, bottom = box
+    spot = point_at(name)
+    if not spot or not (left <= spot[0] < right and top <= spot[1] < bottom):
+        return False
+    if claim and abs(spot[0] - (left+right)//2) < (right-left)//4:
+        # Centre the pointer in the blank part of the button to the left of the word.
+        spot = left + (right-left)//5, (top+bottom)//2
+
+    # Nightcap can draw the cursor over Claim but keep the previous hover
+    # target until a device motion arrives. Re-read the same panel afterwards.
+    if halt() or stopped() or take_foreground() != window or not window.contains(*spot):
+        return False
+    move_to(*spot, settle=.24, device_motion=True)
+    if (halt() or stopped() or take_foreground() != window or daily_state() != state
+            or points.rule_box(BUILT_IN[name]) != box or halt() or stopped()
+            or take_foreground() != window):
+        return False
+    # False means the desktop rejected the click before pressing the button.
+    # An exception after button-down is ambiguous and must keep the latch.
+    if claim:
+        daily_claims.pending = True
+    if not desktop.click_at(*spot):
+        if claim:
+            daily_claims.pending = False
+        return False
+    paced(1.2 if claim else 0.6)
+    return True
 
 
 def handle_daily_rewards(halt, say):
-    """Claim and dismiss a visible reward before sending other game input."""
+    """Resolve the popup synchronously, without restarting the current activity."""
+    try:
+        cleared = _resolve_daily_rewards(halt, say)
+    finally:
+        if daily_claims.pending and daily_claims.on_uncertain:
+            daily_claims.on_uncertain()
+    return cleared and not halt()
+
+
+def _resolve_daily_rewards(halt, say):
     attempted_claim = False
     claim_reported = False
     attempted_close = False
+    cleared_pointer = False
     for attempt in range(6):
         if halt():
             return False
@@ -551,41 +461,41 @@ def handle_daily_rewards(halt, say):
                 if daily_state() is not None:
                     continue
             if attempted_claim and not claim_reported:
-                say(tr('Ежедневная награда получена.'))
+                say(tr('Daily Rewards · Claim нажат, получение не подтверждено.'))
             if attempted_close or attempted_claim:
                 say(tr('Окно Daily Rewards закрыто.'))
             return True
+        if attempted_claim and state == 'claimed' and not claim_reported:
+            daily_claims.pending = False
+            say(tr('Ежедневная награда получена.'))
+            claim_reported = True
         if attempt == 5:
             break
-        if state == 'claim':
-            if not press_point('daily_claim', settle=1.2):
+        if attempted_close:
+            paced(0.4)
+        elif state == 'covered' and not cleared_pointer:
+            window = take_foreground()
+            if window is None or halt() or window != roblox_window():
                 return False
-            attempted_claim = True
-        elif state == 'claimed' or (attempted_claim and state == 'inactive'):
-            if attempted_claim and not claim_reported:
-                say(tr('Ежедневная награда получена.'))
-                claim_reported = True
-            if not press_point('daily_close', settle=0.6):
-                return False
-            attempted_close = True
+            park_pointer(window)
+            cleared_pointer = True
+        elif state == 'claim' and not attempted_claim:
+            if daily_claims.allowed:
+                attempted_claim = press_daily(state, halt)
+            else:
+                # The modal can cover Sell or Talk even when claiming is off.
+                attempted_close = press_daily(state, halt, dismiss=True)
+        elif state in ('claimed', 'disabled') or (attempted_claim and state == 'inactive'):
+            attempted_close = press_daily(state, halt)
         else:
             paced(0.4)
     return False
 
 
 def items_shown():
-    """Only Items displays a Use button beside the amount control."""
+    """Confirm both the Inventory title and its framed Use label."""
     import points
-    from ocr import read_word
-
-    if not inventory_shown():
-        return False
-    rgb = points.grab('inventoryUseButton')
-    if rgb is None or not rgb.size:
-        return False
-    height, width = rgb.shape[:2]
-    inset = rgb[height // 8:height * 7 // 8, width // 4:width * 3 // 4]
-    return item_key(read_word(cv2.resize(inset, None, fx=3, fy=3))) == "use"
+    return inventory_shown() and inventory_signals.items_tab(points.grab("inventoryUseButton"))
 
 
 def select_items(halt):
@@ -632,76 +542,58 @@ def item_pass(biome_now, say=print, terms=(BR, SC)):
     return used
 
 
-def raw_points():
-    """Saved clicks: {name: [fx, fy, width, height]} (old ones have no size)."""
-    try:
-        return dict(load_settings().get('clicks') or {})
-    except Exception:
-        return {}
-
 def load_points():
-    """Calibrated points as {name: (fx, fy)}. A built-in button's only counts at the size it was set at."""
-    size = False
-    out = {}
-    for name, value in raw_points().items():
-        try:
-            if name in BUILT_IN:
-                if size is False:
-                    size = window_size()
-                if size is None or tuple(int(v) for v in value[2:4]) != size:
-                    continue
-            out[name] = (float(value[0]), float(value[1]))
-        except (TypeError, ValueError, IndexError):
+    """Only import old clicks recorded at this size. Current calibration is per client."""
+    try:
+        if not CONFIG_FILE.is_file() or CONFIG_FILE.is_symlink() or CONFIG_FILE.stat().st_size > 65536:
+            return {}
+        config = json.loads(CONFIG_FILE.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(config, dict) or not isinstance(config.get("clicks"), dict):
+        return {}
+    size = window_size()
+    if size is None:
+        return {}
+    points = {}
+    for key, entry in config["clicks"].items():
+        if key not in BUILT_IN or not isinstance(entry, list) or len(entry) != 4:
             continue
-    return out
-
-
-def save_point(name, point):
-    stored = raw_points()
-    stored[name] = [round(point[0], 5), round(point[1], 5)] + list(window_size() or ())
-    save_settings({'clicks': stored})
-    return stored
-
-
-def forget_point(name):
-    """Back to the built-in spot."""
-    stored = raw_points()
-    stored.pop(name, None)
-    save_settings({'clicks': stored})
-
-
-def _window_rect():
-    box = client_box((0.0, 0.0, 1.0, 1.0))
-    return box[0], box[1], max(1, box[2] - box[0]), max(1, box[3] - box[1])
-
-
-def to_fraction(x, y):
-    left, top, w, h = _window_rect()
-    return (x - left) / float(w), (y - top) / float(h)
-
-
-def to_screen(point):
-    left, top, w, h = _window_rect()
-    return int(round(left + point[0] * w)), int(round(top + point[1] * h))
+        x, y, width, height = entry
+        if (type(width) is int and type(height) is int and (width, height) == size
+                and all(type(v) in (float, int) and 0 <= v < 1 for v in (x, y))):
+            points[key] = x, y
+    return points
 
 
 def press_point(name, settle=0.3, travel=GLIDE_S):
-    """Click a button. False if it has no spot, there is no Roblox window or it won't come forward."""
-    if find_roblox_window() is None:
-        print('WARN click_skipped point=%s reason="no Roblox window"' % name)
+    """Keep the original client through lookup, hover and the actual click."""
+    window = find_roblox_window()
+    if window is None or stopped():
         return False
     at = point_at(name)
-    if at is None or not click(*at, park=False, travel=travel):
+    if at is None or take_foreground() != window:
+        return False
+    if not (window.x <= at[0] < window.x+window.width and window.y <= at[1] < window.y+window.height):
+        return False
+    glide(*at, settle=0, travel=travel)
+    if stopped() or take_foreground() != window:
+        return False
+    # Nightcap needs device motion after a compositor warp.
+    move_to(*at, settle=.18, device_motion=True)
+    if name in ("items", "search") and (stopped() or not inventory_open()):
+        return False
+    if not unobstructed(window, stopped) or not desktop.click_at(*at):
         return False
     paced(settle)
     return True
 
 
 def point_at(name):
-    """Screen spot of a button: calibrated, else built in."""
-    stored = load_points()
-    if name in stored:
-        return to_screen(stored[name])
+    """Use client-specific calibration first. Validate legacy clicks inside the control."""
+    adjusted = calibration.point(name)
+    if adjusted:
+        return adjusted
     if name in BUILT_IN:
         import points
         return points.centre(BUILT_IN[name])
@@ -716,9 +608,18 @@ def collection_open():
         return None
     l, t, r, bottom = b
     w, h = r - l, bottom - t
-    v = grab((l + w // 20, t + h * 2 // 5, r - w // 20, bottom)).astype(int).min(axis=2)
+    image = grab((l + w // 20, t + h * 2 // 5, r - w // 20, bottom))
+    if image is None or not image.size or not np.ptp(image):
+        return None
+    v = image.astype(np.int16).min(axis=2)
     line = (v[2:-2] >= v[:-4] + 30) & (v[2:-2] >= v[4:] + 30)
-    return int((line.mean(axis=1) >= 0.8).sum()) >= 3
+    # The leaderboard and Stella's recipe panel also have long separators.
+    # Collection repeats a row about every 1/12 of this crop. Some frames
+    # show both edges of each button, separated by a much smaller gap.
+    rows = np.flatnonzero(line.mean(axis=1) >= .8)
+    gaps = np.diff(rows)
+    regular = (gaps >= .05 * len(v)) & (gaps <= .105 * len(v))
+    return bool(np.count_nonzero(regular) >= 5 and rows[-1] - rows[0] >= len(v) // 3)
 
 
 after_align = None       # once after next camera squaring (daily rewards)
@@ -726,6 +627,31 @@ align_fails = 0
 
 
 ZOOM_OUT_STEPS = 40
+
+
+def _camera_settled(window, stop):
+    """Wait for a visible, steady viewport after scrolling, without reading the HUD."""
+    x, y, w, h = client_rect(window)
+    box = (x + w // 6, y + h // 3, x + 5*w // 6, y + 3*h // 4)
+    previous = None
+    for _ in range(5):
+        if stop() or stopped() or take_foreground() != window:
+            return False
+        frame = grab(box)
+        if frame is None or not frame.size:
+            return False
+        grey = cv2.cvtColor(cv2.resize(frame, (120, 48), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2GRAY)
+        # Exclude the animated avatar. Dark or blank transition frames alone
+        # cannot establish a stable view of the world.
+        sides = np.hstack((grey[:, :40], grey[:, -40:]))
+        if sides.std() < 3:
+            previous = None
+        else:
+            if previous is not None and (cv2.absdiff(previous, sides) < 12).mean() >= .80:
+                return not stop() and not stopped() and take_foreground() == window
+            previous = sides
+        _sleep(.12)
+    return False
 
 
 def zoom_out_camera(stop):
@@ -743,53 +669,112 @@ def zoom_out_camera(stop):
             return False
         desktop.scroll(-1)
         _sleep(0.03)
-    return not stop() and not stopped()
+    return _camera_settled(window, stop)
+
+
+def _late_collection(window, stop):
+    """Allow one delayed transition after the last sidebar press, without more input."""
+    seen = False
+    for _ in range(4):
+        _sleep(.12)
+        if stop() or stopped() or take_foreground() != window:
+            return False
+        state = collection_open()
+        if state is None or stop() or stopped() or take_foreground() != window:
+            return False
+        if state and seen:
+            return True
+        seen = state
+    return False
 
 
 def align_camera(stop=lambda: False):
     """Open and close Collection to square the camera. False if it never opened or shut."""
     global after_align, align_fails
-    if stop() or take_foreground() is None:
+    if stop() or stopped() or (window := take_foreground()) is None:
         return False
+
+    def failed(reason):
+        global align_fails
+        if not stop() and not stopped():
+            print('WARN camera_unverified step=%s' % reason)
+            align_fails += 1
+        return False
+
     for go in range(1, 4):
-        if collection_open() is True:
+        if stop() or stopped():
+            return False
+        state = collection_open()
+        if state is None:
+            return failed('collection_state')
+        if state is True:
             break
-        # slow: a fast glide may only hover
-        if press_point('collection', settle=1.0, travel=0.6) and collection_open() is not False:
-            break
-        if stop():
+        clicked = press_point('collection', settle=1.0, travel=0.6)
+        if clicked:
+            state = collection_open()
+            if state is True:
+                break
+            if state is None:
+                return failed('collection_open')
+            if go == 3:
+                if not _late_collection(window, stop):
+                    return failed('collection_open')
+                print('collection_open_delayed')
+                break
+        if stop() or stopped() or take_foreground() != window:
             return False
         print('WARN collection_open_failed attempt=%d/3' % go)
         x, y = cursor()
+        # In first person the pointer snaps back to the centre. Release it once
+        # before retrying the sidebar, then still verify Collection and zoom.
+        if not clicked and go == 1:
+            left, top, width, height = client_rect(window)
+            if max(abs(x - left - width // 2), abs(y - top - height // 2)) <= 3:
+                if take_foreground() != window or not zoom_out_camera(stop):
+                    return failed('first_person_zoom')
+                continue
         glide(x + 60, y + 120)                  # off it to hover fresh
     else:
-        align_fails += 1
-        return False
-    press_point('exit_collection', settle=0.5)
-    for go in range(3):
-        if stop() or not collection_open():
-            break
-        # below 1440p chat covers Exit; hide it (last go shows it again)
-        print('WARN collection_still_open attempt=%d/3 chat=%s' % (go + 1, 'true' if go else 'false'))
-        if go:
-            press_chat()
-        press_point('exit_collection', settle=0.5)
-    else:
-        if collection_open():
-            print('ERROR collection_close_failed tries=3')
-            align_fails += 1                    # else it retries for ever
+        return failed('collection_open')
+
+    for go in range(4):
+        if stop() or stopped() or take_foreground() != window:
             return False
-    align_fails = 0
-    if after_align and not stop():
+        # A visible chat can intercept Exit. Don't repeat a blocked click
+        # before checking the toolbar and the panel behind it.
+        if go and press_chat():
+            if stop() or stopped() or take_foreground() != window:
+                return False
+            state = collection_open()
+            if state is False:
+                break
+            if state is None:
+                return failed('collection_exit')
+        if not press_point('exit_collection', settle=0.5):
+            return failed('collection_exit_click')
+        state = collection_open()
+        if state is False:
+            break
+        if state is None:
+            return failed('collection_exit')
+        print('WARN collection_still_open attempt=%d/4' % (go + 1))
+    else:
+        return failed('collection_exit')
+    if after_align and not stop() and not stopped():
         go, after_align = after_align, None
         go()
-    return zoom_out_camera(stop)
+    if not zoom_out_camera(stop):
+        return failed('zoom')
+    if collection_open() is not False:
+        return failed('collection_after_zoom')
+    align_fails = 0
+    return True
 
 
-TILT_STEPS, TILT_STEP = 20, 10   # camera stops at straight down
+TILT_STEPS, TILT_STEP = 20, 10
 
 
-def tilt_up(stop=stopped):
+def tilt_up(stop=stopped, *, steps=TILT_STEPS):
     """Hold right click and drag down so the camera looks down from above."""
     w = take_foreground()
     if w is None or stop():
@@ -799,7 +784,9 @@ def tilt_up(stop=stopped):
     button('right', True)
     try:
         paced(0.2)
-        for _ in range(TILT_STEPS):
+        for _ in range(steps):
+            if stop():
+                return False
             _mouse(0x0001, dy=TILT_STEP)
             time.sleep(0.03)
         paced(0.2)
@@ -809,17 +796,29 @@ def tilt_up(stop=stopped):
     return not stop()
 
 
-CHAT_BUTTON = (138, 34)  # from client top left, not scaled
-
-
 def press_chat():
-    w = find_roblox_window()
-    if w is None:
-        return
-    x0, y0 = client_rect(w)[:2]
-    s = window_scale(w)
-    click(int(x0 + CHAT_BUTTON[0] * s), int(y0 + CHAT_BUTTON[1] * s), park=False)
-    paced(0.3)
+    """Clear chat only when it is visibly open and Collection is still behind it."""
+    window = take_foreground()
+    if not window or stopped() or collection_open() is not True:
+        return False
+    x, y, width, height = client_rect(window)
+    box = (x, y, x + min(width, 300), y + min(height, 100))
+    target = panel_anchors.open_chat(grab(box))
+    if not target:
+        return False
+
+    def unchanged():
+        return (unobstructed(window, stopped) and collection_open() is True
+                and panel_anchors.open_chat(grab(box)) == target)
+
+    at = x+target[0], y+target[1]
+    if not window.contains(*at) or take_foreground() != window or stopped():
+        return False
+    move_to(*at, settle=.12, device_motion=True)
+    if not unchanged() or stopped() or take_foreground() != window or not desktop.click_at(*at):
+        return False
+    paced(.3)
+    return True
 
 
 def inventory_shown():
@@ -828,13 +827,24 @@ def inventory_shown():
 
 
 def reopened(halt=stopped):
-    """Bring the Inventory back after a cutscene or window shut it. Its search and pick survive."""
-    end = time.monotonic() + BACK_S * LIMIT
-    while not inventory_shown() and time.monotonic() < end:     # cutscenes give it back
-        if halt():
-            return False
-        paced(0.3)
-    return inventory_shown() or open_by_click('inventory', halt)
+    """Resume only in the same client. Do not open Inventory on top of a different panel."""
+    if halt():
+        return False
+    window = take_foreground()
+    deadline = time.monotonic() + BACK_S * LIMIT
+
+    def interrupted():
+        return halt() or take_foreground() != window
+
+    while window and not interrupted():
+        panel = storage_title()
+        if panel:
+            return panel == "Inventory" and not interrupted()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return unobstructed(window, interrupted) and open_by_click("inventory", interrupted)
+        _sleep(min(.2 * PACE, remaining))
+    return False
 
 
 def amount_one(rgb):
@@ -911,25 +921,8 @@ def controller_amount_one(slot, term):
 
 
 def use_one(slot, term, halt):
-    """Set the Use amount to 1. False if it doesn't read 1 after, or the Inventory went away."""
-    import points
-    if halt() or not inventory_shown():
-        return False
-    if controller_amount_one(slot, term):
-        return True
-    box = points.box('inventoryUseAmount')
-    if box is None:
-        return False
-    left, top, right, bottom = box
-    if not inventory_click(((left + right) // 2, (top + bottom) // 2), halt):
-        return False
-    if halt() or not inventory_shown():
-        return False
-    for key in ("backspace", "delete"):
-        for _ in range(8):
-            tap(key, hold=0.01, gap=0.01)
-    tap("1")
-    return until(lambda: halt() or controller_amount_one(slot, term), 0.1, 2.0, paced) and not halt() and inventory_shown()
+    """Check the existing amount without typing into a layout-dependent field."""
+    return not halt() and inventory_shown() and controller_amount_one(slot, term)
 
 
 SEARCH_TRIES = 2
@@ -938,13 +931,9 @@ BACK_S = 2.0
 
 
 def use_lit():
-    """Is Use live (an item picked)? Unpicked, its word is dimmed but its white corner marks stay bright."""
+    """The selected card and amount still need independent verification."""
     import points
-    rgb = points.grab('inventoryUseButton')
-    if rgb is None or not rgb.size:
-        return False
-    h, w = rgb.shape[:2]
-    return int((rgb[h // 5:h * 4 // 5, w // 5:w * 4 // 5].min(-1) > 215).sum()) > 4
+    return inventory_signals.use_lit(points.grab("inventoryUseButton"))
 
 
 def controller_description_matches(description, term):
@@ -975,11 +964,15 @@ def selected_description():
 
 
 def inventory_click(at, halt):
-    """Click a verified inventory target without moving away or obscuring its label."""
-    if halt():
+    """Keep the original window and item panel through the hover."""
+    if halt() or not at:
         return False
-    move_to(*at, settle=0.24, device_motion=True)
-    return not halt() and desktop.click_at(*at)
+    window = take_foreground()
+    if not window or not window.contains(*at):
+        return False
+    move_to(*at, settle=.24, device_motion=True)
+    return (not halt() and inventory_open() and unobstructed(window, halt)
+            and desktop.click_at(*at))
 
 
 def select_controller(slot, term, say, halt=stopped):
@@ -1038,12 +1031,9 @@ def controller_on_cooldown(term):
 
 def press_use(slot, term, say, biome_now, halt=stopped):
     import points
-    if not select_controller(slot, term, say, halt):
+    if term not in (BR, SC) or not select_controller(slot, term, say, halt):
         return False
-    if halt() or not use_one(slot, term, halt):
-        if not halt():
-            say('WARN use_skipped term="%s" reason="quantity not confirmed"' % term)
-        return False
+    reset = not use_one(slot, term, halt)
     box = points.box('inventoryUseButton')
     if box is None:
         return False
@@ -1052,33 +1042,45 @@ def press_use(slot, term, say, biome_now, halt=stopped):
     before = biome_now()
     if halt() or not before:
         return False
-    for check, reason in ((inventory_shown, "inventory closed"), (use_lit, "Use inactive"),
-                          (lambda: controller_amount_one(slot, term), "quantity changed before Use")):
-        if not check():
-            say('WARN use_skipped term="%s" reason="%s"' % (term, reason))
+    attempts = 2 if reset else 1
+    for attempt in range(1, attempts + 1):
+        if halt() or not inventory_shown() or not use_lit():
             return False
-    if not controller_description_matches(selected_description(), term):
-        say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
-        return False
-    if biome_now() != before:
-        say('WARN use_skipped term="%s" reason="biome changed"' % term)
-        return False
-    if not inventory_click(at, halt):
-        if not halt():
-            say('WARN use_skipped term="%s" reason="Use click rejected"' % term)
-        return False
-    say('item_use_clicked term="%s" slot=%d attempt=1' % (term, slot + 1))
-    current = await_biome_change(before, biome_now, halt)
-    if not current and not halt():
+        # A previous potion count (or a "+" on some layouts) is cleared by
+        # Use itself. Only a verified x1 stack permits that first click.
+        check = single_controller_available if reset and attempt == 1 else controller_amount_one
+        verified = check(slot, term)
+        if attempt == 2 and not verified and not halt():
+            # A caret or cursor can briefly obscure the reset amount.
+            held(.3)
+            verified = use_one(slot, term, halt) and use_lit()
+        if not verified:
+            say('WARN use_skipped term="%s" reason="quantity not confirmed"' % term)
+            return False
+        if not controller_description_matches(selected_description(), term):
+            say('WARN use_skipped term="%s" reason="selected item changed before Use"' % term)
+            return False
+        if biome_now() != before:
+            say('WARN use_skipped term="%s" reason="biome changed"' % term)
+            return False
+        if not inventory_click(at, halt):
+            if not halt():
+                say('WARN use_skipped term="%s" reason="Use click rejected"' % term)
+            return False
+        say('item_use_clicked term="%s" slot=%d attempt=%d' % (term, slot + 1, attempt))
+        current = await_biome_change(before, biome_now, halt)
+        if current or halt():
+            break
         if controller_on_cooldown(term):
             say('WARN item_use_cooldown term="%s"' % term)
             return False
-        current = await_biome_change(before, biome_now, halt)
+        if attempt == attempts:
+            current = await_biome_change(before, biome_now, halt)
     if current:
         say('item_use_confirmed term="%s" biome="%s"' % (term, current))
         return True
     if not halt():
-        say('WARN item_use_unconfirmed term="%s" attempts=1' % term)
+        say('WARN item_use_unconfirmed term="%s" attempts=%d' % (term, attempt))
     return False
 
 
@@ -1118,89 +1120,173 @@ def search_item(term, say, halt, wait, tries=SEARCH_TRIES):
     return None
 
 
-def until(check, first, most, wait):
-    """Wait `first`, then keep looking until check() holds or `most` seconds have gone."""
-    wait(first)
-    end = time.monotonic() + (most - first) * LIMIT
-    while not check():
-        if time.monotonic() >= end:
-            return False
-        wait(0.3)
-    return True
-
-
 OPEN_TRIES = 4           # cutscenes eat clicks up to 6 s
 OPEN_WAIT = 1.5
 
 
-_sees_windows = None     # Inventory misses count only at these sizes
-
-
-def _size_key():
-    size = window_size()
-    return '%dx%d' % size if size else ''
-
-
-def sees_windows():
-    global _sees_windows
-    if _sees_windows is None:
-        try:
-            saved = load_settings().get('sees_windows')
-            _sees_windows = set(saved) if isinstance(saved, list) else set()
-        except Exception:
-            _sees_windows = set()
-    return _size_key() in _sees_windows
-
-
-def window_seen():
-    if not inventory_open():
+def open_by_click(name, halted=stopped):
+    """Wait for the Inventory title before typing, even on a new screen size."""
+    if name != "inventory":
         return False
-    key = _size_key()
-    if key and not sees_windows():
-        _sees_windows.add(key)
-        try:
-            save_settings({'sees_windows': sorted(_sees_windows)})
-        except Exception:
-            pass
-    return True
-
-
-_side_open = None
-
-
-def open_by_click(name, halted=lambda: False):
-    """Click a side button until its window shows; one click is trusted where windows aren't recognised."""
-    global _side_open
-    if name == 'inventory' and inventory_open():
-        return True
-    close_inventory()
     for _ in range(OPEN_TRIES):
-        if halted() or not press_point(name, settle=0.4):
+        if halted():
             return False
-        if not window_seen():
-            paced(OPEN_WAIT)
-            if not window_seen():
-                continue
-        _side_open = name
-        return True
-    return False
+        current = storage_title()
+        if current:
+            return current == "Inventory" and not halted()
+        if halted() or not press_point(name, settle=.4):
+            return False
+        if not halted() and inventory_open():
+            return not halted()
+        paced(OPEN_WAIT)
+    return not halted() and inventory_open()
 
 
-def _grab_window():
-    return grab(client_box((0.0, 0.0, 1.0, 1.0)))
+def _small_potion_label(crop, pitch):
+    """Keep the separated L or XL on tiny potion cards in the same OCR row."""
+    from ocr import read_word
+
+    r, g, b = crop.astype(np.int16).transpose(2, 0, 1)
+    green = (g >= 80) & (g - r >= 25) & (g - b >= 25)
+    blue = (b >= 80) & (b - r >= 35) & (b - g >= 18)
+    if max(green.sum(), blue.sum()) < .005 * pitch ** 2:
+        return None
+    speed = blue.sum() > green.sum()
+    mask = blue if speed else green
+    rows = list(runs(np.flatnonzero(mask.any(axis=1)), 1))
+    if len(rows) != 2:
+        return ""
+    words = []
+    for top, bottom in rows:
+        # Ignore only the vertical frame. Include *all* ink across the row,
+        # even a disconnected glyph or a suffix of a different colour.
+        margin = max(1, round(.07 * pitch))
+        ink = crop[top:bottom + 1, margin:-margin].max(axis=(0, 2)) >= 48
+        cols = np.flatnonzero(ink)
+        if (not cols.size or cols[0] < 2 or cols[-1] >= len(ink) - 2
+                or top < 2 or bottom >= len(crop) - 2):
+            return ""
+        # Normalize the coloured ink against the translucent card. The same
+        # label otherwise changes with the world and weather behind it.
+        row = crop[top - 2:bottom + 3, margin + cols[0] - 1:margin + cols[-1] + 2, 2 if speed else 1]
+        row = np.maximum(row.astype(float) - np.percentile(row, 20), 0)
+        if not row.max():
+            return ""
+        row = cv2.cvtColor(np.rint(row * 135 / row.max()).astype(np.uint8), cv2.COLOR_GRAY2RGB)
+        # Preserve the tiny suffix strokes. Only the blue S needs smoothing
+        # to keep its two open loops from reading as a B.
+        method = cv2.INTER_LINEAR if speed and not words else cv2.INTER_NEAREST
+        readings = [read_word(cv2.resize(row, None, fx=k, fy=k, interpolation=method)).strip()
+                    for k in (3, 4)]
+        if not readings[0] or readings[0].casefold() != readings[1].casefold():
+            return ""
+        words.append(readings[0])
+
+    # A bright background at Flarg makes the rounded second 'o' read
+    # as 'a' at both scales. Keep the independent tier-width check below.
+    if words[1].casefold() == "potian":
+        words[1] = "Potion"
+    match = re.fullmatch(r'Potion(?: ?(XL|L))?', words[1], re.I | re.ASCII)
+    if words[0].casefold() != ('speed' if speed else 'lucky') or not match:
+        return ""
+    suffix = match[1]
+    parts = list(runs(cols, max(2, round(.04 * pitch))))
+    # A clipped OCR result must never turn a larger potion into a plain one.
+    if len(parts) != (2 if suffix else 1) or not .35 <= (parts[0][1] - parts[0][0] + 1) / pitch <= .46:
+        return ""
+    if suffix:
+        width = (parts[-1][1] - parts[-1][0] + 1) / pitch
+        lower, upper = (.05, .10) if len(suffix) == 1 else (.11, .20)
+        if not lower <= width <= upper:
+            return ""
+    return ' '.join(words)
 
 
-def item_label(rgb, centre, pitch):
+def _ranked_potion_label(crop, pitch, family):
+    """Read both words and count the I strokes separately on Haste/Fortune cards."""
+    from ocr import read_word
+
+    r, g, b = cv2.split(crop)
+    blue = family == "haste"
+    ink = cv2.subtract(b, r) if blue else cv2.subtract(g, cv2.max(r, b))
+    margin = max(1, round(.07 * pitch))
+    ink[:, :margin] = ink[:, -margin:] = 0
+    split = len(ink) // 2
+    if not split or ink.max() < 30:
+        return ""
+    # OCR may drop the entire suffix or report II as !l. Separate the word
+    # and numeral by their wider gap, then require a centered, complete row.
+    bottom = ink[split:]
+    cols = (bottom > max(12, .46 * bottom.max())).sum(axis=0)
+    parts = list(runs(np.flatnonzero(cols >= .016 * pitch), round(.043 * pitch)))
+    if len(parts) != 2:
+        return ""
+    (left, end), (start, right) = parts
+    if (not .37 <= (end - left + 1) / pitch <= .44
+            or abs(left + right + 1 - ink.shape[1]) > .035 * pitch):
+        return ""
+    bars = list(runs(np.flatnonzero(cols[start:right + 1] >= .055 * pitch), 1))
+    if (not 1 <= len(bars) <= 3
+            or any(not .01 <= (b - a + 1) / pitch <= .034 for a, b in bars)
+            or abs((right - start + 1) / pitch - (.042 * len(bars) - .021)) > .016
+            or any(not .025 <= (c - a) / pitch <= .056 for (a, _), (c, _) in zip(bars, bars[1:]))):
+        return ""
+    normalized = (ink.astype(float) * 195 / ink.max()).astype(np.uint8)
+
+    def word(row, scale=3):
+        rgb = cv2.cvtColor(row, cv2.COLOR_GRAY2RGB)
+        enlarged = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        return read_word(enlarged).strip().casefold()
+
+    names = ("haste", "hoste") if blue else ("fortune",)
+    if word(normalized[split:, :start - 1]) != "potion":
+        return ""
+    top = normalized[:split]
+    if word(top) not in names:
+        # A dim aura behind the name can look like a trailing digit.
+        foreground = np.where(top >= 42, top, 0)
+        if not any(word(foreground, k) in names for k in (3, 4)):
+            return ""
+    return family.title() + " Potion " + "I" * len(bars)
+
+
+def item_label(rgb, centre, pitch, *, term=None):
     """Read the name in a grid slot while excluding its count and frame."""
-    from ocr import read_lines
+    from ocr import read_lines, read_word
     x, y = map(round, centre)
     half_width = round(pitch * 0.46)
     above, below = round(pitch * 0.26), round(pitch * 0.24)
     crop = rgb[max(0, y - above):y + below, max(0, x - half_width):x + half_width]
     if not crop.size:
         return ""
+    ranked = term and RANKED_POTION.fullmatch(term)
+    if ranked:
+        return _ranked_potion_label(crop, pitch, ranked[1].lower())
+    if 48 <= pitch <= 90 and (term is None or re.fullmatch(r'(?:lucky|speed) potion(?: xl| l)?', term, re.I)):
+        label = _small_potion_label(crop, pitch)
+        if label is not None or term is not None:
+            return label or ""
     enlarged = cv2.resize(crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
-    return " ".join(read_lines(enlarged))
+    label = " ".join(read_lines(enlarged))
+    # The two-line recognizer confuses a and o on the Warp card. Require
+    # independent exact reads of both rows, including the absence of a tier.
+    if term and term.casefold() == "warp potion" and label.casefold() == "worp potion":
+        split = len(crop) // 2
+        top = read_word(crop[:split]).strip().casefold().rstrip(".")
+        bottom = read_word(crop[split:]).strip().casefold()
+        if (top, bottom) == ("warp", "potion"):
+            return "Warp Potion"
+    if term and term.casefold() == "rainy bottle" and label.casefold() in ("", "roiny bottle"):
+        # The two-line recognizer misses dim ink or confuses A with O. Read
+        # the rows separately, keeping their full widths and any suffix.
+        def row(part):
+            tile = cv2.resize(part, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
+            return read_word(tile).strip().casefold()
+
+        split = len(crop) // 2
+        if split and row(crop[:split]) == "rainy" and row(crop[split:]) == "bottle":
+            return "Rainy Bottle"
+    return label
 
 
 def item_key(text):
@@ -1219,33 +1305,29 @@ def controller_label_matches(label, term):
 
 
 def find_item(term):
-    """Verify the named controller, rejecting short matches and other variants."""
-    a, b = point_at('slot1'), point_at('slot2')
-    if a is None or b is None:
+    """Verify the full card name, including any potion rank or size."""
+    window = roblox_window()
+    if window is None:
         return None, []
-    left, top, _, _ = _window_rect()
-    rgb = _grab_window()
-    if not inventory_open(rgb):
+    a, b = point_at('slot1'), point_at('slot2')
+    # Searching for "Potion I" can return III and II ahead of I. Limit
+    # the extra slot to ranked potions, never expand controller searches.
+    third = point_at('slot3') if RANKED_POTION.fullmatch(term) else None
+    if a is None or b is None or roblox_window() != window:
+        return None, []
+    left, top = window.x, window.y
+    rgb = grab((left, top, left + window.width, top + window.height))
+    if (not isinstance(rgb, np.ndarray) or rgb.shape != (window.height, window.width, 3)
+            or not inventory_open(rgb) or roblox_window() != window):
         return None, ['no Inventory']
     pitch = math.hypot(b[0] - a[0], b[1] - a[1])
     spots = [(x - left, y - top) for x, y in (a, b)]
+    if third is not None:
+        spots.append((third[0] - left, third[1] - top))
     labels = []
     for slot, spot in enumerate(spots):
-        label = item_label(rgb, spot, pitch) if has_box(spot, rgb, pitch) else ""
+        label = item_label(rgb, spot, pitch, term=term) if inventory_signals.has_box(spot, rgb, pitch) else ""
         labels.append(label or "empty/unreadable")
         if controller_label_matches(label, term):
             return slot, labels
     return None, labels
-
-
-def has_box(centre, rgb, pitch):
-    """Is there an item box in this slot? At least three of its four corner marks are bright."""
-    x, y = int(centre[0]), int(centre[1])
-    a, b = int(0.30 * pitch), int(0.47 * pitch)
-    sq = rgb[max(0, y - b):y + b, max(0, x - b):x + b]
-    if sq.shape[0] < 2 * b or sq.shape[1] < 2 * b:
-        return False
-    lit = sq.max(-1) > 90
-    n = b - a
-    corners = [lit[:n, :n], lit[:n, -n:], lit[-n:, :n], lit[-n:, -n:]]
-    return sum(c.mean() >= 0.04 for c in corners) >= 3

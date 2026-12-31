@@ -9,6 +9,45 @@ import points
 
 
 class ControllerUseTests(unittest.TestCase):
+    def run_reset(self, term, *, amounts=(False, True), stack=True, cooldown=False,
+                  changes=(None, "WINDY"), descriptions=None):
+        desc = "somewhat flimsy according to" if term == game.SC else "fully functional regardless of"
+        with (
+            patch.object(game, "select_controller", return_value=True),
+            patch.object(game, "controller_amount_one", side_effect=amounts),
+            patch.object(game, "single_controller_available", return_value=stack),
+            patch.object(game, "inventory_shown", return_value=True),
+            patch.object(game, "use_lit", return_value=True),
+            patch.object(game, "selected_description", side_effect=descriptions or [desc, desc]),
+            patch.object(game, "inventory_click", return_value=True) as click,
+            patch.object(game, "await_biome_change", side_effect=changes),
+            patch.object(game, "controller_on_cooldown", return_value=cooldown),
+            patch.object(game, "held"),
+            patch.object(game, "tap") as key,
+            patch.object(points, "box", side_effect={"inventoryUseButton": (10, 10, 30, 30),
+                                                   "inventoryUseAmount": (1, 1, 9, 9)}.get),
+        ):
+            used = game.press_use(0, term, Mock(), lambda: "NORMAL", lambda: False)
+        key.assert_not_called()
+        self.assertTrue(all(call.args[0] == (15, 16) for call in click.call_args_list))
+        return used, click.call_count
+
+    def test_single_controller_resets_old_quantity_then_uses_exactly_once(self):
+        for term in (game.BR, game.SC):
+            with self.subTest(term=term):
+                self.assertEqual(self.run_reset(term), (True, 2))
+                self.assertEqual(self.run_reset(term, changes=["WINDY"]), (True, 1))
+                self.assertEqual(self.run_reset(term, cooldown=True), (False, 1))
+                self.assertEqual(self.run_reset(term, stack=False), (False, 0))
+                self.assertEqual(self.run_reset(term, amounts=[False, False, False]), (False, 1))
+                self.assertEqual(self.run_reset(term, amounts=[False, False, True]), (True, 2))
+                self.assertEqual(self.run_reset(term, changes=[None, None, None]), (False, 2))
+                self.assertEqual(self.run_reset(term, amounts=[True, True], changes=[None, None]), (False, 1))
+
+    def test_reset_does_not_authorize_another_item(self):
+        self.assertEqual(self.run_reset(game.BR, descriptions=["fully functional regardless of",
+                                                              "somewhat flimsy according to"]), (False, 1))
+
     def test_description_includes_end_of_biome_effect_at_1808x1018(self):
         boxes = {'inventoryUseAmount': (483, 532, 585, 562),
                  'inventoryUseButton': (592, 532, 694, 562)}

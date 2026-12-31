@@ -25,7 +25,7 @@ class LaunchTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.home),
-            "WAYLAND_DISPLAY": "wayland-7", "DISPLAY": ":1", "HYPRLAND_INSTANCE_SIGNATURE": "host-only"}))
+            "XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-7", "DISPLAY": ":1", "HYPRLAND_INSTANCE_SIGNATURE": "host-only"}))
         self.w = GameWindow()
         self.addCleanup(self.w.close)
         self.which = self.enterContext(patch("shutil.which", return_value="/usr/bin/fake"))
@@ -69,11 +69,11 @@ class LaunchTests(unittest.TestCase):
         self.assertNotIn("-geometry", self.popen.call_args.args[0])
 
     def test_scoped_x11_and_private_cookie(self):
-        env = self.w.open("sober", "1280x720")
+        env = self.w.open("nightcap", "1280x720")
         self.assertEqual(env["DISPLAY"], ":92")
         self.assertEqual(os.environ["DISPLAY"], ":1")
         self.assertEqual(env[PID_KEY], "7311")
-        self.assertEqual(env[CLIENT_KEY], "sober")
+        self.assertEqual(env[CLIENT_KEY], "nightcap")
         self.assertFalse({"WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"} & env.keys())
         auth = Path(env["XAUTHORITY"])
         self.assertEqual(auth.stat().st_mode & 0o777, 0o600)
@@ -138,24 +138,28 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(self.popen.call_count, 2)
         self.assertNotIn("kill", sum((a.args[0] for a in self.run.call_args_list), []))
 
-    def test_sober_no_server_by_default(self):
-        self.w.launch("sober", "1920x1080")
+    def test_nightcap_no_server_by_default(self):
+        self.w.launch("nightcap", "1920x1080")
         cmd = self.popen.call_args.args[0]
-        self.assertEqual(cmd[-1], CLIENTS["sober"])
-        self.assertFalse(any("roblox://" in arg or "MOCKTAIL_CLIENT" in arg for arg in cmd))
+        self.assertEqual(cmd[-1], CLIENTS["nightcap"])
+        self.assertFalse(any("roblox://" in arg for arg in cmd))
+        self.assertTrue(any("MOCKTAIL_CLIENT" in arg for arg in cmd))
         self.player.poll.return_value = 1
         self.assertFalse(self.w.running())
 
-    def test_sober_share_links_and_nightcap_requires_a_direct_link(self):
+    def test_nightcap_requires_a_direct_link(self):
         for value in (SHARE, SHARE.replace("share", "share-links")):
             with self.assertRaises(ValueError) as rejected:
                 self.w.launch("nightcap", "1600x900", value)
             self.assertIn("privateServerLinkCode", str(rejected.exception))
             self.assertNotIn("LOCAL_TEST_FIXTURE", str(rejected.exception))
         self.popen.assert_not_called()
-        self.w.launch("sober", "1280x720", SHARE)
-        command = self.popen.call_args.args[0]
-        self.assertEqual(command[-1], "roblox://navigation/share_links?code=LOCAL_TEST_FIXTURE&type=Server")
+
+    def test_retired_client_cannot_be_launched_in_the_background(self):
+        for method in (self.w.launch, self.w.open):
+            with self.assertRaises(ValueError):
+                method("sober", "1280x720")
+        self.popen.assert_not_called()
 
     def test_no_kill_or_second_launch_with_existing_client(self):
         for app_id in CLIENTS.values():
@@ -173,26 +177,27 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse(self.w.running() or self.server_file.parent.exists())
 
     def test_unsupported_client_size_or_service(self):
-        for client, size in (("app", "1280x720"), ("nightcap", "1x1"), ("sober", "--flag")):
+        for client, size in (("app", "1280x720"), ("nightcap", "1x1"), ("sober", "1280x720"), ("nightcap", "--flag")):
             with self.assertRaises(ValueError):
                 self.w.launch(client, size)
         self.which.return_value = None
         with self.assertRaises(RuntimeError):
-            self.w.launch("sober", "1280x720")
+            self.w.launch("nightcap", "1280x720")
         with self.assertRaises(RuntimeError):
-            self.w.open("sober", "1280x720")
+            self.w.open("nightcap", "1280x720")
         self.popen.assert_not_called()
 
     def test_link_must_stay_a_valid_private_server(self):
         for client in CLIENTS:
             self.assertEqual(private_server.game_uri(DIRECT, client),
                              "roblox://experiences/start?placeId=15532962292&linkCode=fake-only")
-        self.assertEqual(private_server.game_uri(SHARE, "sober"),
-                         private_server.game_uri(SHARE.replace("share", "share-links"), "sober"))
+        for url in (DIRECT, SHARE, SHARE.replace("share", "share-links")):
+            with self.assertRaises(ValueError):
+                private_server.game_uri(url, "sober")
         for bad in ("", "roblox://placeId=1", DIRECT.replace("15532962292", "52"),
                     SHARE.replace("roblox.com", "example.org"), SHARE.replace("Server", "Game"), SHARE + "&code=bad"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                self.w.launch("sober", "1280x720", bad)
+                self.w.launch("nightcap", "1280x720", bad)
         self.popen.assert_not_called()
 
 
@@ -295,7 +300,7 @@ class DisplayTests(unittest.TestCase):
         target = Window("0x123", 10, 20, 1280, 720, "nightcap")
         with patch.object(adapter, '_require_active', return_value=target), \
                 patch.object(adapter, 'require_foreground', return_value=target), \
-                patch('nested_desktop.xtest.fake_input') as send:
+                patch('x11_desktop.xtest.fake_input') as send:
             adapter.move(-100, 9999)
             send.assert_called_once_with(adapter._display, 6, root=adapter._root, x=12, y=737)
             adapter._root.warp_pointer.assert_not_called()
@@ -392,12 +397,12 @@ class DisplayTests(unittest.TestCase):
 
     def test_no_input_before_arm_and_no_actions_on_lost_focus(self):
         adapter = NestedDesktop()
-        with patch("linux_desktop.UInput") as device, patch("nested_desktop.xtest.fake_input") as xtest:
+        with patch("linux_desktop.UInput") as device, patch("x11_desktop.xtest.fake_input") as xtest:
             for operation in (lambda:adapter.move(1,1), lambda:adapter.click_at(1,1), lambda:adapter.relative(1,1),
                               lambda:adapter.button("left",True), lambda:adapter.scroll(1)):
                 with self.assertRaises(NotFocused):
                     operation()
-            game = Window("0x1", 0, 0, 1280, 720, "sober")
+            game = Window("0x1", 0, 0, 1280, 720, "nightcap")
             adapter._display = Mock()
             adapter._root = Mock()
             adapter._root.get_geometry.return_value = game

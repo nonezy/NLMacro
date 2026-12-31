@@ -21,7 +21,7 @@ from runtime_paths import VERSION
 
 ONE = "https://discord.com/api/webhooks/1000001/fixture_one"
 TWO = "https://discord.com/api/webhooks/2000002/fixture_two"
-INVITE = "https://www.roblox.com/share?code=LOCAL_TEST_FIXTURE&type=Server"
+INVITE = "https://www.roblox.com/games/15532962292?privateServerLinkCode=LOCAL_TEST_FIXTURE"
 
 
 def widgets(w):
@@ -48,11 +48,20 @@ def validate(w):
     w.update()
     w.update_idletasks()
     fields = app.fields
+    notes = [c for c in widgets(tabs) if isinstance(c, ttk.Label) and c.cget("style") == "Preview.TLabel"]
+    assert any("2496×1664" in c.cget("text") for c in notes)
+    assert any("Discord" in c.cget("text") for c in notes)
+    assert all(c.cget("text").startswith(tr("В разработке")) for c in notes)
+    fields["auto_pop"].set(True)
+    saved = next(c for c in notes if "Auto Pop" in c.cget("text"))
+    assert saved.grid_info()
+    fields["auto_pop"].set(False)
+    assert not saved.grid_info()
     bg = app.background
     bg.button.invoke()
     w.update()
-    assert bg.dialog.winfo_ismapped() and bg.client.get() == "Nightcap" and not bg.private.get()
-    assert bg.pick_client.instate(["readonly"]) and bg.pick_size.instate(["readonly"])
+    assert bg.dialog.winfo_ismapped() and not bg.private.get()
+    assert not hasattr(bg, "pick_client") and bg.pick_size.instate(["readonly"])
     assert bg.action.winfo_ismapped() and bg.dialog.winfo_width() <= 610
     assert INVITE not in bg.message.get()
     with patch("background_ui.GameWindow") as window:
@@ -65,12 +74,11 @@ def validate(w):
         window.return_value.running.return_value = True
         window.return_value.environment = {"DISPLAY": ":123"}
         bg.use_link.invoke()
-        bg.pick_client.current(1)
         bg.pick_size.set("1280x720")
         bg.action.invoke()
         assert app.start_button.instate(["disabled"])
         tick_until(w, lambda: not bg.busy)
-        window.return_value.launch.assert_called_with("sober", "1280x720", INVITE)
+        window.return_value.launch.assert_called_with("nightcap", "1280x720", INVITE)
         assert bg.host and bg.environment()["DISPLAY"] == ":123"
         assert all(c.instate(["disabled"]) for c in bg.direct)
         assert bg.use_link.instate(["disabled"]) and app.start_button.instate(["!disabled"])

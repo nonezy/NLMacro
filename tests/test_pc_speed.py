@@ -8,11 +8,13 @@ from unittest.mock import patch
 
 import app
 import desktop_config as config
+import event_crafting
 import fishing
 import game
 import memory_match
 import profiles
 import questboard
+import quest_routes
 
 
 class SpeedTests(TestCase):
@@ -30,9 +32,19 @@ class SpeedTests(TestCase):
                 fishing.nap(.25, halt)
                 self.assertAlmostEqual(wait.call_args.args[0], .25 * max(game.WAIT_FLOOR, 1 / value))
 
+    def test_action_speeds_restore_previous_values_on_failure(self):
+        game.set_pace(1.25)
+        with patch.object(game, "ACTION_SPEEDS", {"board": 2.0, "aura": .5}):
+            with game.action_pace("board"):
+                self.assertEqual((game.PACE, game.MOUSE_PACE, game.LIMIT), (.6, .5, 1))
+                with self.assertRaises(RuntimeError), game.action_pace("aura"):
+                    self.assertEqual((game.PACE, game.LIMIT), (2, 2))
+                    raise RuntimeError
+                self.assertEqual((game.PACE, game.LIMIT), (.6, 1))
+            self.assertEqual((game.PACE, game.MOUSE_PACE, game.LIMIT), (1.25, 1.25, 1.25))
+
     def test_pointer_travel_scales_once(self):
         with (patch.object(game, "move_path", return_value=[(1, 1), (2, 2), (3, 3)]),
-              patch.object(game.random, "uniform", return_value=1),
               patch.object(game, "cursor", return_value=(0, 0)),
               patch.object(game, "stopped", return_value=False),
               patch.object(game.desktop, "move"), patch.object(game, "_sleep") as pause):
@@ -66,14 +78,31 @@ class SpeedTests(TestCase):
             game.set_pace(1 / speed)
             with (patch.object(fishing.time, "perf_counter", side_effect=lambda: now),
                   patch.object(fishing.time, "sleep", side_effect=advance),
+                  patch.object(game.desktop, "require_foreground"),
                   patch.object(game, "down", side_effect=lambda key: events.append((now, key, True))),
                   patch.object(game, "up", side_effect=lambda key: events.append((now, key, False)))):
                 self.assertTrue(fishing.walk(route, lambda: False))
             return events
         routes = [fishing.TO_SHOP, fishing.TO_SHOP_FREE, fishing.TO_SPOT, fishing.TO_SPOT_FREE]
         for vip in (True, False):
-            routes.extend((memory_match.route(vip), questboard.board_route(vip)))
+            routes.extend((memory_match.route(vip), questboard.board_route(vip),
+                           event_crafting.route(vip), quest_routes.grail_route(vip)))
+            routes.extend(quest_routes.npc_route(npc, vip) for npc in ("Lime", "Stella", "Jake"))
         for route in routes:
+            held = set()
+            last_stamp = 0.
+            for stamp, action, key in route:
+                self.assertGreaterEqual(stamp, last_stamp)
+                self.assertIn(key, {"w", "a", "s", "d", " ", "left", "right"})
+                if action == "down":
+                    self.assertNotIn(key, held)
+                    held.add(key)
+                else:
+                    self.assertEqual(action, "up")
+                    self.assertIn(key, held)
+                    held.remove(key)
+                last_stamp = stamp
+            self.assertFalse(held)
             expected = replay(route, 1.)
             self.assertEqual(replay(route, .5), expected)
             self.assertEqual(replay(route, 2), expected)

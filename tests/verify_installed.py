@@ -20,8 +20,6 @@ def verify(image):
             env.pop(key, None)
         control = root / "rt/mmacro-linux/control.sock"
         control.parent.mkdir(mode=0o700, parents=True)
-        folder = data / "nlmacro"
-        launcher = folder / "nlmacro"
 
         def call(*args, expected=0):
             result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=40)
@@ -29,10 +27,24 @@ def verify(image):
             return result.stdout
 
         call(image, "--appimage-extract-and-run", "--install")
-        entry = (data / "applications/mmacro-linux.desktop").read_text()
+        # NL Setup uses a dedicated launcher and menu entry for each beta.
+        # Keep the older packaging check usable for the original beta as well.
+        entry_path = data / "applications/nlmacro-016-beta2.desktop"
+        if entry_path.is_file():
+            folder = data / "nlmacro-016-beta2"
+            launcher = folder / "nlmacro"
+        else:
+            entry_path = data / "applications/nlmacro-beta.desktop"
+            folder = data / "nlmacro-beta"
+            launcher = folder / "nlmacro-beta"
+        entry = entry_path.read_text()
         assert f'Exec="{launcher}" gui\n' in entry
         assert os.access(launcher, os.X_OK)
-        temp_files = set(tmp.iterdir())
+        # The AppImage runtime owns its extraction directory and lock after
+        # --install. Check the installed launcher against its own empty TMPDIR.
+        launcher_tmp = root / "launcher-temp"
+        launcher_tmp.mkdir()
+        env["TMPDIR"] = str(launcher_tmp)
         assert call(launcher, "--version").startswith("NLMacro ")
         call(launcher, "invalid", expected=2)
         assert not list(folder.glob(".run.*"))
@@ -56,7 +68,7 @@ def verify(image):
             assert session.returncode == 0 and b"WINDY" in output, (output, error)
             assert not control.exists()
             assert set(folder.glob(".run.*")) == {untouched}
-            assert set(tmp.iterdir()) == temp_files
+            assert not list(launcher_tmp.iterdir()), list(launcher_tmp.iterdir())
         finally:
             if session.poll() is None:
                 os.killpg(session.pid, signal.SIGTERM)

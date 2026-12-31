@@ -1,5 +1,6 @@
 """Filter new quest offers and collect completed rewards. Adapted from MMacro by Manas."""
 from dataclasses import dataclass
+from enum import Enum, auto
 import time
 
 import cv2
@@ -9,7 +10,10 @@ import fishing
 import game
 import ocr
 import points
+import proximity
 from desktop_config import QUEST_TITLES as TITLES
+from event_actions import message
+from grail_state import QUESTS as RESONANCE_BIOMES
 from localization import tr
 
 
@@ -22,11 +26,48 @@ BADGE_INTERVAL = 30
 KNOWN = {game.fold(name): (kind, name) for kind, names in TITLES.items() for name in names}
 
 
+class BoardState(Enum):
+    OPEN = auto()
+    EMPTY = auto()  # The game responds with a toast and leaves the board closed.
+
+
 @dataclass(frozen=True)
 class Paper:
     title: str
     kind: str | None
     action: str  # accept, claim or active (unlit Claim Rewards)
+
+    stars: int | None = None
+
+
+def read_stars(rgb):
+    """Count the centered row between the title and Objects, then verify its colour."""
+    height, width = rgb.shape[:2]
+    band = rgb[round(.157 * height):round(.206 * height), round(.35 * width):round(.65 * width)]
+    if not band.size:
+        return None
+    band = cv2.resize(band, (116, 30))
+    bright = (band.max(axis=2) > 160).astype(np.uint8)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(bright)
+    stars = sorted((x, y, w, h, area) for x, y, w, h, area in stats[1:] if area >= 10)
+    count = len(stars)
+    if not 1 <= count <= 5:
+        return None
+    for i, (x, y, w, h, area) in enumerate(stars):
+        expected = 58 + 17 * (i - (count - 1) / 2)
+        if (abs(x + w / 2 - expected) > 3 or abs(y + h / 2 - 15) > 3
+                or not (11 <= w <= 19 and 11 <= h <= 19 and 55 <= area <= 135)):
+            return None
+    red, green, blue = np.median(band[bright > 0], axis=0)
+    if count == 1:
+        valid = max(red, green, blue) - min(red, green, blue) < 35
+    elif count == 2:
+        valid = green > max(red, blue) + 35
+    elif count == 4:
+        valid = red > max(green, blue) + 60
+    else:
+        valid = blue > max(red, green) + 25
+    return count if valid else None
 
 
 def identify(title):
@@ -40,9 +81,11 @@ def identify(title):
 def panel_box(window):
     width = min(0.20 * window.width, 0.623 * 0.60 * window.height)
     height = width / 0.623
-    right = window.x + 0.98 * window.width
-    middle = window.y + window.height / 2
-    return int(right - width), int(middle - height / 2), int(right), int(middle + height / 2)
+    # Truncation after translation shifts the title crop on negative monitors.
+    right = 0.98 * window.width
+    middle = window.height / 2
+    return (window.x + int(right - width), window.y + int(middle - height / 2),
+            window.x + int(right), window.y + int(middle + height / 2))
 
 
 def read_panel(rgb):
@@ -126,7 +169,7 @@ def _parse_panel(rgb):
     # narrower crop excludes neighbouring text from the rejoin banner.
     label = game.fold(ocr.read_word(crop(.095, .915, .435, .975) if green else left))
     if label == game.fold("Accept") and green:
-        return Paper(title, kind, "accept")
+        return Paper(title, kind, "accept", read_stars(rgb))
     if label == game.fold("Claim Rewards"):
         lit = ((r > 200) & (g > 145) & (g - b > 75) & (r - b > 100)).mean() > .02
         return Paper(title, kind, "claim" if lit else "active")
@@ -138,15 +181,23 @@ def read_paper(window):
 
 
 def board_prompt():
-    words = ocr.read_lines(game.grab(game.client_box((.25, .31, .78, .70))))
-    return (any(game.fuzzy_same(word, "Quest Board") for word in words)
-            and any(game.fuzzy_same(word, "See Quests") for word in words))
+    rgb = game.grab(game.client_box((.25, .31, .78, .70)))
+    return proximity.prompt(rgb, "e", "Quest Board", "See Quests")
 
 
 def board_exit():
     # The translucent automatic rejoin notice can run through the word Exit.
     rgb = game.grab(game.client_box((.47, .853, .53, .887)))
     return game.fold(_white_text(rgb)) == "exit"
+
+
+def no_quests():
+    """The No Quests notification can sit above a coin notification."""
+    for y in (.772, .667, .562):
+        label = game.grab(game.client_box((.85, y - .013, .94, y + .013)))
+        if game.fold(_white_text(label)) == game.fold("No Quests"):
+            return True
+    return False
 
 
 def quests_button():
@@ -171,17 +222,24 @@ def badge():
     return .07 < red.mean() < .46 and red[:2].mean() < .15 and red[-2:].mean() < .15
 
 
+def quests_visible(window):
+    """Exclude the glowing aura name behind the translucent Quests banner."""
+    x = window.x + window.width // 2
+    y = window.y + window.height // 2 - round(.126 * window.width)
+    dx, dy = round(.032 * window.width), round(.008 * window.width)
+    rgb = game.grab((x - dx, y - dy, x + dx, y + dy))
+    return _white_text(rgb, 170).strip().casefold() == "quests"
+
+
 def clear_badge(window, halt):
     """An acceptance sets the same dot as a completion. Open Quests once to clear it."""
     box = quests_button()
     if not box or not badge() or halt():
         return
     at = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-    area = (window.x + round(.45 * window.width), window.y + window.height // 2 - round(.137 * window.width),
-            window.x + round(.55 * window.width), window.y + window.height // 2 - round(.115 * window.width))
 
     def shown():
-        return game.fold(ocr.read_word(game.grab(area))) == game.fold("Quests")
+        return quests_visible(window)
 
     if game.desktop.foreground() != window or not fishing.click_with_hover(at, halt, device_motion=True):
         return
@@ -210,8 +268,10 @@ def wait_paper(window, halt, *, previous=None, turned_from=None, timeout=4):
 
 def _click_action(window, paper, halt, *, dismiss_offer=False):
     x0, y0, x1, y1 = panel_box(window)
-    # Hover inside the right edge of Dismiss, clear of the letters read by OCR.
-    at = round(x0 + (.90 if dismiss_offer else .265) * (x1 - x0)), round(y0 + .945 * (y1 - y0))
+    # Claim Rewards fills the button width. Park just below the text so
+    # the hand does not hide a letter during the required second read.
+    row = .973 if paper.action == "claim" and not dismiss_offer else .945
+    at = round(x0 + (.90 if dismiss_offer else .265) * (x1 - x0)), round(y0 + row * (y1 - y0))
     game.move_to(*at, settle=.24, device_motion=True)
     if halt() or game.desktop.foreground() != window:
         return False
@@ -223,7 +283,7 @@ def _click_action(window, paper, halt, *, dismiss_offer=False):
 
 
 def dismiss(window, paper, halt, say):
-    """Dismiss only an identified new offer. Never retry an unconfirmed click."""
+    """None means a click was sent but no replacement appeared."""
     if paper.action != "accept" or paper.kind not in TITLES or halt():
         return False
     say(tr("Отклоняю квест · {title}", title=paper.title))
@@ -235,6 +295,8 @@ def dismiss(window, paper, halt, say):
     if result and result.title != paper.title:
         say(tr("Задание отклонено — {title}.", title=paper.title))
         return True
+    if result is None and not halt():
+        return None
     if not halt():
         say(tr("Доска не подтвердила действие с заданием «{title}».", title=paper.title))
     return False
@@ -244,7 +306,7 @@ def press(window, paper, halt, say):
     """Accept or claim via the left button and verify the resulting state."""
     if paper.action not in ("accept", "claim") or halt():
         return False
-    say(("Принимаю квест · " if paper.action == "accept" else "Забираю награду · ") + paper.title)
+    say(tr("Принимаю квест · {title}" if paper.action == "accept" else "Забираю награду · {title}", title=paper.title))
     if not _click_action(window, paper, halt):
         return False
     result = wait_paper(window, halt, previous=paper)
@@ -252,6 +314,8 @@ def press(window, paper, halt, say):
         ok = bool(result and result.title == paper.title and result.action in ("active", "claim"))
         message = "Задание принято — {title}."
     else:
+        if result is None and not halt():
+            return None  # The last claim may leave the same paper on screen.
         ok = bool(result and result.title != paper.title)
         message = "Награда получена — {title}."
     if ok:
@@ -259,6 +323,18 @@ def press(window, paper, halt, say):
     elif not halt():
         say(tr("Доска не подтвердила действие с заданием «{title}».", title=paper.title))
     return ok
+
+
+def invalid_quest(window):
+    # Red error body below Claim Rewards, separate from the toast title.
+    x, y = window.x + .805 * window.width, window.y + .802 * window.height
+    left, _, right, _ = panel_box(window)
+    scale = (right - left) / 362
+    box = (round(x - 10 * scale), round(y - 11 * scale),
+           round(x + 90 * scale), round(y + 11 * scale))
+    label = game.grab(box)
+    return (label.size and _red_ink(label).any()
+            and game.fuzzy_same(ocr.read_word(label), "Invalid quest", .93))
 
 
 def board_route(vip):
@@ -294,13 +370,20 @@ def turn_to_board(halt):
 
 
 def walk_to_board(vip, halt):
-    return (game.align_camera(halt) and fishing.nap(0.5, halt)
-            and fishing.walk(board_route(vip), halt) and fishing.nap(0.5, halt)
-            and turn_to_board(halt))
+    window = game.desktop.foreground()
+    if not window or halt() or not (game.align_camera(halt) and fishing.nap(.5, halt)
+            and fishing.walk(board_route(vip), halt) and fishing.nap(.5, halt)
+            and turn_to_board(halt)):
+        return False
+    # The camera turn can leave the pointer directly over the E glyph.
+    if halt() or game.desktop.foreground() != window:
+        return False
+    game.park_pointer(window)
+    return not halt() and game.desktop.foreground() == window
 
 
-def next_page(window, halt):
-    at = window.x + round(.709 * window.width), window.y + window.height // 2
+def next_page(window, halt, *, reverse=False):
+    at = window.x + round((.291 if reverse else .709) * window.width), window.y + window.height // 2
     # The paper turn is animated even on a fast PC. An old title can look
     # like the start of the next lap through the board.
     return (not halt() and game.desktop.foreground() == window and board_exit()
@@ -308,36 +391,76 @@ def next_page(window, halt):
 
 
 def after_turn(window, halt, title):
-    """A dropped or late arrow click cannot count as a full lap."""
+    """A single card stays in place on both arrows. Verify it again after both turns."""
     paper = wait_paper(window, halt, turned_from=title)
-    if paper is None and title and not halt() and game.desktop.foreground() == window:
-        current = read_paper(window)
-        if current and current.title == title and next_page(window, halt):
-            paper = wait_paper(window, halt, turned_from=title)
-    return paper
+    if paper or not title or halt() or game.desktop.foreground() != window:
+        return paper
+    current = read_paper(window)
+    if not current or current.title != title or not next_page(window, halt):
+        return None
+    paper = wait_paper(window, halt, turned_from=title, timeout=2.5)
+    if paper or halt() or game.desktop.foreground() != window:
+        return paper
+    # Never interpret a return via the left arrow as completing a forward lap.
+    if wait_paper(window, halt, timeout=1.5) != current or not next_page(window, halt, reverse=True):
+        return None
+    return current if wait_paper(window, halt, timeout=2) == current else None
 
 
-def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=None):
+def review(window, halt, say, picked, claim, record=None, *, skip=(), skip_stars=(), on_slots=None,
+           defer=None, on_resonance=None, on_delivery=None):
     """Count active papers on the board itself. The Quests menu can hide rows below the fold."""
     seen = {}
+    invalid_first = None
     previous = None
     for _ in range(MAX_PAGES):
         paper = after_turn(window, halt, previous)
         if paper is None:
             return False
         if paper.title in seen:
-            if paper.title != next(iter(seen)) or paper != seen[paper.title]:
+            if paper != seen[paper.title]:
                 return False
+            first = next(iter(seen.values()))
+            if paper != first:
+                # The initial panel can still show the last removed offer. Only
+                # forget it when the second card stayed put on BOTH arrows.
+                if (len(seen) != 2 or previous != paper.title
+                        or (first.action != "accept" and first != invalid_first)):
+                    return False
+                del seen[first.title]
             break
-        say(f"Квест · {paper.title} · {paper.action}")
+        rating = ""
+        if paper.action == "accept" and skip_stars:
+            rating = " · " + ("★" * paper.stars if paper.stars else tr("сложность не распознана"))
+        state = {"accept": "предложение", "active": "в работе", "claim": "доступна награда"}
+        say(tr("Квест · {title} · {state}{rating}", title=paper.title, state=tr(state[paper.action]), rating=rating))
         if claim and paper.action == "claim":
-            if not press(window, paper, halt, say):
+            claimed = press(window, paper, halt, say)
+            if claimed:
+                if record:
+                    record("claimed", 1, paper.title.partition(" #")[0] if paper.kind else "")
+                # Successful claims remove the paper and show the next one.
+                previous = None
+                continue
+            if halt() or game.desktop.foreground() != window:
                 return False
+            # A coin notification can cover the error. Never retry a claim or
+            # turn the page until the same unclaimed card is stable again.
+            invalid = invalid_quest(window)
+            if claimed is None and not seen and not invalid and recheck_empty(window, halt):
+                say(tr("Награда получена — {title}.", title=paper.title))
+                if record:
+                    record("claimed", 1, paper.title.partition(" #")[0] if paper.kind else "")
+                return BoardState.EMPTY
+            if wait_paper(window, halt, timeout=2) != paper:
+                return False
+            if invalid:
+                say(tr("Invalid quest · пропускаю {title} до следующего обхода.", title=paper.title))
+                if not seen:
+                    invalid_first = paper
             if record:
-                record("claimed", 1, paper.title.partition(" #")[0] if paper.kind else "")
-            # Claim removes the paper and shows its neighbour without an arrow press.
-            previous = None
-            continue
+                record("invalid_quest" if invalid else "claim_failed")
+            # Keep the refused card in the lap and in the occupied slot count.
         seen[paper.title] = paper
         if not next_page(window, halt):
             return False
@@ -348,9 +471,17 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
     active = sum(p.action != "accept" for p in seen.values())
     # Freeze the decisions after a complete lap. Never dismiss a replacement,
     # an unknown title, or a selected offer just because all slots are full.
-    offers = {p for p in seen.values() if p.action == "accept" and p.kind in TITLES}
-    wanted = {p for p in offers if p.kind in picked and p.title.partition(" #")[0] not in skip}
+    offers = {p for p in seen.values() if p.action == "accept" and p.kind in TITLES
+              and (not skip_stars or p.stars is not None)}
+    wanted = {p for p in offers if p.stars not in skip_stars and p.kind in picked
+              and p.title.partition(" #")[0] not in skip}
     unwanted = offers - wanted if picked else set()
+    # A temporarily blocked quest must stay on the board. In particular it
+    # must not join the permanent exclusions passed to dismiss().
+    if defer:
+        wanted = {p for p in wanted if p.kind != "resonance" or not defer(p)}
+    if on_resonance and any(p.kind == "resonance" and p.action == "active" for p in seen.values()):
+        on_resonance()
     say(tr("Занято мест на доске — {count} из {limit}.", count=active, limit=MAX_ACTIVE))
 
     def pending():
@@ -361,18 +492,31 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
         if not pending():
             break
         paper = after_turn(window, halt, previous)
-        if paper is None:
+        if paper is None or paper.title == previous:
             return False
         if paper in unwanted:
-            if not dismiss(window, paper, halt, say):
+            dismissed = dismiss(window, paper, halt, say)
+            if dismissed is None:
+                if len(seen) == 1 and recheck_empty(window, halt):
+                    say(tr("Задание отклонено — {title}.", title=paper.title))
+                    return BoardState.EMPTY
+                if not halt():
+                    say(tr("Доска не подтвердила действие с заданием «{title}».", title=paper.title))
+                return False
+            if not dismissed:
                 return False
             unwanted.remove(paper)
+            del seen[paper.title]
             # The next card is already on screen after a removal.
             previous = None
             continue
         if paper in wanted and active < MAX_ACTIVE:
             if not press(window, paper, halt, say):
                 return False
+            if paper.kind == "resonance" and on_resonance:
+                on_resonance()
+            if paper.kind == "delivery" and on_delivery:
+                on_delivery()
             if record:
                 record("accepted", 1, paper.title.partition(" #")[0])
             wanted.remove(paper)
@@ -388,19 +532,41 @@ def review(window, halt, say, picked, claim, record=None, *, skip=(), on_slots=N
     return complete
 
 
+def interact(window, halt):
+    """False if no input was sent, None if E was sent with an unknown result."""
+    if (halt() or not fishing._until(board_prompt, 3, halt) or halt()
+            or not board_prompt() or halt() or game.desktop.foreground() != window):
+        return False
+    game.tap("e", hold=.17)
+    for timeout in (1.5, 2.5):
+        paper = wait_paper(window, halt, timeout=timeout)
+        if halt() or game.desktop.foreground() != window:
+            return None
+        if paper or board_exit():
+            return BoardState.OPEN
+        if no_quests() and board_prompt() and not board_exit():
+            return BoardState.EMPTY
+    return None
+
+
+def recheck_empty(window, halt):
+    """Reopen once in place to verify a removal, never click Dismiss/Claim twice."""
+    return close_board(window, halt) and interact(window, halt) is BoardState.EMPTY
+
+
 def open_board(window, halt, vip, say):
     if not fishing.dismiss_catch_result(halt):
         if halt():
             return False
         raise RuntimeError(tr("Не удалось закрыть окно результата рыбалки."))
     if read_paper(window) and board_exit():
-        return True
+        return BoardState.OPEN
     if not fishing.close_aura_storage(halt):
         if halt():
             return False
         raise RuntimeError(tr("Не удалось закрыть окно перед походом к доске."))
     for attempt in (1, 2):
-        if halt():
+        if halt() or game.desktop.foreground() != window:
             return False
         say(tr("Иду к доске квестов. Попытка {attempt} из 2.", attempt=attempt))
         if (not fishing.respawn(halt) or not game.handle_daily_rewards(halt, say)
@@ -413,30 +579,58 @@ def open_board(window, halt, vip, say):
             if halt():
                 return False
             raise RuntimeError(tr("Не удалось закрыть окно результата рыбалки."))
-        for _ in range(2):
-            if not fishing._until(board_prompt, 3, halt) or halt():
-                break
-            game.tap("e", hold=.17)
-            if wait_paper(window, halt) is not None or (not halt() and board_exit()):
-                return True
+        state = interact(window, halt)
+        if state:
+            return state
+        if halt() or game.desktop.foreground() != window:
+            return False
+        if state is None:
+            raise game.DialogError(message("Доска · после E не удалось подтвердить открытие. Проверь игру.",
+                                           "Quest Board · could not verify the result of pressing E. Check the game."))
+        say(message("Доска · после прыжка не вижу подсказку E (Quest Board, See Quests).",
+                    "Quest Board · no E prompt after the jump (Quest Board, See Quests)."))
     return False
 
 
 def close_board(window, halt):
-    if halt() or game.desktop.foreground() != window:
-        return False
-    if not board_exit():
-        return read_paper(window) is None and board_prompt()
+    def focused():
+        return not halt() and game.desktop.foreground() == window
+
+    def closed():
+        try:
+            return focused() and not board_exit() and read_paper(window) is None
+        except game.NotFocused:
+            return False
+
+    def exit_visible():
+        # None means the state is still ambiguous during a focus change or animation.
+        try:
+            if focused():
+                if board_exit():
+                    return True
+                if read_paper(window) is None and board_prompt():
+                    return False
+        except game.NotFocused:
+            pass
+        return None
+
     at = window.x + window.width // 2, window.y + round(.87 * window.height)
     for attempt in range(2):
-        if attempt and (halt() or game.desktop.foreground() != window or read_paper(window) is None or not board_exit()):
+        visible = exit_visible()
+        if visible is None:
+            if halt() or not fishing._until(lambda: exit_visible() is not None, 3, halt):
+                return False
+            visible = exit_visible()
+        if visible is not True:
+            return visible is False
+        if not focused() or (attempt and read_paper(window) is None):
             return False
         if not fishing.click_with_hover(at, halt, device_motion=True):
             # A rejected cursor position sent no click. Revalidate before retrying.
             continue
         if not fishing.wait_seconds(game.LIMIT, halt):
             return False
-        if fishing._until(lambda: not board_exit() and read_paper(window) is None, 2, halt):
+        if fishing._until(closed, 2, halt):
             return True
     return False
 
@@ -444,16 +638,43 @@ def close_board(window, halt):
 class QuestBoard:
     activity = "board"
 
-    def __init__(self, vip, picked, claim, *, record=None, skip=(), on_slots=None):
+    def __init__(self, vip, picked, claim, *, record=None, skip=(), skip_stars=(), on_slots=None,
+                 grail=None, on_resonance=None, on_delivery=None):
         self.vip = vip
         self.record = record
         self.on_slots = on_slots
         self.picked = frozenset(picked)
         self.skip = frozenset(skip)
+        self.skip_stars = frozenset(skip_stars)
         self.claim = claim
-        self.next_visit = 0.0
+        self.grail = grail
+        self.on_resonance = on_resonance
+        self.on_delivery = on_delivery
+        self.deferred = set()
+        self._next_visit = 0.0
         self.check_badge_at = 0.0
         self.had_badge = False
+
+    @property
+    def next_visit(self):
+        # A later offering may extend the whole effect. Never cache the old
+        # expiry, and still permit normal visits to claim other rewards.
+        if self.deferred:
+            if not self.deferred <= self.grail.active:
+                return 0.
+            return min(self._next_visit, self.grail.until)
+        return self._next_visit
+
+    @next_visit.setter
+    def next_visit(self, value):
+        self._next_visit = value
+
+    def _defer(self, paper):
+        biome = RESONANCE_BIOMES.get(paper.title.partition(" #")[0])
+        if self.grail is None or biome not in self.grail.active:
+            return False
+        self.deferred.add(biome)
+        return True
 
     def due(self):
         now = time.monotonic()
@@ -466,21 +687,44 @@ class QuestBoard:
         return now >= self.next_visit
 
     def visit(self, halt, say):
+        self.outcome = None
         window = game.desktop.require_foreground()
+        self.deferred.clear()
         complete = False
-        if open_board(window, halt, self.vip, say):
-            say("Доска квестов открыта")
-            complete = review(window, halt, say, self.picked, self.claim, self.record, skip=self.skip,
-                              on_slots=self.on_slots)
-            if not halt() and not close_board(window, halt):
+        state = open_board(window, halt, self.vip, say)
+        if state and state is not BoardState.EMPTY:
+            say(tr("Доска квестов открыта"))
+            result = review(window, halt, say, self.picked, self.claim, self.record, skip=self.skip,
+                            skip_stars=self.skip_stars, on_slots=self.on_slots, defer=self._defer,
+                            on_resonance=self.on_resonance, on_delivery=self.on_delivery)
+            if result is BoardState.EMPTY:
+                state = BoardState.EMPTY
+            complete = bool(result)
+        if state is BoardState.EMPTY:
+            say(tr("На доске нет заданий."))
+            complete = True
+            if self.on_slots:
+                self.on_slots(0)
+        elif state:
+            if not halt() and not close_board(window, halt) and not halt():
+                if self.record:
+                    self.record("board_failed")
                 raise game.DialogError(tr("Не удалось подтвердить закрытие доски квестов."))
             if self.claim and complete and not halt():
                 clear_badge(window, halt)
         if not halt():
-            if complete and self.record:
-                self.record("board")
+            self.outcome = "done" if complete else None
+            if self.record:
+                self.record("board" if complete else "board_failed")
+            if not complete:
+                self.deferred.clear()
             self.next_visit = time.monotonic() + (VISIT_INTERVAL if complete else RETRY_INTERVAL)
             self.check_badge_at = time.monotonic() + BADGE_INTERVAL if complete else self.next_visit
             self.had_badge = self.claim and badge()
-            say(tr("Доска проверена. Следующий визит через час.") if complete else
-                tr("Не удалось проверить всю доску. Повторю через 15 минут."))
+            if self.deferred:
+                say(message("Resonance · оставляю на доске до окончания эффекта",
+                            "Resonance · leaving on the board until the buff expires")
+                    + " · " + ", ".join(sorted(self.deferred)))
+            else:
+                say(tr("Доска проверена. Следующий визит через час.") if complete else
+                    tr("Не удалось проверить всю доску. Повторю через 15 минут."))
