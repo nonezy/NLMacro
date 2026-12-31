@@ -18,6 +18,8 @@
 
 [Get the 0.2.1 release](https://github.com/nonezy/NLMacro/releases/tag/v0.2.1) for Linux x86-64. The AppImage includes NLMacro and NL Setup. This version supports **Nightcap only**.
 
+> **Sober support has ended and won’t return.** Some features the macro relies on are unreliable in Sober. Please use Nightcap.
+
 ## What’s new in 0.2.1
 
 - **Biome Selector.** During XMAS, enable **Biomes → Winter mode · start from SNOWY**, remove the SNOWY hold and take SNOWY out of the target list. Turn winter mode off after the event. This patch fixes confirmation detection and cooldown timing.
