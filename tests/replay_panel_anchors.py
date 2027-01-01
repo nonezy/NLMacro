@@ -64,11 +64,15 @@ PC = {
 }
 UI_STAGES = {
     "Инвентарь · предметы открыты": ITEMS,
+    "Inventory · Items tab opened": ITEMS,
     "aura_storage_open": REGULAR,
     "Flarg · магазин открыт": SELL,
     "Flarg · вкладка продажи открыта": SELL,
+    "Flarg · shop opened": SELL,
+    "Flarg · Sell tab opened": SELL,
     "WARN sell_tab_unverified": SELL,  # visible, regardless of tab state
     "Окно результата рыбалки · catch": None,
+    "Fishing result · catch": None,
     "Cast confirmed. Waiting for a bite.": None,
     "Доска квестов открыта": None,
 }

@@ -81,6 +81,20 @@ class DetectionTests(TestCase):
             self.assertEqual(mm.cooldown_text(image, "02h 27m Left"), 8820)
             self.assertEqual(mm.cooldown_text(image, "45m 10s Left"), 2710)
 
+    def test_whole_hours_with_seconds_instead_of_zero_minutes(self):
+        image = np.zeros((160, 480, 3), np.uint8)
+        # At 09:00:06 Sol's RNG omits the minute field. The small crop
+        # sometimes confuses the final s with 5, but the full bar shows s.
+        with patch.object(mm.ocr, "read_word", return_value="09h065") as word:
+            self.assertEqual(mm.cooldown_text(image, "AvoilobleofterO9h06sLeft"), 32406)
+            self.assertEqual(mm.cooldown_text(image, "Available after O9h O5s Left"), 32405)
+            word.return_value = "09h02s"
+            self.assertEqual(mm.cooldown_text(image, "Available after"), 32402)
+            word.return_value = "?"
+            for text in ("09h 60s Left", "12h 01s Left", "09h 05stuff", "09h 025", "09h ?2s Left"):
+                with self.subTest(text=text):
+                    self.assertIsNone(mm.cooldown_text(image, text))
+
     def test_title_alone_never_confirms_the_e_prompt(self):
         sign = ("memorymotch", 836, 245)
         label = ("memorymatch", 860, 511)
@@ -332,7 +346,7 @@ class SolverTests(TestCase):
             self.assertFalse(task.due())
 
     def test_hourly_fallback_respects_a_confirmed_long_timer(self):
-        for state, delay in ((mm.UNREADABLE_TIMER, 3600), (3600, 3660), (43200, 43260)):
+        for state, delay in ((mm.UNREADABLE_TIMER, 3600), (3600, 3660), (32406, 32466), (43200, 43260)):
             task = mm.MemoryMatch(True)
             with (self.subTest(state=state), patch.object(game.desktop, "require_foreground", return_value=W),
                   patch.object(fishing, "nap", return_value=True),

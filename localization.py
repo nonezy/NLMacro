@@ -17,6 +17,26 @@ def tr(message, **values):
 
 
 ENGLISH = {
+    "Катсцена · жду возвращения интерфейса.": "Cutscene · waiting for the game controls.",
+    "Катсцена · интерфейс вернулся. Проверяю действие заново.":
+        "Cutscene · controls are back. Checking the action again.",
+    "После катсцены интерфейс не вернулся. Ввод остановлен.":
+        "The controls did not return after the cutscene. Input stopped.",
+    "Инвентарь · предметы открыты": "Inventory · Items tab opened",
+    "Поиск предмета · {term}": "Item search · {term}",
+    "{term} · следующая проверка через {seconds} с.": "{term} · checking again in {seconds} s.",
+    "Anti-AFK · прыжок": "Anti-AFK · jump",
+    "Этап · {stage}": "Stage · {stage}",
+    "Поклёвка · вываживание": "Bite · reeling in",
+    "Окно результата рыбалки · {state}": "Fishing result · {state}",
+    "Flarg · магазин открыт": "Flarg · shop opened",
+    "Flarg · вкладка продажи открыта": "Flarg · Sell tab opened",
+    "Flarg · продажа группы {done}": "Flarg · sold group {done}",
+    "Flarg · магазин закрыт": "Flarg · shop closed",
+    "Режим наблюдения не управляет игрой. Нажми Play вручную.":
+        "Monitor mode does not control the game. Press Play manually.",
+    "Настройки повреждены. Автоматические действия отключены. Проверь и сохрани настройки перед запуском.":
+        "Damaged settings. Automatic actions are off. Review and save your settings before starting.",
     "Уведомления об аурах": "Aura alerts",
     "Экономичный режим": "Power saving",
     "Лимит FPS в фоне": "Background FPS cap",
@@ -103,6 +123,8 @@ ENGLISH = {
     "Клиент": "Client",
     "Размер окна": "Window size",
     "Войти по ссылке из «Уведомлений»": "Join via the link in Notifications",
+    "Auto Rejoin выключен. Для возврата на приватный сервер укажи прямую ссылку с privateServerLinkCode.":
+        "Auto Rejoin is off. Enter a direct link with privateServerLinkCode to rejoin your private server.",
     "Для Nightcap нужна прямая ссылка с privateServerLinkCode. "
     "Сними галочку и выбери приватный сервер в игре через Servers.":
         "Nightcap requires a direct link with privateServerLinkCode. "
@@ -152,6 +174,7 @@ ENGLISH = {
     "Иду к Flarg": "Heading to Flarg",
     "Возвращаюсь на спавн": "Returning to spawn",
     "Жду следующего действия": "Waiting for the next action",
+    "Неизвестная аура": "Unknown aura",
     "Сеанс завершён": "Session ended",
     "Сейчас": "Now",
     "В очереди": "Queued",

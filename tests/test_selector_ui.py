@@ -41,6 +41,23 @@ def screen(img, target, prompt):
 
 
 class SelectorUI(TestCase):
+    def test_close_requires_the_framed_x_aligned_with_the_title(self):
+        img = np.zeros((300, 600, 3), np.uint8)
+        title = (105, 48, 293, 69)
+        # One-character words can be absent from the full-frame text boxes.
+        expected = (540, 82, 571, 113)
+        def close():
+            return labels.selector_close(img, title, expected, (20, 40), None)
+
+        self.assertIsNone(close())
+        cv2.rectangle(img, (520, 42), (550, 72), (95, 168, 248), 1)
+        draw(img, "X", 528, 66, (95, 168, 248), .75)
+        self.assertEqual(close(), (540, 82, 571, 113))
+        self.assertIsNone(labels.selector_close(img, title, expected, (20, 60), None))
+        img[44:71, 522:549] = 0
+        draw(img, "Y", 528, 66, (95, 168, 248), .75)
+        self.assertIsNone(close())
+
     def test_shared_drive_colour_and_ready_footer_with_real_ocr(self):
         for name, ink in ((HEAVEN, GOLD), (VOID, WHITE),
                           ("Infernal Flame Drive", (255, 55, 55)),

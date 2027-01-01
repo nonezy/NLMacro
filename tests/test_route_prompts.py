@@ -1041,6 +1041,48 @@ class PromptRecognition(TestCase):
         wide, narrow = self.lines.call_args_list
         self.assertLess(narrow.args[0].shape[1], wide.args[0].shape[1])
 
+    def test_wind_prompt_excludes_aura_beside_panel_but_reads_the_full_offer(self):
+        label = ["x1 Wind essence required", "Offer"]
+        with patch.object(qa.proximity, "keys", return_value=[(40, 44, 30)]):
+            # The nameplate sticks out past the right edge of the Wind panel.
+            self.rgb[:, 245:268] = (105, 125, 240)
+            self.lines.side_effect = lambda crop: label + (["us"] if crop.any() else [])
+            self.assertTrue(qa._offer_prompt(self.rgb, vip=True))
+            self.assertTrue(qa._offer_prompt(self.rgb, "Wind Essence", vip=True))
+            self.assertFalse(qa._offer_prompt(self.rgb, "Icicle", vip=True))
+            self.lines.side_effect = None
+            for invalid in (["x2 Wind essence required", "Offer"],
+                            ["x1 Wind essence requir", "Offer"],
+                            ["x1 Wind essence required", "Offer all"],
+                            [*label, "Buy"]):
+                self.lines.return_value = invalid
+                self.assertFalse(qa._offer_prompt(self.rgb, "Wind Essence", vip=True))
+                self.assertFalse(qa._offer_prompt(self.rgb))
+
+    def test_rainy_prompt_rereads_all_rows_when_nameplate_overlaps_the_side(self):
+        label = ["x1 Rainy", "Bottle required", "Offer"]
+        with patch.object(qa.proximity, "keys", return_value=[(40, 44, 30)]):
+            self.rgb[:, 232:268] = (105, 125, 240)
+            self.lines.side_effect = lambda crop: ["x1 RainyE", "Bottle required", "name", "Offer"] if (
+                crop.any()) else label
+            self.assertTrue(qa._offer_prompt(self.rgb, vip=True))
+            self.assertTrue(qa._offer_prompt(self.rgb, "Rainy Bottle", vip=True))
+            self.assertFalse(qa._offer_prompt(self.rgb, "Wind Essence", vip=True))
+            for tail in ("Offer all", "Off", "Exit"):
+                label[2] = tail
+                self.assertFalse(qa._offer_prompt(self.rgb, "Rainy Bottle", vip=True))
+                self.assertFalse(qa._offer_prompt(self.rgb, vip=True))
+
+    def test_hell_offer_needs_an_exact_reread_without_the_overlapping_rarity(self):
+        with patch.object(qa.proximity, "keys", return_value=[(40, 44, 30)]):
+            self.rgb[:, 244:268] = 255
+            label = ["x1 Eternal Flame required", "Offer"]
+            self.lines.side_effect = lambda crop: [*label, "70,000"] if crop.any() else label
+            self.assertTrue(qa._offer_prompt(self.rgb, vip=True))
+            self.assertTrue(qa._offer_prompt(self.rgb, "Eternal Flame", vip=True))
+            label[0] = "x2 Eternal Flame required"
+            self.assertFalse(qa._offer_prompt(self.rgb, "Eternal Flame", vip=True))
+
     def test_icicle_recheck_excludes_rim_behind_the_title_only(self):
         # The dark edge behind the rightmost five pixels of the top row
         # can turn into an extra period. Still read the entire action row.

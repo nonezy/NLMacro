@@ -977,7 +977,7 @@
       );
     const {fish, target, part} = saleProgress(live);
     const schedule = () =>
-      ["board", "memory", "br", "sc"]
+      ["board", "memory", "br", "sc", "selector"]
         .map(
           (k, i) =>
             "<div>" +
@@ -986,6 +986,7 @@
               "Memory Match",
               "Biome Randomizer",
               "Strange Controller",
+              "Biome Selector",
             ][i] +
             '<span data-clock="' + k + '">' +
             esc(live.clocks[k] || "—") +

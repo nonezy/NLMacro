@@ -85,7 +85,7 @@ def exercise(server):
         notifier.emit_connection("waiting")
         notifier.emit_connection("waiting")
         notifier.record_activity("rejoin", 1, "")
-        notifier.record_activity("catch", 25, "")
+        notifier.record_activity("caught", 25, "")
         notifier.emit_status(False)
     finally:
         notifier.close()
@@ -97,6 +97,8 @@ def exercise(server):
     for path in ("/one", "/two"):
         records = [decode(h, data) for h, data in server.delivered[path]]
         seen = [record["embeds"][0]["title"] for record, _ in records]
+        summary = records[seen.index("Session summary")][0]["embeds"][0]["description"]
+        assert "Caught · 25   Lost · 0" in summary
         assert len(records) == 10 and seen[1:6] == [
             "Biome Ended: NORMAL", "Biome Started: WINDY", "Biome Ended: WINDY",
             "Biome Started: UNKNOWN", "Merchant Arrived: Jester"], seen

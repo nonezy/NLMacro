@@ -112,6 +112,15 @@ def merchant_panel():
     return None
 
 
+def merchant_close_hover(view):
+    """Revalidate the visible X after the pointer crosses the corner below it."""
+    def confirm(image):
+        if merchant_layout.same_close(image, view.regions):
+            return view.regions
+
+    return _read_panel(confirm) if game.roblox_window() == view.window else None
+
+
 def buy_page():
     def fields(rgb):
         boxes = buy_layout.locate(rgb)
@@ -279,6 +288,10 @@ def centre(name):
                 return x, y
     if game.roblox_window() != window:
         return None
+    if name == "fishingShopSellAllButton":
+        # The hand cursor can cover the middle of "Sell All" during the second
+        # OCR check. Stay inside the button and respect a saved point above.
+        return l + round((r-l)*.87), t + round((b-t)*.78)
     return (l+r)//2, (t+b)//2
 
 

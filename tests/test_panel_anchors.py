@@ -105,6 +105,18 @@ class TestPanelAnchors(unittest.TestCase):
         image[78:105, 72:107] = 0
         self.assertIsNone(locate(ICON, image, expected))
 
+    def test_inventory_over_a_light_beam_needs_the_same_glyph_at_both_levels(self):
+        image = icon()
+        image[image > 0] = 198
+        image[58:63, 58:61] = 172
+        expected = (40, 40, 120, 120)
+        self.assertIsNotNone(locate(ICON, image, expected))
+        image[58:63, 58:61] = 187
+        self.assertIsNone(locate(ICON, image, expected))
+        image[58:63, 58:61] = 172
+        image[78:105, 72:107] = 0
+        self.assertIsNone(locate(ICON, image, expected))
+
     def test_unsupported_crops(self):
         image = icon()
         expected = (40, 40, 120, 120)

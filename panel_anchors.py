@@ -237,6 +237,13 @@ def locate(key, rgb, expected):
         # can join the book to its top stroke. Recheck the same geometry
         # in brighter ink regardless of the surrounding pixels.
         best = max(_icon(gray, *shape, threshold=202), key=lambda hit: hit[3], default=None)
+    if best is None and key == _ICON:
+        # A bright band behind the sidebar can join the stroke at 162
+        # while the frame fades below 202. Require one consistent glyph.
+        low, high = (list(_icon(gray, *shape, threshold=level)) for level in (180, 190))
+        if (len(low) == len(high) == 1 and abs(low[0][2] - high[0][2]) <= .05
+                and math.dist(low[0][:2], high[0][:2]) <= 1.5):
+            best = low[0]
     if best is None:
         return None
     x, y, scale, confidence = best

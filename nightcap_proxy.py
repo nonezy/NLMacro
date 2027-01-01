@@ -27,7 +27,16 @@ def check_udp(port):
             if reply.read(2) != b"\x05\x00":
                 raise ValueError(tr("Нужен локальный SOCKS5 без авторизации."))
             connection.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
-            if not reply.read(4).startswith(b"\x05\x00\x00"):
+            header = reply.read(4)
+            if len(header) != 4 or header[:3] != b"\x05\x00\x00":
+                raise ValueError(tr("Локальный SOCKS5 не принимает игровой UDP (UDP ASSOCIATE)."))
+            # The association only exists with a full relay address and
+            # a non-zero UDP port, even when the status byte was success.
+            size = {1: 4, 4: 16}.get(header[3], 0)
+            if header[3] == 3:
+                size = int.from_bytes(reply.read(1), "big")
+            relay = reply.read(size + 2)
+            if not size or len(relay) != size + 2 or relay[-2:] == b"\x00\x00":
                 raise ValueError(tr("Локальный SOCKS5 не принимает игровой UDP (UDP ASSOCIATE)."))
     except OSError as error:
         raise ValueError(tr("Локальный SOCKS5 на 127.0.0.1:{port} не ответил.", port=port)) from error

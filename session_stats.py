@@ -15,7 +15,7 @@ from biome_names import HISTORICAL_BIOMES, KNOWN_BIOMES
 from desktop_config import MERCHANT_NOTICES, PACE_ACTIONS, QUEST_NAMES
 from localization import language, tr
 
-from season import AURA_FLOORS, SUFFIX
+from season import AURA_FLOORS, ITEM_ACTIONS, QUEST_ACTIONS, SUFFIX
 FILENAME = f"stats-{SUFFIX}.sqlite3"
 READ_ERRORS = (OSError, sqlite3.Error, TypeError, ValueError, OverflowError)
 PERIODS = {"last": "Последний сеанс", "hour": "Последний час", "today": "Сегодня",
@@ -36,13 +36,41 @@ def ignore(*_args):
     pass
 
 
-PROFILE = re.compile(r"(?:Fishing|Quests|Memory|Anti-AFK|Monitor|Sell|Board|Mixed)-[0-9a-f]{10}")
+PROFILE = re.compile(r"(?:Fishing|Quests|Memory|Anti-AFK|Monitor|Sell|Board|Mixed|Controllers|Rewards|Items)-[0-9a-f]{10}")
+
+
+def _active_rules(args):
+    """Use only validated game options. Omit disabled plans, account data and free text."""
+    options = vars(args)
+    if options.get("daily_rewards") is True:
+        yield "daily_rewards"
+    if options.get("memory_match") and options.get("memory_skip"):
+        from memory_rewards import parse
+        yield "memory", sorted(parse(options["memory_skip"]))
+    if options.get("auto_selector") and options.get("selector_schedule"):
+        from biome_selector import schedule
+        yield "selector", schedule(options)
+    if any(options.get(key) for key in ITEM_ACTIONS):
+        from event_actions import _plan
+        pop, craft, buy = _plan(options)
+        yield "items", sorted(pop.items()), craft, sorted(buy.items()), bool(craft and options.get("craft_route"))
+    if options.get("auto_chalice"):
+        from biome_names import base_biome
+        from quest_actions import validate
+        validate(options)
+        yield "chalice", sorted({base_biome(b.strip()) for b in options["chalice_biomes"].split(",")})
+    if options.get("auto_chalice") or options.get("auto_resonance"):
+        yield "grail", options.get("grail_check_inventory") is True, options.get("grail_vip_checks") is True
 
 
 def profile_key(args):
     """Compare equivalent runs without recording profile names or configuration strings."""
-    modes = [name for name, flag in (("Fishing", "fishing"), ("Quests", "quest_board"),
-                                     ("Memory", "memory_match")) if getattr(args, flag, False)]
+    modes = [name for name, flags in (
+        ("Fishing", ("fishing",)), ("Quests", ("quest_board", "claim_quests", *QUEST_ACTIONS)),
+        ("Memory", ("memory_match",)), ("Items", ITEM_ACTIONS),
+        ("Controllers", ("biome_randomizer", "strange_controller", "auto_selector")),
+        ("Rewards", ("daily_rewards",)),
+    ) if any(getattr(args, flag, False) for flag in flags)]
     mode = "Mixed" if len(modes) > 1 else modes[0] if modes else (
         "Anti-AFK" if getattr(args, "anti_afk", False) else "Monitor")
     action = getattr(args, "scenario_action", "timed")
@@ -56,6 +84,11 @@ def profile_key(args):
         "auto_delivery", "auto_resonance", "auto_chalice", "merchant_buy", "auto_pop",
         "merchant_auto", "aura_floor"))
     inputs = [v if type(v) in (int, bool) else None for v in values]
+    try:
+        inputs.extend(_active_rules(args))
+    except (ValueError, TypeError, KeyError):
+        # A partial profile in diagnostics must never abort recording.
+        inputs.append("invalid-plan")
     if getattr(args, "merchant_expchat", False) is True:
         inputs.append("merchant_expchat")
     if getattr(args, "auto_selector", False) and getattr(args, "selector_snowy", False) is True:

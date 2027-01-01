@@ -94,6 +94,10 @@ class RobloxSession:
                 return replace(self, account_tag=token)
         if self.job and not self.accepted and line.startswith(_ACCEPT):
             return replace(self, accepted=True)
+        if self.ready and in_menu and line.startswith("[FLog::CreatorOutput] [BloxstrapRPC]"):
+            # Returning to the menu revokes the previous admission, including
+            # when a later join is read in the same poll.
+            return self.disconnected(prefix)
         if self.accepted and not self.ready and line.startswith("[FLog::CreatorOutput] [BloxstrapRPC]"):
             if in_game:
                 pauses = ()

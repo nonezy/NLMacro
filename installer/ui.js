@@ -450,7 +450,21 @@ function news() {
       release.version.replace("-beta-", " Beta ") + " • In development · fishing at 2496 × 1664, overnight scenarios, Jester purchases, using the last Drive and phone control. Check them before a long run. Background mode, proxy support and Auto Rejoin require Nightcap Flatpak.",
     )
   }</p>` + infoList([
-    ...(release.version === "0.2.1" ? [[
+    ...(release.version === "0.2.2" ? [[
+      "spark",
+      tr("Катсцены аур", "Aura cutscenes"),
+      tr(
+        "Когда макрос замечает катсцену, он отпускает клавиши движения и ждёт возвращения интерфейса. Он не нажимает Skip или Equip. Если управление не вернулось за 45 секунд, ввод останавливается.",
+        "When the macro detects a cutscene, it releases movement keys and waits for the controls to return. It never presses Skip or Equip during the cutscene. If the controls stay hidden for 45 seconds, input stops.",
+      ),
+    ], [
+      "refresh",
+      tr("Расписание Biome Selector", "Biome Selector schedule"),
+      tr(
+        "0 означает первую возможность после запуска. Если на экране видна перезарядка, макрос откладывает попытку до выбора Drive. Для смены на 30-й минуте следующую можно назначить с 90-й.",
+        "0 means the first opportunity after launch. If a cooldown is visible, the macro waits before selecting a Drive. If you schedule a change at minute 30, the next one can start at minute 90 or later.",
+      ),
+    ], [
       "spark",
       tr("Зимний режим Biome Selector", "Biome Selector winter mode"),
       tr(
@@ -462,8 +476,8 @@ function news() {
       "spark",
       tr("Сценарии и торговцы", "Scenarios and merchants"),
       tr(
-        "Сохраняй цепочки действий с остановкой по часам. Добавь отдельную продажу у Flarg, доску и Memory Match. Экспериментальный Merchant Teleporter требует отдельного разрешения и расходует предмет.",
-        "Save sequences with a clock deadline. Add a sale at Flarg, a board visit and Memory Match. Experimental Merchant Teleporter requires permission and consumes an item.",
+        "Сохраняй цепочки действий с остановкой по часам. Добавь отдельную продажу у Flarg, доску и Memory Match. Экспериментальный Merchant Teleporter требует отдельного разрешения.",
+        "Save sequences with a clock deadline. Add a sale at Flarg, a board visit and Memory Match. Experimental Merchant Teleporter requires separate permission.",
       ),
     ],
     [
@@ -478,7 +492,7 @@ function news() {
       "screen",
       release.version.includes("-beta-")
         ? tr("Обновление с Beta 2, 3, 4 и 5", "Updating from Beta 2, 3, 4 and 5")
-        : tr("Обновление с 0.2.0 и Beta 2, 3, 4, 5 и 6", "Updating from 0.2.0 and Beta 2, 3, 4, 5 and 6"),
+        : tr("Обновление с 0.2.0, 0.2.1 и Beta 2, 3, 4, 5 и 6", "Updating from 0.2.0, 0.2.1 and Beta 2, 3, 4, 5 and 6"),
       tr(
         "Закрой прежнюю версию и выбери «Обновить и открыть». Сохранятся ярлык, профили, калибровка и история. Проверь разрешённые действия. Маршруты Resonance и Auto Chalice остаются экспериментальными.",
         "Close the previous version and select Update and open. Your shortcut, presets, calibration and history stay in place. Review enabled actions. Resonance and Auto Chalice routes remain experimental.",

@@ -276,7 +276,7 @@ def _click_action(window, paper, halt, *, dismiss_offer=False):
     if halt() or game.desktop.foreground() != window:
         return False
     current = read_offer(game.grab((x0, y0, x1, y1))) if dismiss_offer else read_paper(window)
-    if (current != paper or halt()
+    if (current != paper or game.cutscene_blocked() or halt()
             or game.desktop.foreground() != window or not game.desktop.click_at(*at)):
         return False
     return fishing.wait_seconds(1.5 * game.LIMIT, halt)
@@ -537,7 +537,8 @@ def interact(window, halt):
     if (halt() or not fishing._until(board_prompt, 3, halt) or halt()
             or not board_prompt() or halt() or game.desktop.foreground() != window):
         return False
-    game.tap("e", hold=.17)
+    if game.tap("e", hold=.17) is False:
+        return False
     for timeout in (1.5, 2.5):
         paper = wait_paper(window, halt, timeout=timeout)
         if halt() or game.desktop.foreground() != window:

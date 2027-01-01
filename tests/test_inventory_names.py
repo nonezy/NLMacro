@@ -36,6 +36,55 @@ def ranked_card(family, rank):
 
 
 class InventoryNames(TestCase):
+    def test_duplicate_p_on_haste_needs_the_same_full_word_without_left_padding(self):
+        image = ranked_card("Haste", 1)
+        for again, expected in (("Potion", "Haste Potion I"), ("Potion XL", "")):
+            with patch.object(ocr, "read_word", side_effect=["Ppotion", again, "Haste"]):
+                self.assertEqual(game.item_label(image, (48, 48), 96, term="haste potion i"), expected)
+
+    def test_pink_heavenly_and_red_rage_must_match_both_rows(self):
+        for item, seen, colour in (("Heavenly", "Heovenly", (255, 150, 220)),
+                                   ("Rage", "Roge", (215, 15, 10))):
+            pic = np.zeros((86, 86, 3), dtype=np.uint8)
+            pic[30:37, 24:62] = pic[45:52, 26:60] = colour
+            for second in ("Potion", "Potion L"):
+                with (patch.object(ocr, "read_lines", return_value=[seen, "Potion"]),
+                      patch.object(ocr, "read_word", side_effect=[seen, second])):
+                    label = game.item_label(pic, (43,43), 85, term=item.lower()+" potion")
+                    self.assertEqual(game.controller_label_matches(label, item.lower()+" potion"), second == "Potion")
+
+    def test_heavenly_card_trims_empty_margins_but_preserves_a_suffix(self):
+        pic = np.zeros((86, 86, 3), np.uint8)
+        pic[31:37, 20:64] = pic[46:53, 25:58] = (255, 150, 220)
+
+        def read(row):
+            cols = np.flatnonzero(row.max(axis=(0, 2)) > 80)
+            if cols[0] > 20:
+                return "Ppotion"
+            if len(cols) > 135:
+                return "Potion II"
+            return "Heavenly" if len(cols) > 115 else "Potion"
+
+        with (patch.object(ocr, "read_lines", return_value=["Heovenly", "Potion"]),
+              patch.object(ocr, "read_word", side_effect=read)):
+            def found():
+                return game.item_label(pic, (43, 43), 85, term="heavenly potion")
+
+            self.assertEqual(found(), "Heavenly Potion")
+            pic[46:53, 62:78] = 216
+            self.assertFalse(game.controller_label_matches(found(), "heavenly potion"))
+
+    def test_strange_controller_double_misread_requires_improved_second_pass(self):
+        image = np.zeros((86, 86, 3), np.uint8)
+        image[31:39, 20:64] = image[47:54, 17:68] = 195
+        for lines, ok in ((["Strange", "Contraller"], True), (["Strange", "Controller"], True),
+                          (["Stronge", "Contraller"], False), (["Strange", "Controller II"], False),
+                          (["Strong", "Controller"], False)):
+            with (patch.object(ocr, "read_lines", return_value=["Stronge", "Contraller"]),
+                  patch.object(ocr, "read_word", side_effect=lines)):
+                label = game.item_label(image, (43, 43), 85, term=game.SC)
+                self.assertEqual(game.controller_label_matches(label, game.SC), ok)
+
     def test_only_ranked_potions_consider_a_verified_third_card(self):
         window = Window("nightcap", 81, 31, 1808, 1018)
         frame = np.zeros((1018, 1808, 3), np.uint8)

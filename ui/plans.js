@@ -209,8 +209,8 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
                      '[data-season=auto_pop]') +
         box(flag("auto_pop", "Auto Pop", text("Один раз за сеанс для каждого биома. Зелья применяются сверху вниз по одному. Введи от 1 до " + data.maxPop + " в каждой строке.",
         "Once per biome per session. Uses potions one at a time, top to bottom. Enter 1 to " + data.maxPop + " per row."))) +
-        orderList("pop") + hint(text("Разные уровни Fortune между собой не суммируются. Для Haste действует то же правило. При смене биома или неподтверждённом применении макрос пропустит остаток очереди.",
-          "Different tiers of Fortune do not stack with each other. The same applies to Haste. A biome change or an unverified use skips the rest of the queue."));
+        orderList("pop") + hint(text("Выбери для каждого биома только одно из двух зелий — Heavenly или Oblivion. Разные уровни Fortune между собой не суммируются. Для Haste действует то же правило. При смене биома или неподтверждённом применении макрос пропустит остаток очереди.",
+          "Choose either Heavenly or Oblivion for each biome. Different tiers of Fortune do not stack with each other. The same applies to Haste. A biome change or an unverified use skips the rest of the queue."));
     } else if (tab === "craft") {
       const single = values.craft_single;
       const mode = text("Что скрафтить", "What to craft");
@@ -289,6 +289,8 @@ function planControls({preview, values, text, head, hint, box, flag, number, esc
       text("До 6 смен с интервалом от 60 минут", "Up to 6 changes at least 60 minutes apart") + '</small></div>') +
       hint(text("0 минут — первая возможность после запуска. Макрос ждёт незащищённый NORMAL, в зимнем режиме — только SNOWY. Из пропущенных смен выполняется последняя.",
         "0 minutes means the first opportunity after launch. Waits for unprotected NORMAL, or only SNOWY in winter mode. Only the latest missed entry runs.")) +
+      hint(text("Для первой смены через полчаса укажи 30, для следующей — 90 или больше. Если до выбора Drive видна перезарядка, макрос отложит смену. Время следующей проверки видно на вкладке «Сеанс».",
+        "For a first change after half an hour, enter 30, then 90 or later. A cooldown detected before Drive selection postpones the change. See Session for the next check.")) +
       hint(text("Личная перезарядка длится час, серверная — 20 минут. Любая смена может дать GLITCHED, а STARFALL — ещё и SINGULARITY.",
         "Personal cooldown lasts one hour and server cooldown lasts 20 minutes. Any change can yield GLITCHED. STARFALL can also yield SINGULARITY."));
   }

@@ -94,6 +94,79 @@ class Rules(unittest.TestCase):
 
 
 class Inventory(unittest.TestCase):
+    def test_use_hover_keeps_the_word_visible_during_the_last_check(self):
+        box = (522, 469, 613, 495)
+        with (patch.object(points, "box", return_value=box),
+              patch.object(inventory, "stack", return_value=3),
+              patch.object(inventory, "selected_potion", return_value=True),
+              patch.object(game, "move_to") as move,
+              patch.object(game.desktop, "click_at", return_value=False) as click):
+            self.assertFalse(inventory._consume_one(0, "Lucky Potion", running))
+            click.assert_called_once_with(536, 479)
+            self.assertEqual(move.call_args.args, click.call_args.args)
+
+    def test_compact_effect_uses_only_two_complete_lines(self):
+        amount, use = (426, 469, 516, 495), (522, 469, 613, 495)
+        first = "Gives you 5 minutes of [Fortune I]"
+        second = "[Fortune Il]: +75% Luck"
+        with (patch.object(game, "grab", return_value=np.zeros((35, 234, 3), np.uint8)),
+              patch.object(inventory, "_effect_tag", return_value=True) as tags,
+              patch.object(inventory.ocr, "read_word") as read,
+              patch.object(inventory.ocr, "read_lines", return_value=[])):
+            for a, b, expected in ((first, second, True), (first, second.replace("75", "50"), False),
+                                   (first.replace("5", "15"), second, False),
+                                   (first, second.replace("Il", "III"), False),
+                                   (first, second+" L", False)):
+                read.side_effect = [a, b]
+                self.assertEqual(inventory._ranked_effect(amount, use, "Fortune", "II"), expected)
+            tags.return_value = False
+            read.reset_mock()
+            self.assertFalse(inventory._ranked_effect(amount, use, "Fortune", "II"))
+            read.assert_not_called()
+
+    def test_900p_lucky_uses_the_effect_without_part_of_the_next_heading(self):
+        boxes = {"inventoryUseAmount": (426,469,516,495), "inventoryUseButton": (522,469,613,495)}
+        with (patch.object(points, "box", side_effect=boxes.get),
+              patch.object(game, "items_shown", return_value=True),
+              patch.object(game, "use_lit", return_value=True),
+              patch.object(game, "find_item", return_value=(1, [])),
+              patch.object(inventory, "_preview_names", return_value=[]),
+              patch.object(game, "grab", return_value=np.zeros((35,234,3), np.uint8)),
+              patch.object(game, "selected_description", return_value="unreadable Tota"),
+              patch.object(inventory.ocr, "read_word") as read):
+            for duration in ("1 minute", "5 minutes", "10 minutes", "11 minutes"):
+                read.side_effect = [f"Gives you {duration} of [Lucky]", "[Lucky]: +25% Luck"]
+                self.assertEqual(inventory._potion_identity(1, "Lucky Potion"), duration == "1 minute")
+
+    def test_lucky_potion_stars_need_a_full_independent_two_line_read(self):
+        boxes = {"inventoryUseAmount": (426,469,516,495), "inventoryUseButton": (522,469,613,495)}
+        text = ["Gives you 1 minute of [Lucky]", "[Lucky]: +25% Luck"]
+        with (patch.object(points, "box", side_effect=boxes.get),
+              patch.object(game, "items_shown", return_value=True),
+              patch.object(game, "use_lit", return_value=True),
+              patch.object(game, "find_item", return_value=(1, [])),
+              patch.object(inventory, "_preview_names", return_value=[]),
+              patch.object(game, "grab", return_value=np.full((35,234,3), 180, np.uint8)),
+              patch.object(inventory.ocr, "read_word") as split,
+              patch.object(inventory.ocr, "read_lines") as full):
+            for words, expected in ((text, True), ([text[0].replace("1", "5"), text[1]], False),
+                                    (text + ["XL"], False)):
+                split.side_effect = [text[0], text[1] + "***"]
+                full.return_value = words
+                self.assertEqual(inventory._potion_identity(1, "Lucky Potion"), expected)
+            split.side_effect = [text[0].replace("1", "10"), text[1] + "***"]
+            full.return_value = text
+            self.assertFalse(inventory._potion_identity(1, "Lucky Potion"))
+
+    def test_measured_nine_pixel_rank_strokes_in_a_26_pixel_layout(self):
+        row = np.zeros((16, 220), np.uint8)
+        row[5:12, 162:194] = 155
+        row[3:12, 199:201] = row[3:12, 203:205] = 155
+        row[2:12, 208:209] = 155
+        self.assertTrue(inventory._effect_tag(row, 26, 2))
+        self.assertFalse(inventory._effect_tag(row, 26, 1))
+        self.assertFalse(inventory._effect_tag(row, 26, 3))
+
     def setUp(self):
         self.enterContext(patch("game.take_foreground", return_value=Window("client", 0, 0, 3440, 1440)))
         self.enterContext(patch("game.daily_state", return_value=None))
@@ -185,6 +258,54 @@ class Inventory(unittest.TestCase):
             read.side_effect = None
             pane[20:] = 0
             self.assertFalse(inventory.selected_potion(1, "Fortune Potion III"))
+
+    def test_icon_only_900p_potion_needs_card_colour_and_both_exact_effect_reads(self):
+        amount, use = (426, 469, 516, 495), (522, 469, 613, 495)
+        frame = np.zeros((900, 1600, 3), np.uint8)
+        bottle = frame[331:397, 495:545]
+        bottle[:] = 255
+        frame[510:555, 408:615] = 220
+        text = ["Gives you [Heavenly]", "[Heavenly]: +150,000 Luck for Next 1", "Roll"]
+        item = "Heavenly Potion"
+        with (patch.object(points, "box", side_effect={"inventoryUseAmount": amount,
+                                                      "inventoryUseButton": use}.get),
+              patch.object(game, "items_shown", return_value=True),
+              patch.object(game, "use_lit", return_value=True),
+              patch.object(game, "controller_amount_one", return_value=True) as one,
+              patch.object(inventory, "_preview_names", return_value=["?"]) as title,
+              patch.object(game, "grab", side_effect=lambda b: frame[b[1]:b[3], b[0]:b[2]].copy()),
+              patch.object(game, "find_item", return_value=(1, [])),
+              patch.object(inventory.ocr, "read_lines", return_value=text) as read):
+            self.assertTrue(inventory.selected_potion(1, item))
+            self.assertEqual(read.call_count, 2)
+            self.assertFalse(inventory.selected_potion(0, item))
+            one.return_value = False
+            self.assertFalse(inventory.selected_potion(1, item))
+            one.return_value = True
+            title.return_value = ["Godlike Potion"]
+            self.assertFalse(inventory.selected_potion(1, item))
+            title.return_value = []
+            for bad in (text[:-1], [*text, "x2"], [text[0], text[1].replace("1", "2"), text[2]]):
+                read.side_effect = [text, bad]
+                self.assertFalse(inventory.selected_potion(1, item))
+            read.side_effect = None
+            bottle[:] = (255, 30, 30)
+            self.assertFalse(inventory.selected_potion(1, item))
+            bottle[:] = 0
+            self.assertFalse(inventory.selected_potion(1, item))
+
+    def test_heavenly_merged_word_still_needs_all_three_effect_rows(self):
+        panel = np.zeros((274, 234, 3), np.uint8)
+        panel[44:110, 92:142] = 255
+        exact = ["Gives you [Heavenly]", "[Heavenly]: +150,000 Luck for Next 1", "Roll"]
+        with (patch.object(game, "grab", return_value=panel),
+              patch.object(inventory.ocr, "read_lines") as read,
+              patch.object(inventory.ocr, "read_word") as word):
+            for end in ("Roll", "Rolls", "Roll x2", ""):
+                read.side_effect = [exact, ["Givesy you [Heavenly]", *exact[1:]]]
+                word.side_effect = [*exact[:2], end]
+                self.assertEqual(inventory._icon_effect((426,469,516,495), (522,469,613,495),
+                                                        "Heavenly Potion"), end == "Roll")
 
     def test_only_a_matching_bottle_can_skip_ranked_title_ocr(self):
         image = np.zeros((210, 260, 3), np.uint8)
@@ -401,7 +522,7 @@ class Inventory(unittest.TestCase):
               patch.object(game, "move_to"), patch.object(game.desktop, "click_at", return_value=True) as click,
               patch.object(game, "items_shown", return_value=True)):
             self.assertTrue(inventory._consume_one(0, "Lucky Potion", running))
-            click.assert_called_once_with(10, 10)
+            click.assert_called_once_with(3, 7)
 
 
 class Merchant(unittest.TestCase):
@@ -536,6 +657,41 @@ class Crafting(unittest.TestCase):
                 read.return_value = "Fortune Potion"
                 image[11:26, -1] = green
                 self.assertFalse(crafting._recipe_label("box", "Fortune Potion " + "I"*n))
+
+    def test_haste_ranks_use_blue_strokes_instead_of_an_ocr_roman_numeral(self):
+        for n in (1, 2, 3):
+            rgb = np.full((35, 356, 3), 17, np.uint8)
+            blue = (119, 184, 210)
+            rgb[13:24, 100:244] = blue
+            for i in range(n):
+                rgb[10:24, 254+i*7:257+i*7] = blue
+            with (patch.object(game, "grab", return_value=rgb) as grab,
+                  patch.object(crafting.ocr, "read_word", return_value="Hoste Potion") as read):
+                for rank in (1, 2, 3):
+                    self.assertEqual(crafting._recipe_label("box", "Haste Potion " + "I"*rank), n == rank)
+                read.return_value = "Fortune Potion"
+                self.assertFalse(crafting._recipe_label("box", "Haste Potion " + "I"*n))
+                grab.return_value = None
+                self.assertFalse(crafting._recipe_label("box", "Haste Potion I"))
+
+    def test_forbidden_white_rank_and_red_rage_label(self):
+        rgb = np.full((35, 356, 3), 17, np.uint8)
+        with (patch.object(game, "grab", return_value=rgb),
+              patch.object(crafting.ocr, "read_word", return_value="Forbidden Potion") as read):
+            rgb[13:24, 100:244] = 238
+            rgb[10:24, 254:257] = rgb[10:24, 261:264] = 238
+            self.assertTrue(crafting._recipe_label("box", "Forbidden Potion II"))
+            self.assertFalse(crafting._recipe_label("box", "Forbidden Potion I"))
+            read.return_value = "Void Heort"
+            self.assertTrue(crafting._recipe_label("box", "Void Heart"))
+            read.return_value = "Roge Potion"
+            self.assertFalse(crafting._recipe_label("box", "Rage Potion"))
+            rgb[:] = 17
+            rgb[13:24, 100:244] = (230, 55, 42)
+            self.assertTrue(crafting._recipe_label("box", "Rage Potion"))
+            self.assertFalse(crafting._recipe_label("box", "Warp Potion"))
+            read.return_value = "Void Heort"
+            self.assertFalse(crafting._recipe_label("box", "Void Heart"))
 
     def test_arrival_does_not_close_an_already_open_cauldron(self):
         for opened in (True, False):

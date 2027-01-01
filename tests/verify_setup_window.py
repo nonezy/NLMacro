@@ -32,7 +32,7 @@ def exercise():
     spec.loader.exec_module(ui)
     from gi.repository import GLib, Gtk, Gio
     from season import REVISION
-    assert ui.APP_ID == ("io.nlmacro.NLMacro020" if VERSION == "0.2.1" else "io.nlmacro.Beta016v6")
+    assert ui.APP_ID == ("io.nlmacro.NLMacro020" if VERSION == "0.2.2" else "io.nlmacro.Beta016v6")
     app = Gtk.Application(application_id=ui.APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
     assert app.register(None)
     ctx = GLib.MainContext.default()
@@ -115,7 +115,7 @@ def exercise():
         subprocess.run([previous, "--appimage-extract-and-run", "--install"], check=True, timeout=60)
         launcher = image.parent / "nlmacro"
         old = subprocess.check_output([launcher, "--version"], text=True).strip().split()[-1]
-        assert old in ("0.1.6-beta-2", "0.1.6-beta-3", "0.1.6-beta-4", "0.1.6-beta-5", "0.1.6-beta-6", "0.2.0"), old
+        assert old in ("0.1.6-beta-2", "0.1.6-beta-3", "0.1.6-beta-4", "0.1.6-beta-5", "0.1.6-beta-6", "0.2.0", "0.2.1"), old
         config = ui.desktop_config.CONFIG
         config.parent.mkdir(parents=True, exist_ok=True)
         original = json.dumps(dict(language="ru", theme="dark", vip=True, grail_vip_checks=True, launch_client="Sober",
@@ -516,7 +516,7 @@ def verify(image, screenshots, sway=False, previous=None):
                    APPIMAGE="/opt/NLMacro AppImage", APPDIR="/lab/squashfs-root",
                    NLMACRO_BUNDLE_DIR="/lab/squashfs-root", NLMACRO_WINDOW_TEST="1")
         expected = image.name.removeprefix("NLMacro-").removesuffix("-x86_64.AppImage")
-        assert expected in ("0.1.6-beta-6", "0.2.1")
+        assert expected in ("0.1.6-beta-6", "0.2.2")
         env["NLMACRO_EXPECTED_VERSION"] = expected
         if screenshots:
             env["NL_CAPTURE"] = "1"

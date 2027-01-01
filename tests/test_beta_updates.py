@@ -85,6 +85,11 @@ class UpdateTests(unittest.TestCase):
         with patch.object(up, "VERSION", "0.2.1"):
             self.server.getresponse.return_value = response([stable("0.2.1"), release("0.2.2-beta-1")])
             self.assertIsNone(up.check()[1])
+            self.server.getresponse.return_value = response([stable("0.2.2"), stable("0.2.1")])
+            self.assertEqual(up.check()[1], "0.2.2")
+        with patch.object(up, "VERSION", "0.2.2"):
+            self.server.getresponse.return_value = response([stable("0.2.2"), release("0.2.3-beta-1")])
+            self.assertIsNone(up.check()[1])
         for bad in (stable("0.1.9"), stable("0.2.0"), stable("0.3.0-beta-1"),
                     dict(stable("0.2.1"), draft=True), dict(stable("0.2.1"), prerelease=True),
                     dict(release("0.2.1"), prerelease=False), dict(stable("0.2.1"), assets=[])):

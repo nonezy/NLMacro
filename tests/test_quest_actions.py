@@ -342,6 +342,22 @@ class QuestRecognition(TestCase):
 
 
 class QuestList(TestCase):
+    def test_1600_by_900_keeps_all_three_checkbox_rows_and_their_full_counters(self):
+        image = np.zeros((450, 560, 3), np.uint8)
+        for top in (57, 194, 331):
+            image[top:top+32, 511:543] = 220
+            image[top+2:top+30, 513:541] = 0
+            image[top+64:top+72, 275:285] = 255
+        rows = qa._quest_rows(image)
+        self.assertEqual(rows, [57, 194, 331])
+        with (patch.object(qa, "_row_word", return_value="Resonance of Wind"),
+              patch.object(qa, "_quest_progress", return_value="0/1") as progress,
+              patch.object(qa, "_task_lines", return_value=["Resonance of Wind",
+                           "Offer Wind Essence to the Grail of Resonance."])):
+            pending, done = qa._card_tasks(image, [rows[0]], False)
+        self.assertEqual((len(pending), len(done)), (1, 0))
+        self.assertTrue(progress.call_args.args[0][70, 313:320].any())
+
     @staticmethod
     def panel(*tops):
         image = np.zeros((509, 633, 3), np.uint8)
@@ -513,6 +529,28 @@ class Visits(TestCase):
 
     def make(self, **settings):
         return qa.make_visits(settings, lambda: self.now, True)[0]
+
+    def test_null_cannot_start_a_long_respawn_route_but_can_arrive_during_a_walk(self):
+        for vip in (True, False):
+            with self.subTest(vip=vip):
+                self.now = "NULL"
+                visit = qa.QuestActions(dict(auto_chalice=True, chalice_biomes="NULL,WINDY",
+                                             grail_check_inventory=True), lambda: self.now, vip)
+                self.assertTrue(visit.due())
+                self.assertIs(visit.visit(self.halt, self.report), False)
+                self.assertFalse(visit.due())
+                self._approach.assert_not_called()
+                self._has_item.assert_not_called()
+
+        self.now = "WINDY"
+        def arrive(*args, **kw):
+            self.now = "NULL"
+            return True
+
+        self._approach.side_effect = arrive
+        visit.visit(self.halt, self.report)
+        self.assertEqual(self._offer.call_args.args[0], "NULL")
+        self.assertEqual(visit.boosts, {"NULL"})
 
     def test_disabled_default_and_bad_settings(self):
         self.assertEqual(qa.make_visits({}, None, True), [])

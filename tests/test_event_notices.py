@@ -150,7 +150,7 @@ class Sink:
         self.hook = hook
         self.sent = []
 
-    def enqueue(self, payload):
+    def enqueue(self, payload, *, final=False):
         self.sent.append(payload)
 
     def titles(self):

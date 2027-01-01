@@ -19,7 +19,8 @@ class SessionPanel(ttk.Frame):
         self.values["elapsed"] = tk.StringVar(self)
         self.metric(top, "slots", "CardAccent.TLabel").pack(side="right")
         self.card("Расписание", (("board", "Доска квестов"), ("memory", "Memory Match"),
-                                ("br", "Biome Randomizer"), ("sc", "Strange Controller")))
+                                ("br", "Biome Randomizer"), ("sc", "Strange Controller"),
+                                ("selector", "Biome Selector")))
         self.card("За этот сеанс", (("rate", "Уловов в час"), ("failed", "Срывы"),
                                     ("points", "Выручка у Flarg, FP"), ("claimed", "Собрано наград"),
                                     ("spent", "Расходы, FP"), ("net", "Итог, FP"),

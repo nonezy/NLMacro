@@ -3,6 +3,7 @@
 The owner must first DM their bot. Commands are literal messages, not
 registered interactions. Closing the control dialog revokes access.
 """
+from collections import deque
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from io import BytesIO
@@ -18,6 +19,7 @@ import threading
 import time
 
 import desktop_config
+from discord_limits import rate_limit
 from localization import language
 import profiles
 import phone_game
@@ -82,25 +84,11 @@ def dashboard(w):
 
 
 class DiscordError(OSError):
-    def __init__(self, status, delay=0):
+    def __init__(self, status, delay=0, *, global_limit=False):
         super().__init__("Discord request failed")
         self.status = status
         self.delay = delay
-
-
-def retry_after(response):
-    try:
-        delay = json.loads(response.read(4096)).get("retry_after")
-    except (ValueError, AttributeError, TypeError):
-        delay = None
-    for value in (delay, response.getheader("Retry-After")):
-        try:
-            seconds = float(value)
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if 0 < seconds <= threading.TIMEOUT_MAX:
-            return math.ceil(seconds)
-    return 3
+        self.global_limit = global_limit
 
 
 def request(path, data=None, image=None, *, token=None):
@@ -123,8 +111,11 @@ def request(path, data=None, image=None, *, token=None):
     try:
         connection.request("POST" if body else "GET", "/api/v10" + path, body=body, headers=headers)
         response = connection.getresponse()
+        if response.status == 429:
+            delay, shared = rate_limit(response)
+            raise DiscordError(429, math.ceil(delay), global_limit=shared)
         if response.status != 200:
-            raise DiscordError(response.status, retry_after(response) if response.status == 429 else 0)
+            raise DiscordError(response.status)
         return json.loads(response.read(512 * 1024))
     finally:
         connection.close()
@@ -569,7 +560,9 @@ class Session:
         self.incoming.put((message, None, None, None))
 
     def serve(self):
-        inbox = pending = None
+        inbox = None
+        replies = deque(maxlen=16)
+        post_at = 0
         backoff = 3
         while not self.cancel.is_set():
             try:
@@ -578,15 +571,34 @@ class Session:
                     if self.cancel.is_set():
                         return
                     inbox = Inbox(self.owner, channel, self.api)
-                elif pending is None:
+                else:
                     commands = inbox.poll()
                     if commands and not self.cancel.is_set():
-                        pending = self.answer(commands, stop_sent=inbox.stop_sent)
-                if pending and not self.cancel.is_set():
-                    data, image, child = pending
+                        reply = self.answer(commands, stop_sent=inbox.stop_sent)
+                        if reply:
+                            if "/stop" in commands or "/disarm" in commands:
+                                replies.clear()
+                            # Never retain a preview across a rate-limit wait.
+                            if reply[1] is None or (not replies and time.monotonic() >= post_at):
+                                replies.append((reply, False))
+                if replies and not self.cancel.is_set() and time.monotonic() >= post_at:
+                    reply, retried = replies.popleft()
+                    data, image, child = reply
                     if image is None or self.can_preview(child):
-                        self.api(inbox.path, data, image)
-                    pending = None
+                        try:
+                            self.api(inbox.path, data, image)
+                        except DiscordError as exc:
+                            if exc.status != 429:
+                                raise
+                            # Only the delivery is retried. Always poll the
+                            # inbox before a retry, so Stop can supersede it.
+                            if image is None and not retried:
+                                replies.appendleft((reply, True))
+                            if exc.global_limit:
+                                raise
+                            post_at = time.monotonic() + max(1, exc.delay)
+                            self.notice(text("Discord 429 · ответы на паузе, команды принимаются.",
+                                             "Discord 429 · replies paused, still receiving commands."))
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
                 status = exc.status if isinstance(exc, DiscordError) else None
                 if (status is not None and status < 500 and status not in (408, 429)) or (
@@ -594,10 +606,6 @@ class Session:
                     self.failure = text("Нет подключения. Проверь токен, ID и доступ к личке бота.",
                                         "Disconnected. Check token, ID and bot DM access.")
                     return
-                # A failed POST may already have reached Discord. Retry a reply only
-                # after an explicit 429, never retry a local action or a screenshot.
-                if status != 429 or (pending and pending[1] is not None):
-                    pending = None
                 delay = max(1, exc.delay) if status == 429 else backoff
                 backoff = min(backoff * 2, 60)
                 self.connected = False

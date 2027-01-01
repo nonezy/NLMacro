@@ -80,7 +80,8 @@ def assert_areas(rgb, rect, *, overlay=False):
 
 
 def stages(folder, digits, balance):
-    allowed = {"Flarg · магазин открыт", "Flarg · вкладка продажи открыта", "WARN sell_tab_unverified"}
+    allowed = {"Flarg · магазин открыт", "Flarg · вкладка продажи открыта", "WARN sell_tab_unverified",
+               "Flarg · shop opened", "Flarg · Sell tab opened"}
     counts = Counter()
     margins = []
     for path in sorted(folder.glob("*/events.jsonl")):

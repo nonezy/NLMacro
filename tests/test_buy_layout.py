@@ -87,6 +87,49 @@ class FlargBuy(TestCase):
                 with self.subTest(size=size, corner=corner):
                     self.assertEqual(buy_layout.locate(rgb), expected)
 
+    def test_dim_scenery_touching_the_grid_does_not_hide_a_real_corner(self):
+        rgb, expected = page(1600, 900)
+        l, t, _, _ = expected[fishing.BUY_GRID]
+        # The scene behind the translucent panel touches a corner at 900p.
+        rgb[t:t+2, l-10:l] = (106, 126, 135)
+        x, y, _, _ = expected[fishing.PURCHASE]
+        rgb[y:y+2, x-9:x] = (100, 128, 150)
+        self.assertEqual(buy_layout.locate(rgb), expected)
+        rgb[t:t+15, l:l+15] = 0
+        self.assertIsNone(buy_layout.locate(rgb))
+
+    def test_inactive_sell_tab_on_an_identified_buy_page(self):
+        with (patch.object(points, 'centre', return_value=None),
+              patch.object(fishing, '_until', return_value=True),
+              patch.object(fishing, 'click_with_hover', return_value=True) as click):
+            self.assertTrue(fishing.enter_sell_tab(lambda: False, print))
+            l, t, r, b = points.box(fishing.SELL_TAB)
+            x, y = click.call_args.args[0]
+            self.assertTrue(l < x < (l+r)//2 - 30 and t < y < b)
+            verify = click.call_args.kwargs['verify']
+            self.assertTrue(verify())
+            with patch.object(heavenly_fish.purchase_panel, 'locate', return_value=object()):
+                self.assertFalse(verify())
+            self.rgb, _ = page(active=False)
+            self.assertFalse(verify())
+
+    def test_open_shop_keeps_pointer_clear_of_buy_word(self):
+        tab = shop_layout.bounds(fishing.BUY_TAB, 1600, 900)
+        with (patch.object(fishing, 'respawn', return_value=True),
+              patch.object(game, 'handle_daily_rewards', return_value=True),
+              patch.object(game, 'align_camera', return_value=True),
+              patch.object(fishing, 'walk', return_value=True),
+              patch.object(fishing, 'nap', return_value=True),
+              patch.object(fishing, 'talked', return_value=True),
+              patch.object(fishing, 'open_sell_dialogue', return_value=True),
+              patch.object(points, 'box', return_value=tab),
+              patch.object(heavenly_fish, 'click', return_value=True) as click,
+              patch.object(heavenly_fish, 'wait', return_value=True)):
+            self.assertTrue(heavenly_fish._open_shop(True, lambda: False, print))
+            l, t, r, b = click.call_args.args[0]
+            self.assertTrue(tab[0] < (l+r)//2 < (tab[0]+tab[2])//2 - 30)
+            self.assertTrue(tab[1] < (t+b)//2 < tab[3])
+
     def test_disagreeing_tabs_clipped_dialog_and_wrong_action(self):
         for broken in (None, np.zeros(2), self.rgb.astype(float), self.rgb[:, :1030],
                        page(active=False)[0], np.zeros_like(self.rgb)):

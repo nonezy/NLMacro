@@ -9,6 +9,9 @@ from threading import Thread
 import discord_notify as discord
 
 current = None
+_SENSITIVE = re.compile(
+    r'https?://|roblox(?:-player)?:|webhooks/|privateServerLinkCode|'
+    r'(?:linkCode|accessCode|token|password)\s*(?:=|:|%3d)', re.I)
 
 
 def emit(message):
@@ -21,7 +24,7 @@ def summary(text):
     # Only forward recognised stage data. Never forward arbitrary logs or OCR.
     if text.startswith(('Discord #', 'Ошибка NLMacro:', 'NLMacro error:')):
         return None
-    if re.search(r'https?://|webhooks/|privateServerLinkCode|token=|password=', text, re.I):
+    if _SENSITIVE.search(text):
         return None
     if text.startswith(('WARN ', 'ERROR ')):
         return ' '.join(text.split()[:2])
@@ -36,8 +39,9 @@ def summary(text):
                         'Quest ·', 'Accepting quest ·', 'Claiming reward ·', 'Dismissing quest ·')):
         return text.split(' ·')[0]
     if text.startswith(('Этап ·', 'Flarg ·', 'Поклёвка ·', 'Окно результата рыбалки ·',
+                        'Stage ·', 'Bite ·', 'Fishing result ·', 'Inventory ·', 'Item search ·',
                         'Инвентарь ·', 'Поиск предмета ·', 'Доска квестов открыта', 'Quest Board opened',
-                        'Anti-AFK ·', 'Memory Match ·', 'Иду к ', 'Walking to ',
+                        'Anti-AFK ·', 'Memory Match ·', 'Иду к ', 'Walking to ', 'Катсцена ·', 'Cutscene ·',
                         'Cast confirmed.', 'Заброс подтверждён', 'Reached the water.',
                         'Маршрут к воде завершён', 'Доска проверена.', 'Занято мест',
                         'Ежедневная награда', 'Daily reward', 'Roblox переподключается',
@@ -67,8 +71,7 @@ class Monitor:
                     channel.enqueue(discord.embed_message("NLMacro · Stage", discord.BLUE, label))
         if self.tasks is not None:
             try:
-                self.tasks.put_nowait((datetime.now(), text[:300] if not re.search(
-                    r'https?://|webhooks/|token=|password=', text, re.I) else "[redacted]"))
+                self.tasks.put_nowait((datetime.now(), "[redacted]" if _SENSITIVE.search(text) else text[:300]))
             except Full:
                 print("[Capture] backlog full", flush=True)
 

@@ -2,7 +2,7 @@
 BETA = 6
 STAGE = 6
 BETA_VERSION = f"0.1.6-beta-{BETA}"
-RELEASE_VERSION = "0.2.1"
+RELEASE_VERSION = "0.2.2"
 # Packaging pins the channel in the zipapp. Environment variables cannot turn
 # a beta download into a stable build, or silently change a user's channel.
 RELEASE, REVISION = False, ""

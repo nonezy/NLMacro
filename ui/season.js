@@ -127,8 +127,8 @@ function seasonControls({preview, head, hint, box, btn, esc}) {
       preview("Delivery и Resonance могут не распознать выполнение. Проверь прогресс 1/1. Для Auto Chalice сверь расход предмета.",
               "Delivery and Resonance may miss completion. Check for 1/1 progress. For Auto Chalice, verify item use.",
               '[data-season=auto_delivery], [data-season=auto_resonance], [data-season=auto_chalice]') +
-      hint(text("Путь от спавна дольше 99 секунд действия NULL. Принести NULL? получится, если биом начнётся уже в пути и персонаж успеет к чаше.",
-                "Walking from spawn takes longer than the 99 seconds of NULL. You can offer NULL? if the biome starts on the way and you reach the Grail in time.")) +
+      hint(text("Путь от спавна дольше 99 секунд действия NULL. Макрос пропустит выход в NULL, но сможет принести NULL?, если биом начнётся уже в пути и персонаж успеет к чаше.",
+                "Walking from spawn takes longer than the 99 seconds of NULL. The macro skips departures in NULL. It can offer NULL? if the biome starts on the way and you reach the Grail in time.")) +
       box(flag("auto_delivery", text("Доставка предметов", "Delivery quests"),
                text("II — Eternal Flame для Stella, IV — Potion of Bound для Lime, V — Warp Potion для Jake. Для Stella нужен открытый портал. I и III выполняй вручную.",
                     "II — Eternal Flame for Stella, IV — Potion of Bound for Lime, V — Warp Potion for Jake. Unlock Stella’s portal first. Complete I and III manually.")) +

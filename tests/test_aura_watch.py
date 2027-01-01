@@ -26,13 +26,29 @@ class EquippedTests(TestCase):
         self.alert = Mock()
         self.watch = aw.AuraWatch(1_000_000, self.alert)
 
+    def test_presence_uses_exact_game_identifiers_without_losing_catalog_rarity(self):
+        for raw, canonical in (("Aquatic_Flame", "Aquatic : Flame"), ("Aegis", "﴾AEGIS﴿"),
+                               ("Hasuen", "蓮苑❀ㅤHasuenㅤ✻"), ("Luminosity", "[ LUMINOSITY ]"),
+                               ("Virtual_FULL CONTROL", "VIRTUAL // FULL CONTROL"),
+                               ("Lost Soul_Styx", "Lost Soul : Styx")):
+            index = aw.equipped_id(f'Equipped "{raw}"')
+            self.assertGreater(index, 0)
+            self.assertEqual(index, aw.equipped_id(f'Equipped "{canonical}"'))
+        for name in ("Aegis!", "Aquatic__Flame", "Luminosity 2", "Lost Soul_Styx!!!", "origin?"):
+            self.assertEqual(aw.equipped_id(f'Equipped "{name}"'), aw.UNKNOWN)
+        self.watch.read("Equipped _None_", "NORMAL", fresh=False)
+        self.watch.read('Equipped "Hasuen"', "LOST FOREST", fresh=True)
+        self.watch.read('Equipped "蓮苑❀ㅤHasuenㅤ✻"', "LOST FOREST", fresh=True)
+        self.alert.assert_called_once_with("蓮苑❀ㅤHasuenㅤ✻", 242500000)
+
     def test_dictionary_exact_label_and_biome_odds(self):
         self.assertEqual(aw.equipped_id('Equipped "Gifted"'), 477)
-        self.assertEqual(len(aw.AURAS), 484)
+        self.assertEqual(len(aw.AURAS), 485)
         for i, (name, odds, regions) in enumerate(aw.AURAS, 1):
             self.assertEqual(aw.equipped_id(f'Equipped "{name}"'), i)
             self.assertEqual(aw.details(i, "NORMAL"), (name, odds))
-            self.assertEqual(aw.details(i, "GLITCHED"), (name, regions.get("glitched", min(regions.values(), default=odds))))
+            natural = [n for region, n in regions.items() if region != "aurora"]
+            self.assertEqual(aw.details(i, "GLITCHED"), (name, regions.get("glitched", min(natural, default=odds))))
             for key, n in regions.items():
                 self.assertEqual(aw.details(i, key.upper()), (name, n))
         self.assertEqual(aw.details(aw.equipped_id('Equipped "gilded"'), "[EVENT] Sand Storm"), ("Gilded", 128))
@@ -79,8 +95,17 @@ class EquippedTests(TestCase):
     def test_never_echo_unknown_or_unrelated_text(self):
         for state in (None, {}, "Ready", 12, "Equipped", 'Equipped "meta" | extra', "Equipped alias\n"):
             self.assertIsNone(aw.equipped_id(state))
-        for state in ("Equipped _None_", 'Equipped "test @everyone"', 'Equipped "origin?"'):
-            self.assertEqual(aw.equipped_id(state), 0)
+        self.assertEqual(aw.equipped_id("Equipped _None_"), 0)
+        for state in ('Equipped "test @everyone"', 'Equipped "origin?"'):
+            self.assertEqual(aw.equipped_id(state), aw.UNKNOWN)
+            self.watch.read(state, "NORMAL", fresh=True)
+        self.alert.assert_not_called()
+        run = live.Run()
+        run.start()
+        run.read(live.event("aura", aw.UNKNOWN))
+        self.assertEqual(run.aura_name(), live.tr("Неизвестная аура"))
+        run.read(live.event("aura", 0))
+        self.assertEqual(run.aura_name(), "—")
         for index in (None, False, -1, 0, len(aw.AURAS) + 1, "meta", 1.0):
             self.assertEqual(aw.details(index, "NORMAL"), (None, 0))
 

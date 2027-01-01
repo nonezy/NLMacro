@@ -19,6 +19,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 from biome_names import KNOWN_BIOMES, base_biome
 from desktop_config import MERCHANT_NOTICES, QUEST_NAMES, SUMMARY_MINUTES
+from discord_limits import rate_limit
 from private_server import server_link as server_link
 from localization import tr
 
@@ -208,23 +209,35 @@ def _body(data):
     return body, f"multipart/form-data; boundary={boundary}"
 
 
+_global_lock = Lock()
+_global_until = 0.
+
+
 def send(endpoint, data):
+    global _global_until
     body, media_type = _body(data)
     request = Request(endpoint, method="POST", data=body,
                       headers={"Content-Type": media_type, "User-Agent": "NLMacro"})
     opener = build_opener(NoRedirect())
     for attempt in range(2):
+        with _global_lock:
+            wait = _global_until - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
         try:
             with opener.open(request, timeout=3) as response:
                 return None if response.status in (200, 204) else f"HTTP {response.status}"
         except HTTPError as error:
-            if error.code == 429 and attempt == 0:
-                try:
-                    retry_after = float(json.load(error).get("retry_after", 0))
-                except (AttributeError, TypeError, ValueError, OSError):
-                    retry_after = 0
-                if 0 < retry_after <= 4:
-                    time.sleep(retry_after)
+            if error.code == 429:
+                with error:
+                    delay, shared = rate_limit(error)
+                if shared:
+                    with _global_lock:
+                        _global_until = max(_global_until, time.monotonic() + delay)
+                # Each destination has a dedicated FIFO. Even the last
+                # failed attempt must hold the next message behind the limit.
+                time.sleep(delay)
+                if attempt == 0:
                     continue
             return f"HTTP {error.code}"
         except (URLError, OSError, HTTPException):
@@ -248,10 +261,15 @@ def check_webhook(endpoint):
 class _Delivery:
     """One bounded FIFO per destination, including its own Discord rate-limit waits."""
 
+    _CAPACITY = 64
+    # Serialize only producer admission. Network I/O, limits and logging
+    # stay outside the lock and never stall a different destination.
+    _admission = Lock()
+
     def __init__(self, hook, log):
         self.hook = hook
         self.log = log
-        self.queue = Queue(maxsize=64)
+        self.queue = Queue(maxsize=self._CAPACITY + 2)
         self.closed = False
         self.worker = Thread(target=self._deliver, name=f"Discord webhook {hook.number}", daemon=True)
         self.worker.start()
@@ -259,13 +277,18 @@ class _Delivery:
     def report(self, text):
         self.log(f"Discord #{self.hook.number} · {text}")
 
-    def enqueue(self, data):
-        if self.closed:
-            return
-        try:
-            self.queue.put_nowait(data)
-        except Full:
-            self.report(tr("Очередь заполнена, уведомление пропущено."))
+    def enqueue(self, data, *, final=False):
+        # Keep two slots for the final summary and Stopped, in order.
+        with self._admission:
+            if self.closed:
+                return
+            if final or self.queue.qsize() < self._CAPACITY:
+                try:
+                    self.queue.put_nowait(data)
+                    return
+                except Full:
+                    pass
+        self.report(tr("Очередь заполнена, уведомление пропущено."))
 
     def _deliver(self):
         while not self.closed or not self.queue.empty():
@@ -283,12 +306,15 @@ class _Delivery:
                 self.report(tr("Уведомление отправлено."))
 
     def finish(self):
-        self.closed = True
-        try:
-            self.queue.put_nowait(None)
-        except Full:
-            # The worker is already awake and will exit once the FIFO is drained.
-            pass
+        with self._admission:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                self.queue.put_nowait(None)
+            except Full:
+                # The worker is already awake and will exit once the FIFO is drained.
+                pass
 
 
 class Notifier:
@@ -306,10 +332,10 @@ class Notifier:
         self.lock = Lock()
         self.channels = [_Delivery(hook, log) for hook in hooks]
 
-    def _emit(self, event, payload):
+    def _emit(self, event, payload, *, final=False):
         if event in self.events:
             for channel in self.channels:
-                channel.enqueue(payload(channel.hook.private_server))
+                channel.enqueue(payload(channel.hook.private_server), final=final)
 
     def emit_crash(self, error):
         import crash_report
@@ -318,7 +344,7 @@ class Notifier:
     def emit_status(self, starting):
         if not starting:
             self.poll_summary(final=True)
-        self._emit("notify_status", lambda _: status_payload(starting))
+        self._emit("notify_status", lambda _: status_payload(starting), final=not starting)
 
     def record_activity(self, kind, n, label):
         """Receive validated game events in memory, even with local recording off."""
@@ -347,7 +373,8 @@ class Notifier:
                 return
             self.finished = final
             self.next_report = now + self.period
-            self._emit("notify_summary", lambda _: summary_payload(now - self.started, self.counts, final))
+            self._emit("notify_summary", lambda _: summary_payload(now - self.started, self.counts, final),
+                       final=final)
 
     def _time_fields(self, *, observed_for=None, concert=None):
         if "notify_times" not in self.events:

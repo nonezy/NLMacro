@@ -20,7 +20,7 @@ CARDS = tuple(f"merchantShopItem[{i}]" for i in range(1, 6))
 
 
 def fixture(merchant="Mari", *, width=1600, height=900, scale=1., offset=(0, 0),
-            product="Lucky Potion", price=None, amount="1", boxed=True, brackets=False):
+            product="Lucky Potion", price=None, amount="1", boxed=True, brackets=False, stock=None):
     """Return a synthetic RGB frame and expected client-relative exclusive boxes."""
     rgb = np.full((height, width, 3), (29, 48, 36), np.uint8)
     boxes = {}
@@ -64,6 +64,8 @@ def fixture(merchant="Mari", *, width=1600, height=900, scale=1., offset=(0, 0),
     cv2.circle(rgb, xy(172, 168), round(52 * scale), (62, 132, 72), -1)
     frame(DETAIL, 356, 56, 604, 222)
     label(product, 658, 91, .70)
+    if stock is not None:
+        label("Stock Left: " + stock, 658, 240, .8)
     label(price if price is not None else ("10P" if merchant == "Jester" else "10 Coins"),
           658, 191, .94)
     frame(PURCHASE, 0, 290, 487, 63)

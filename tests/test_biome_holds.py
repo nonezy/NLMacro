@@ -59,7 +59,8 @@ class BiomePickTests(unittest.TestCase):
 class ControllerHoldTests(unittest.TestCase):
     def setUp(self):
         self.stop = Event()
-        self.log = SimpleNamespace(current="NORMAL")
+        self.log = biome.BiomeLog()
+        self.log.current = "NORMAL"
         self.due = {game.SC: 0.0, game.BR: 0.0}
         self.report, self.notifier, self.record = Mock(), Mock(), Mock()
         self.start_time = 20.0
@@ -102,6 +103,30 @@ class ControllerHoldTests(unittest.TestCase):
         self.assertFalse(fisher.pause)
         self.use.assert_not_called()
 
+    def test_external_clock_sets_only_that_controllers_next_attempt(self):
+        def on_wait(current, *, say, terms, cooldowns=None):
+            if cooldowns is not None:
+                cooldowns[terms[0]] = 744
+            return []
+        self.use.side_effect = on_wait
+        self.run_actions()
+        self.assertEqual(self.due, {game.SC: self.start_time + 744 + 15, game.BR: 0.0})
+        self.record.assert_not_called()
+        self.notifier.emit_controller.assert_not_called()
+
+    def test_cooldown_overrides_a_natural_biome_change_even_when_a_hold_starts(self):
+        def on_wait(current, *, say, terms, cooldowns):
+            self.log.current = "STARFALL"
+            cooldowns[terms[0]] = 888
+            return []
+
+        self.use.side_effect = on_wait
+        self.run_actions("STARFALL", "NORMAL")
+        self.assertEqual(self.due[game.SC], self.start_time + 888 + 15)
+        self.assertEqual([c.kwargs["terms"] for c in self.use.call_args_list], [(game.SC,), (game.BR,)])
+        self.record.assert_not_called()
+        self.notifier.emit_controller.assert_not_called()
+
     def test_rare_or_unknown_biomes_cannot_trigger_use(self):
         self.log.current = "GLITCHED"
         self.run_actions("future event", None, "LOSTFOREST", "唱")
@@ -109,7 +134,7 @@ class ControllerHoldTests(unittest.TestCase):
         self.assertNotIn("future event", repr(self.report.call_args_list).lower())
 
     def test_hold_during_hover_keeps_the_same_item_due(self):
-        def attempt(current, *, say, terms):
+        def attempt(current, *, say, terms, cooldowns):
             if self.use.call_count == 1:
                 self.assertFalse(game.press_use(0, terms[0], say, current))
                 self.assertTrue(game.stopped())
@@ -133,7 +158,7 @@ class ControllerHoldTests(unittest.TestCase):
         self.record.assert_not_called()
 
     def test_successful_controller_starting_a_hold_keeps_its_cooldown(self):
-        def use(current, *, say, terms):
+        def use(current, *, say, terms, cooldowns):
             self.log.current = "STARFALL"
             self.assertTrue(game.stopped())
             return terms

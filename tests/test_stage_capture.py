@@ -13,6 +13,58 @@ import local_stages
 
 
 class StageTests(unittest.TestCase):
+    def test_private_join_parameters_do_not_enter_local_or_remote_stage_logs(self):
+        with TemporaryDirectory() as tmp:
+            monitor = local_stages.Monitor(Path(tmp), None, None, False)
+            monitor.tasks = Mock()
+            for value in ("privateServerLinkCode=fixture", "privateServerLinkCode%3Dfixture",
+                          "privateServerLinkCode: fixture", "ROBLOX://placeId=1&linkCode=fixture",
+                          "password = fixture", "token=fixture"):
+                text = "Item search · " + value
+                with self.subTest(value=value):
+                    monitor.event(text)
+                    self.assertIsNone(local_stages.summary(text))
+                    self.assertEqual(monitor.tasks.put_nowait.call_args.args[0][1], "[redacted]")
+
+    def test_fishing_stages_keep_local_and_webhook_language_in_sync(self):
+        import fishing
+        for lang, start, sold in (
+            ("en", "Flarg · Sell tab opened", "Flarg · sold group 1"),
+            ("ru", "Flarg · вкладка продажи открыта", "Flarg · продажа группы 1"),
+        ):
+            with (self.subTest(lang=lang), patch("localization.language", return_value=lang),
+                  patch.object(game, "handle_daily_rewards", return_value=True),
+                  patch.object(fishing, "enter_sell_tab", return_value=True),
+                  patch.object(fishing, "to_sell", side_effect=(True, False)),
+                  patch.object(fishing, "sell_all", return_value=True)):
+                lines = []
+                self.assertEqual(fishing.sell_groups(lambda: False, 1, lines.append, True), (1, True))
+                self.assertEqual(lines, [start, sold])
+                self.assertEqual(list(map(local_stages.summary, lines)), lines)
+        for text in ("Stage · memory", "Bite · reeling in", "Fishing result · catch"):
+            self.assertEqual(local_stages.summary(text), text)
+        self.assertIsNone(local_stages.summary("Item search · privateServerLinkCode=test"))
+
+    def test_controller_progress_uses_selected_language_and_reaches_stage_feed(self):
+        with (patch.object(game, "stopped", return_value=False),
+              patch.object(game, "INTERRUPT", None),
+              patch.object(game, "steady_front", return_value=True),
+              patch.object(game, "paced"),
+              patch.object(game, "open_by_click", return_value=True),
+              patch.object(game, "select_items", return_value=True),
+              patch.object(game, "search_item", return_value=0),
+              patch.object(game, "press_use", return_value=True),
+              patch.object(game, "close_inventory")):
+            for lang, opened, search in (
+                ("en", "Inventory · Items tab opened", "Item search"),
+                ("ru", "Инвентарь · предметы открыты", "Поиск предмета"),
+            ):
+                with self.subTest(lang=lang), patch("localization.language", return_value=lang):
+                    messages = []
+                    game.item_pass(lambda: "NORMAL", messages.append, (game.BR, game.SC))
+                    self.assertEqual(messages, [opened, f"{search} · {game.BR}", f"{search} · {game.SC}"])
+                    self.assertEqual(list(map(local_stages.summary, messages)), messages)
+
     def test_controller_stage_does_not_repeat_biome_to_webhooks(self):
         for term, setting in (("biome randomizer", "notify_br"), ("strange controller", "notify_sc")):
             channels = [Mock(), Mock()]

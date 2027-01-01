@@ -42,9 +42,14 @@ DELIVERIES = {
     "delivery v": ("Warp Potion", "Jake"),
 }
 DELIVERY_HEADERS = ("delivery",)
+MANUAL = {
+    "deliveryi": "give10luckypotionsand10speedpotionstolime",
+    "deliveryiii": "givestrangepotionitomari",
+}
 RESONANCE_HEADERS = ("resonanceof", "resononceof")
 QUEST_HEADERS = DELIVERY_HEADERS + RESONANCE_HEADERS
 OPTIONS = ("auto_delivery", "auto_resonance", "auto_chalice")
+NULL_DURATION = 99
 
 
 def validate(settings):
@@ -178,19 +183,25 @@ def _task_lines(image, *, separate_lines=False):
     return lines
 
 
-def _quest_rows(image):
-    """Top of each checkbox in the right-hand Quests list, in screen order."""
+def _checkboxes(image):
+    """Measure the row scale from the checkbox, whose size can stay fixed on resize."""
     if image is None or not image.size:
-        return []
+        return {}
     height, width = image.shape[:2]
     band = round(.893 * width)
     strip = image[:, band:round(.99 * width)].min(axis=2)
     _, _, stats, _ = cv2.connectedComponentsWithStats((strip > 94).astype(np.uint8))
-    return sorted(int(y) for x, y, w, h, area in stats[1:]
-                  if abs(x + band - width * .921) < width * .007
-                  and .042 * width < w < .058 * width and .042 * width < h < .058 * width
-                  and .05 * w * h < area < .55 * w * h
-                  and -.321 * width <= y - height / 2 <= .33 * width)
+    return {int(y): int(h) for x, y, w, h, area in stats[1:]
+            if abs(x + band + w/2 - width * .944) < width * .008
+            and .042 * width < min(w, h) <= max(w, h) < .061 * width
+            and abs(w-h) <= max(2, .08*h)
+            and .05 * w * h < area < .55 * w * h
+            and -.321 * width <= y - height / 2 <= .33 * width}
+
+
+def _quest_rows(image):
+    """Top of each checkbox in the right-hand Quests list, in screen order."""
+    return sorted(_checkboxes(image))
 
 
 def _row_word(crop):
@@ -216,12 +227,25 @@ def _quest_progress(row, invert):
     return ""
 
 
-def _card_tasks(image, rows, separate, *, headers=QUEST_HEADERS):
+def _manual_card(lines):
+    """Identify only an entire manual delivery, including its own progress."""
+    if len(lines) not in (3, 4):
+        return None
+    title, *body, counter = ("".join(line.casefold().split()) for line in lines)
+    match = re.fullmatch(r"(deliveryi(?:ii)?)(?:#[0-9]+)?", title)
+    if (match and counter in ("0/1", "1/1")
+            and "".join(body).removeprefix("-").removesuffix(".") == MANUAL[match[1]]):
+        return title, counter
+    return None
+
+
+def _card_tasks(image, rows, separate, *, headers=QUEST_HEADERS, manual=None):
     """Never borrow an objective or progress bar from the next card."""
     h, w = image.shape[:2]
     pending, done = set(), set()
+    boxes = _checkboxes(image)
     for y in rows:
-        stop = y + round(77 * w / 633)
+        stop = y + round(77 * boxes.get(y, 32*w/633) / 32)
         if stop > min(h, h / 2 + w * .384):
             continue
         row = cv2.resize(image[y:stop], (633, 77), interpolation=cv2.INTER_CUBIC)
@@ -232,6 +256,11 @@ def _card_tasks(image, rows, separate, *, headers=QUEST_HEADERS):
         if not count:
             return None
         lines = _task_lines(row[:58, 15:613], separate_lines=separate) + [count]
+        skipped = _manual_card(lines)
+        if skipped and skipped[0] == title:
+            if manual is not None:
+                manual.append(skipped)
+            continue
         tasks = parse_tasks(lines, completed=count == "1/1", headers=headers)
         # An unreadable or duplicate card cannot make a neighbouring quest unique.
         if len(tasks) != 1:
@@ -257,8 +286,9 @@ def _same_quest_page(area, halt, *, headers=QUEST_HEADERS):
             return None
         image = game.grab(area)
         rows = _quest_rows(image)
+        manual = []
         if rows:
-            cards = _card_tasks(image, rows, separate, headers=headers)
+            cards = _card_tasks(image, rows, separate, headers=headers, manual=manual)
             if cards is None:
                 return None
             pending, done = cards
@@ -266,10 +296,14 @@ def _same_quest_page(area, halt, *, headers=QUEST_HEADERS):
             lines = _task_lines(image, separate_lines=separate)
             pending = parse_tasks(lines, headers=headers)
             done = parse_tasks(lines, completed=True, headers=headers)
-            titles = sum("".join(line.casefold().split()).startswith(headers) for line in lines)
-            if titles != len(pending) + len(done):
+            titles = [i for i, line in enumerate(lines) if "".join(line.casefold().split()).startswith(headers)]
+            for start, end in zip(titles, titles[1:] + [len(lines)]):
+                skipped = _manual_card(lines[start:end])
+                if skipped:
+                    manual.append(skipped)
+            if len(titles) != len(pending) + len(done) + len(manual):
                 return None
-        reads.append((rows, pending, done))
+        reads.append((rows, pending, done, manual))
 
     # The opening animation can shift the entire list by one pixel. Accept
     # only a uniform translation, with identical cards and completion states.
@@ -279,7 +313,7 @@ def _same_quest_page(area, halt, *, headers=QUEST_HEADERS):
     offsets = {b - a for a, b in zip(before[0], after[0])}
     if len(offsets) > 1 or any(abs(dy) > 1 for dy in offsets):
         return None
-    return after
+    return after[:3]
 
 
 def _visible_tasks(window, area, halt, shown, *, headers=QUEST_HEADERS):
@@ -848,7 +882,8 @@ def _deliver(task, halt, window):
         return False if halt() else None
     if halt() or not at_npc() or halt() or game.take_foreground() != window or halt():
         return False
-    game.tap("e")
+    if game.tap("e") is False:
+        return False
     choice = wait(lambda: _choice(task), halt, 10)
     if not choice:
         if not halt():
@@ -934,6 +969,11 @@ def _covered_arrival(rgb, keycap):
     return False
 
 
+# The avatar's name can extend past the right edge of short panels.
+# Distances are in keycap heights from the centre of E.
+_OFFER_RIGHT = {"Icicle": 4.9, "Wind Essence": 6.5, "Rainy Bottle": 6.2, "Eternal Flame": 6.5}
+
+
 def _offer_prompt(rgb, item=None, *, vip=False):
     """Without an item this tests arrival only. None means no relevant E."""
     found = list(proximity.keys(rgb, "e"))
@@ -942,8 +982,7 @@ def _offer_prompt(rgb, item=None, *, vip=False):
     if len(found) != 1:
         return False
 
-    # The short Icicle panel ends just before the avatar's name.
-    width = 4.9 if item == "Icicle" else 7.83
+    width = _OFFER_RIGHT.get(item, 7.83)
     lines = proximity.labels_at(rgb, found[0], scale=1, right=width)
     # Only the actual interaction must match the reserved item. While
     # walking, any known Grail offer is enough to stop moving.
@@ -953,6 +992,11 @@ def _offer_prompt(rgb, item=None, *, vip=False):
             return None
         if any(prompt_matches(lines, name) for _, name, _, _ in OFFERINGS.values()):
             return True
+        if len(lines) > 2 and "required" in text and "offer" in text:
+            for name, edge in _OFFER_RIGHT.items():
+                if name != "Icicle" and text.startswith("x1" + name.split()[0].casefold()):
+                    panel = proximity.labels_at(rgb, found[0], scale=1, right=edge)
+                    return prompt_matches(panel, name)
         # Arrival only. _offer always supplies an item and must verify the
         # complete caption before it may send an interaction.
         if vip and text.startswith("x1") and "offer" in text and _covered_arrival(rgb, found[0]):
@@ -960,7 +1004,7 @@ def _offer_prompt(rgb, item=None, *, vip=False):
         if not text.startswith(("x1icicle", "x1lcicle")):
             return False
         item = "Icicle"
-        width = 4.9
+        width = _OFFER_RIGHT[item]
         # Reread only if the wider crop included unrelated text.
         if not prompt_matches(lines, "lcicle"):
             lines = proximity.labels_at(rgb, found[0], scale=1, right=width)
@@ -1064,8 +1108,7 @@ def _offer(item, halt, *, overhead=False):
             game.button("right", False)
     if not wait(prompt, halt) or halt() or _offer_receipt(item) or halt() or not prompt() or halt():
         return False
-    game.tap("e")
-    return True
+    return game.tap("e") is not False
 
 
 def _confirmed(task, halt, *, on_offered=None):
@@ -1280,6 +1323,14 @@ class QuestActions:
 
         if halt():
             return False
+        route = None if task.npc else grail_route(self.vip)
+        # Every current Grail route starts with a respawn. Even excluding
+        # menu, camera and OCR time it cannot finish within a fresh NULL.
+        # Keep the quest pending for a NULL that begins during another trip.
+        if task.biome == "NULL" and route and route[-1][0] + fishing.RESPAWNED_S >= NULL_DURATION:
+            report(message("Грааль · NULL закончится раньше прибытия. Пропускаю выход со спавна.",
+                           "Grail · NULL will end before arrival. Skipping the trip from spawn."))
+            return False
         if task.npc or self.grail_check_inventory:
             if not _has_item(task.item, halt, report):
                 report(f"{task.item} · " + message("нет предмета или подтверждения", "missing or unverified item"))
@@ -1295,7 +1346,7 @@ class QuestActions:
             return
         report(message("Маршрут к Граалю экспериментальный и может работать некорректно.",
                        "The route to the Grail is experimental and may not work correctly."))
-        arrived = _approach(grail_route(self.vip), halt, report, grail_vip=self.vip,
+        arrived = _approach(route, halt, report, grail_vip=self.vip,
                             grail_vip_checks=self.grail_vip_checks, stella_vip=None, ui_halt=halt,
                             arrival_biome=self._arrival_biome)
         if arrived is None or halt():

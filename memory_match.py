@@ -140,13 +140,15 @@ def cooldown_text(rgb, full_text):
     digits = str.maketrans("oil|dsbz", "01110582")
     for raw in (ocr.read_word(clock), full_text):
         token = re.sub(r"[\s.\-]", "", raw.lower())
-        match = re.search(r"(?<![0-9])([0-9oil|dsbz]{2})h([0-9oil|dsbz]{2})m", token)
+        # Zero minutes are omitted. A label like "09h 06s Left" still
+        # needs an explicit unit, even if OCR mistakes that s for a 5.
+        match = re.search(r"(?<![0-9])([0-9oil|dsbz]{2})h([0-9oil|dsbz]{2})(m|s(?=left|$))", token)
         if match:
-            hh, mm = (s.translate(digits) for s in match.groups())
-            duration = wait_left(f"{hh}h{mm}m")
+            hours, value, unit = match.groups()
+            duration = wait_left(f"{hours.translate(digits)}h{value.translate(digits)}{unit}")
             if duration:
                 return duration
-    # A missing minute glyph must not turn a partial hour into a deadline.
+    # A missing unit must not turn a partial hour into a deadline.
     return None if "h" in full_text.lower() else wait_left(full_text)
 
 
@@ -305,7 +307,8 @@ class Board:
         if self.halt() or game.desktop.foreground() != self.window:
             return False
         game.move_to(*at, settle=.24, device_motion=True)
-        return (not self.halt() and check() and not self.halt() and game.desktop.foreground() == self.window
+        return (not self.halt() and check() and not game.cutscene_blocked()
+                and not self.halt() and game.desktop.foreground() == self.window
                 and game.desktop.click_at(*at))
 
     def park_pointer(self):
@@ -521,7 +524,8 @@ class MemoryMatch:
                 continue
             if halt() or game.desktop.foreground() != board.window:
                 return False
-            game.tap("e", hold=.17)
+            if game.tap("e", hold=.17) is False:
+                return False
             if fishing._until(lambda: board.state() is not None, 5, halt):
                 return True
             if not halt():

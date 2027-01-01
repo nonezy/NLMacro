@@ -5,13 +5,13 @@ import re
 import time
 
 from aura_data import AURAS
-from aura_watch import details
+from aura_watch import UNKNOWN, details
 from biome_names import KNOWN_BIOMES, OFFERINGS
 from localization import tr
 
 
 PREFIX = "NLMacro.ui/1 "
-TIMERS = ("board", "memory", "br", "sc")
+TIMERS = ("board", "memory", "br", "sc", "selector")
 TOTALS = {"caught", "failed", "uncertain", "sold", "points", "spent", "unpriced", "board", "claimed", "accepted",
           "memory", "rejoin", "br", "sc", "merchant"}
 STAGES = {
@@ -22,6 +22,7 @@ STAGES = {
     "board": "Проверяю доску квестов",
     "quests": "Выполняю задание или подношение",
     "controllers": "Использую предметы",
+    "selector": "Biome Selector",
     "memory": "Проверяю Memory Match",
     "br": "Использую Biome Randomizer",
     "sc": "Использую Strange Controller",
@@ -45,6 +46,8 @@ def event(kind, value):
         return f"{PREFIX}stage {value}"
     if kind == "slots" and type(value) is int and 0 <= value <= 3:
         return f"{PREFIX}slots {value}"
+    if kind == "aura" and type(value) is int and value == UNKNOWN:
+        return f"{PREFIX}aura unknown"
     if kind == "aura" and type(value) is int and 0 <= value <= len(AURAS):
         return f"{PREFIX}aura {value}"
     if kind == "grail" and isinstance(value, tuple) and len(value) == 2:
@@ -106,6 +109,8 @@ class Run:
                 self.stage = value
                 if value == "board":
                     self.slots = None
+        elif key == "aura" and value == "unknown":
+            self.aura = UNKNOWN
         elif key == "grail":
             mask, _, until = value.partition(" ")
             if (re.fullmatch(r"[0-9]{1,3}", mask) and int(mask) < 1 << len(OFFERINGS)
@@ -121,6 +126,8 @@ class Run:
                 self.counts[key] += int(value)
                 if key == "memory":
                     self.counts["rounds"] += 1
+            elif key == "next-selector" and value == "0":
+                self.timers.pop("selector", None)
             elif key.startswith("next-") and key[5:] in TIMERS:
                 self.timers[key[5:]] = int(value)
 
@@ -131,6 +138,8 @@ class Run:
         return self.grail_names, duration(math.ceil(self.grail_until - now))
 
     def aura_name(self):
+        if self.aura == UNKNOWN:
+            return tr("Неизвестная аура")
         name, odds = details(self.aura, self.current)
         return f"{name} · ~1 / {odds:,}" if odds else name or "—"
 

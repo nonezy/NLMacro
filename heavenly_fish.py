@@ -131,8 +131,13 @@ def _open_shop(vip, halt, report):
             and fishing.nap(.5, halt) and fishing.talked(halt, report)
             and fishing.open_sell_dialogue(halt, report)):
         return False
-    # The Sell Fish dialogue opens the same shop on its other tab.
-    if not click(points.box(fishing.BUY_TAB), halt, fishing.fishing_shop_open):
+    # Click in the left half so the hand cannot hide "Buy" from _offer.
+    tab = points.box(fishing.BUY_TAB)
+    if not tab:
+        return False
+    l, t, r, b = tab
+    if not click((l, t, (l+r)//2, b), halt,
+                 lambda: fishing.fishing_shop_open() and points.box(fishing.BUY_TAB) == tab):
         return False
     return wait(_offer, halt, 7)
 
@@ -222,11 +227,28 @@ def _prepare(halt):
         return False
     if not fishing.nap(.65, halt) or not unchanged() or not game.unobstructed(window, halt):
         return False
-    game.type_term(str(COUNT))
+    if not game.type_term(str(COUNT)):
+        return False
     # Blur the field inside the dialog. Enter could submit the purchase.
     if not click((header[0], amount[1], header[2], amount[3]), halt, unchanged):
         return False
     return wait(_quote, halt, 7)
+
+
+def _same_quote(a, b):
+    """Keep all label and amount pixels, ignoring only near-black background drift."""
+    if (not isinstance(a.product, np.ndarray) or not isinstance(b.product, np.ndarray)
+            or a.product.ndim != 3 or not a.product.size or a.product.shape != b.product.shape):
+        return False
+    changed = np.any(a.product != b.product, axis=2)
+    if changed.any() and (a.product[changed].max() > 32 or b.product[changed].max() > 32):
+        return False
+    fields = (fishing.HEADER, fishing.AMOUNT_TEXT, fishing.AMOUNT_BOX, fishing.PRICE)
+    for key in fields:
+        first, second = a.crop(key), b.crop(key)
+        if first is None or not first.size or not np.array_equal(first, second):
+            return False
+    return True
 
 
 def _confirm(before, halt, report, check_progress):
@@ -238,9 +260,10 @@ def _confirm(before, halt, report, check_progress):
     if not box:
         return None
     pending = False
+    latest = None
 
     def verified():
-        nonlocal pending
+        nonlocal latest
         if fish_points.steady(halt, fishing.nap) != before or halt():
             return False
         # Keep the observer running during the final, potentially slow, price
@@ -248,19 +271,23 @@ def _confirm(before, halt, report, check_progress):
         form = points.order_form()
         if not form or form.box(fishing.CONFIRM) != box or not _quote(form) or halt():
             return False
-        check_progress()
-        if halt():
-            return False
         # A new item or amount can keep the same Confirm rectangle. The
         # background can also move behind the translucent shop. Re-read a
         # changed quote in full instead of trusting or rejecting it by position.
         latest = points.order_form()
         if not latest or latest.box(fishing.CONFIRM) != box or halt():
             return False
-        fields = (fishing.HEADER, fishing.AMOUNT_TEXT, fishing.AMOUNT_BOX, fishing.PRICE)
-        unchanged = (np.array_equal(form.product, latest.product)
-                     and all(np.array_equal(form.crop(key), latest.crop(key)) for key in fields))
-        if not unchanged and not _quote(latest):
+        return (_same_quote(form, latest) or _quote(latest)) and not halt()
+
+    def before_press():
+        nonlocal pending
+        # Joining the observer ends its coverage. Do no more slow OCR after
+        # this point. If the final frame changed, abandon the order.
+        check_progress()
+        if halt():
+            return False
+        last = points.order_form()
+        if not last or last.box(fishing.CONFIRM) != box or not _same_quote(latest, last):
             return False
         pending = not halt() and game.desktop.require_foreground() == window
         return pending
@@ -273,7 +300,7 @@ def _confirm(before, halt, report, check_progress):
     # Avoid covering the price during the last read.
     l, t, r, b = box
     try:
-        if not click((l, t, l + (r-l)//4, b), halt, verified):
+        if not click((l, t, l + (r-l)//4, b), halt, verified, before_press=before_press):
             pending = False
             return None
         if halt():

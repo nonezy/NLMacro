@@ -240,6 +240,28 @@ class PurchaseTests(TestCase):
         self.desktop.click_at.assert_not_called()
         self.balance.assert_not_called()
 
+    def test_progress_is_watched_through_the_final_overlay_read(self):
+        order = []
+        self.check_progress.side_effect = lambda: order.append("progress")
+        self.desktop.click_at.side_effect = lambda *a: order.append("click") or True
+        with patch.object(game, "unobstructed", side_effect=lambda *a: order.append("overlay") or True):
+            shop._confirm(7000, self.halt.is_set, self.report, self.check_progress)
+        self.assertEqual(order, ["overlay", "progress", "click"])
+
+    def test_last_frame_allows_only_dark_background_drift(self):
+        original = self.forms.return_value
+        original.product[:3, :3] = 0
+        for new_value, allowed in ((8, True), (180, False)):
+            with self.subTest(new_value=new_value):
+                last = Mock(product=original.product.copy())
+                last.product[:2, :2] = new_value
+                last.box = original.box
+                last.crop = original.crop
+                self.forms.side_effect = [original, original, last]
+                self.desktop.click_at.reset_mock()
+                shop._confirm(7000, self.halt.is_set, self.report, self.check_progress)
+                self.assertEqual(self.desktop.click_at.called, allowed)
+
     def test_stop_after_confirm_warns_without_polling_or_clicking_again(self):
         def stop_after_click(*args):
             self.halt.set()

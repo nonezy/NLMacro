@@ -14,6 +14,7 @@ import game
 import npc_walk
 import ocr
 import proximity
+import shop_price
 import stella_portal
 from event_actions import message
 from event_inventory import click, matches, read, wait
@@ -107,16 +108,24 @@ def _label(box, *labels):
     return any(matches(line, label) for line in read(box) for label in labels)
 
 
-def _fortune_rank(rgb):
-    """Read the green title and count the separate strokes in its Roman numeral."""
+def _potion_rank(rgb, family):
+    """Read the coloured title and count the separate strokes in its Roman numeral."""
     r, g, b = cv2.split(rgb)
-    green = cv2.subtract(g, cv2.max(r, b))
-    peak = int(green.max())
+    if family == "Forbidden Potion":
+        contrast = rgb.min(axis=2)
+        bright = contrast > 150
+    elif family == "Haste Potion":
+        contrast = cv2.subtract(b, r)
+        bright = (b > 80) & (b > g)
+    else:
+        contrast = cv2.subtract(g, cv2.max(r, b))
+        bright = g > 80
+    peak = int(contrast.max())
     if peak < 40:
         return None
     # A green present behind the translucent panel reaches 72, while even
     # the darkest tier III title has strokes above 90 on this panel.
-    ink = ((green > .45 * peak) & (g > 80)).astype(np.uint8)
+    ink = ((contrast > .45 * peak) & bright).astype(np.uint8)
     parts = cv2.connectedComponentsWithStats(ink)[2][1:]
     glyphs = sorted((x, y, w, h, area) for x, y, w, h, area in parts if h > .18 * len(ink))
     if not glyphs:
@@ -142,19 +151,21 @@ def _fortune_rank(rgb):
         return 0
     label = ink[:, max(0, glyphs[0][0]-8):stop+min(5, start-stop)] * 255
     name = ocr.read_word(cv2.cvtColor(label, cv2.COLOR_GRAY2RGB))
-    return len(strokes) if matches(name, "Fortune Potion") else 0
+    recognised = matches(name, family) or (family == "Haste Potion" and matches(name, "Hoste Potion"))
+    return len(strokes) if recognised else 0
 
 
 def _recipe_label(box, item):
     # Read the entire title in one pass so a detached Roman numeral is
     # never silently dropped. Suppress the scenery behind the panel.
     rgb = game.grab(box)
-    if not rgb.size:
+    if rgb is None or not rgb.size:
         return False
-    if item.startswith("Fortune Potion "):
-        rank = _fortune_rank(rgb)
+    if item.startswith(("Fortune Potion ", "Haste Potion ", "Forbidden Potion ")):
+        family = item.rsplit(" ", 1)[0]
+        rank = _potion_rank(rgb, family)
         if rank is not None:
-            return rank > 0 and item == "Fortune Potion " + "I" * rank
+            return rank > 0 and item == family + " " + "I" * rank
     # Heavenly has a pink title. Its red channel separates the lettering
     # from the turquoise highlight when game auto-craft is active.
     channel = rgb[:, :, 0] if item == "Heavenly Potion" else rgb.max(axis=2)
@@ -164,7 +175,13 @@ def _recipe_label(box, item):
         return False
     row = cv2.cvtColor(ink[:, max(0, cols[0] - 8):cols[-1] + 9], cv2.COLOR_GRAY2RGB)
     label = ocr.read_word(row)
-    # At 720p the lowercase "a" in Heavenly often reads as "o".
+    # At 720p and 900p the lowercase "a" often reads as "o". Only allow
+    # measured alternatives with the corresponding coloured title.
+    if item == "Rage Potion" and matches(label, "Roge Potion"):
+        r, g, b = cv2.split(rgb)
+        return (cv2.subtract(r, cv2.max(g, b)) > 75).mean() > .025
+    if item == "Void Heart" and matches(label, "Void Heort"):
+        return (rgb.min(axis=2) > 150).mean() > .025
     return matches(label, item) or (item == "Heavenly Potion" and matches(label, "Heovenly Potion"))
 
 
@@ -231,7 +248,8 @@ def _open(boxes, walk, vip, halt, report):
         if (state != "prompt" or halt() or area != game.client_box((.20, .20, .80, .80))
                 or game.take_foreground() != window or halt()):
             return False
-        game.tap("f", hold=.17)
+        if game.tap("f", hold=.17) is False:
+            return False
         return wait(lambda: _screen(boxes), halt, 6)
     return False
 
@@ -244,10 +262,8 @@ def _choose_recipe(boxes, item, halt):
         if not click(boxes["search"], halt, lambda: _screen(boxes)) or halt():
             return False
         # Item names are drawn from the ASCII recipe allowlist only.
-        game.type_term(item.lower())
-        if halt():
+        if not game.type_term(item.lower()) or halt() or game.tap("enter") is False:
             return False
-        game.tap("enter")
         if not wait(lambda: _recipe_label(boxes["first"], item), halt, 6):
             return False
         if not click(boxes["first_body"], halt, lambda: _recipe_label(boxes["first"], item)):
@@ -293,7 +309,105 @@ def amounts(lines):
     return tuple(values)
 
 
+def _ingredient_matches(image, index, have, need):
+    """Cross-check a visible counter and the green completion mark at 900p."""
+    h, w = image.shape[:2]
+    y, x = round((.158 + index * .207) * h), w // 2
+    mark = image[y-round(.088*h):y, x-15:x+15].astype(np.int16)
+    r, g, b = mark.transpose(2, 0, 1)
+    green = (g > 120) & (g-r > 55) & (g-b > 40)
+    if have == need:
+        # A tick descends on the left and rises farther on the right.
+        if not (55 <= green.sum() <= 100 and green[9:15, 4:10].any()
+                and green[15:19, 9:15].any() and green[:6, 21:27].any()
+                and not green[:7, :15].any()):
+            return False
+    elif green.sum() >= 25:
+        return False
+    radius = 25 if have == need else round((6*len(str(need)) + 7) * h / 213)
+    half = round(.025*h)
+    row = image[y-half:y+half+1, x-radius:x+radius].min(axis=2)
+    gray = cv2.cvtColor(row, cv2.COLOR_GRAY2RGB)
+    raw = "".join(ocr.read_word(gray).split())
+    expected = f"{have}/{need}"
+    if re.fullmatch(r"[0-9]+/[0-9]+", raw):
+        return raw == expected
+    if have == need:
+        # The game dims a completed counter under the green check mark.
+        if need == 1:
+            # At 900p "1/1" can become "171". Require two identical
+            # narrow strokes with a dark outline, one on either side.
+            strokes = [row[4:8, pos:pos+3].astype(int) for pos in (radius-7, radius+6)]
+            return (all((s[:, 0] > 35).all() and (s[:, 1] > 60).all() and (s[:, 2] < 16).all()
+                        for s in strokes) and np.max(np.abs(strokes[0]-strokes[1])) <= 5)
+        enlarged = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        return ocr.read_word(enlarged).strip() == expected
+    if need > 999:
+        return False
+    # The thin horizontal rule crosses the counter. Remove only short
+    # components. A square OCR symbol is a zero only with a closed hole.
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((row > 150).astype(np.uint8))
+    parts = sorted((x, y, w, h, i) for i, (x, y, w, h, _) in enumerate(stats) if i and h >= 5)
+    if len(parts) != len(expected):
+        return False
+    l, t, width, height, _ = parts[0]
+    if not have and not shop_price.square_zero(gray[t:t+height, l:l+width]):
+        return False
+    if not have and need >= 10:
+        # The bar can turn a 6 into an 8 if it is binarized. Read the
+        # original denominator on its own, following a diagonal slash.
+        sx, sy, sw, sh, label = parts[1]
+        ys, xs = np.nonzero(labels == label)
+        if sw < 3 or sh < height or xs[ys == ys.min()].mean() <= xs[ys == ys.max()].mean():
+            return False
+        start, stop = parts[2][0]-1, parts[-1][0]+parts[-1][2]+1
+        if start < sx+sw or stop > gray.shape[1]:
+            return False
+        digits = gray[:, start:stop]
+        # Extra padding around the narrow "10" can merge the two digits.
+        large = cv2.resize(digits, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        return ocr.read_word(digits).strip() == ocr.read_word(large).strip() == str(need)
+    bits = np.isin(labels, [i for *_, i in parts])
+    x, y, w, h = cv2.boundingRect(bits.astype(np.uint8))
+    ink = np.where(bits, row, 0)[y:y+h, x:x+w]
+    word = cv2.resize(np.pad(ink, 3), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    clear = ocr.read_word(cv2.cvtColor(word, cv2.COLOR_GRAY2RGB)).strip()
+    return clear == expected or (not have and clear == f"□/{need}")
+
+
+def _compact_counts(panel, modal):
+    """900p shows up to seven recipe rows but only four whole modal counters."""
+    # Count the green or white counter lines independently of OCR. A missing
+    # row, shifted scroll position or clipped value must not mean "complete".
+    rows = (panel[:, 240:353, 1] > 142).sum(axis=1) > 5
+    present = [rows[y-5:y+6].sum() >= 6 for y in (54, 75, 96, 117, 138, 158, 179)]
+    count = sum(present)
+    if not count or not all(present[:count]):
+        return ()
+    result = ()
+    # Read the complete recipe, then just the numeric column at another scale.
+    numeric = cv2.cvtColor(panel[36:186, 230:354, 1], cv2.COLOR_GRAY2RGB)
+    for area, scale in ((panel, 1.5), (numeric, 2)):
+        image = cv2.resize(area, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        values = amounts(ocr.read_lines(image))
+        if len(values) != count or (result and result != values):
+            return ()
+        result = values
+    if all(_ingredient_matches(modal, i, *pair) for i, pair in enumerate(result[:4])):
+        return result
+    return ()
+
+
 def _counts(boxes):
+    if "name" in boxes:
+        l, t, r, b = boxes["counts"]
+        x, y, end, bottom = boxes["ingredients"]
+        if (b-t, r-l, bottom-y, end-x) == (212, 376, 213, 396):
+            # Read both panels in one capture to avoid mixing two states.
+            frame = game.grab((l, y, end, b))
+            if frame is None or frame.shape != (b-y, end-l, 3):
+                return ()
+            return _compact_counts(frame[t-y:, :r-l], frame[:bottom-y, x-l:])
     # The recipe pane remains visible behind Add Ingredients. Either area
     # may lack counters, but a broken or contradictory reading is unsafe.
     result = ()

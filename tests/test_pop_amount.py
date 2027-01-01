@@ -61,6 +61,13 @@ class PrepareAmount(unittest.TestCase):
         self.assertEqual(value, "1")
         self.assertEqual(self.click.call_count, 1)
         self.one.return_value = True
+        return True
+
+    def test_cutscene_interrupts_amount_edit_before_blur(self):
+        self.type.side_effect = None
+        self.type.return_value = False
+        self.assertFalse(self.prepare())
+        self.assertEqual(self.click.call_count, 1)
 
     def click_field_or_preview(self, x, y):
         self.assertFalse(USE[0] <= x < USE[2] and USE[1] <= y < USE[3], "Clicked Use during preparation")

@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 import calibration
+from biome_names import base_biome
 import inventory_signals
 import panel_anchors
 import panel_titles
@@ -22,6 +23,7 @@ from linux_desktop import NotFocused, create_desktop
 from localization import tr
 
 ABORT = False
+cutscene = None
 desktop = create_desktop()
 atexit.register(desktop.close)
 APP_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mmacro-linux"
@@ -108,12 +110,15 @@ def up(key):
 
 
 def tap(key, hold=0.035, gap=0.035):
+    if cutscene_blocked():
+        return False
     down(key)
     try:
         paced(hold)
     finally:
         up(key)
     paced(gap)
+    return True
 
 
 def move_to(x, y, settle=MOVE_DELAY_S, *, device_motion=False):
@@ -142,18 +147,26 @@ def button(name, is_down):
 
 
 def type_term(term, clear=True):
+    """Cancel a partial edit. The field can lose focus during an aura roll."""
     if clear:
+        if cutscene_blocked():
+            return False
         down('ctrl')
         try:
-            tap('a')
+            if not tap('a'):
+                return False
         finally:
             up('ctrl')
-        tap('backspace')
+        if not tap('backspace'):
+            return False
         # Some Roblox text fields do not honour Ctrl+A.
         for _ in range(28):
-            tap('backspace', 0.012, 0.012)
+            if not tap('backspace', 0.012, 0.012):
+                return False
     for character in term.lower():
-        tap(desktop.text_key(character))
+        if not tap(desktop.text_key(character)):
+            return False
+    return True
 
 
 def _mouse(flags, data=0, dx=0, dy=0):
@@ -239,7 +252,7 @@ def click(x, y, park=True, settle=MOVE_DELAY_S, travel=GLIDE_S, *, verify=None):
         return False
     glide(x, y, settle, travel)
     if (stopped() or take_foreground() != window or
-            (verify is not None and not verify()) or stopped() or take_foreground() != window):
+            (verify is not None and not verify()) or cutscene_blocked() or stopped() or take_foreground() != window):
         return False
     if not button("left", True):
         return False
@@ -256,7 +269,7 @@ def close_inventory():
     """Only close a named Inventory panel, never the overlapping Aura Storage X."""
     import points
     window = take_foreground()
-    if not window or stopped() or not inventory_open():
+    if not window or stopped() or not wait_for_cutscene(stopped) or not inventory_open():
         return False
     at = points.centre("inventoryInvClose")
 
@@ -280,6 +293,7 @@ BUILT_IN = {'play': 'loadingPlayButton', 'collection': 'mainInterfaceCollection'
             'use': 'inventoryUseButton', 'aura_storage': 'mainInterfaceAuraStorage'}
 RANKED_POTION = re.compile(r"(haste|fortune) potion (i{1,3})", re.I | re.ASCII)
 SC, BR = 'strange controller', 'biome randomizer'
+CONTROLLER_SECONDS = {BR: 35 * 60, SC: 20 * 60}
 
 
 INTERRUPT = None
@@ -382,12 +396,23 @@ def daily_state():
     return state if roblox_window() == window else 'unreadable'
 
 
+def wait_for_cutscene(halt):
+    return cutscene is None or cutscene.wait(halt)
+
+
+def cutscene_blocked():
+    """Check just before input. A detected scene invalidates the old target."""
+    return cutscene is not None and cutscene.blocked()
+
+
 def unobstructed(window, halt):
     """Approve a hover only while the same client is in front and no reward covers it."""
     if window is None or halt() or take_foreground() != window:
         return False
     # Reading a title can take time. Revalidate focus and cancellation afterwards.
-    return daily_state() is None and not halt() and take_foreground() == window and not halt()
+    # Waiting here could approve a stale purchase. Discard the pending click.
+    return (daily_state() is None and not halt() and not cutscene_blocked()
+            and take_foreground() == window and not halt())
 
 
 def press_daily(state, halt, *, dismiss=False):
@@ -419,7 +444,7 @@ def press_daily(state, halt, *, dismiss=False):
         return False
     move_to(*spot, settle=.24, device_motion=True)
     if (halt() or stopped() or take_foreground() != window or daily_state() != state
-            or points.rule_box(BUILT_IN[name]) != box or halt() or stopped()
+            or points.rule_box(BUILT_IN[name]) != box or cutscene_blocked() or halt() or stopped()
             or take_foreground() != window):
         return False
     # False means the desktop rejected the click before pressing the button.
@@ -510,7 +535,7 @@ def select_items(halt):
     return False
 
 
-def item_pass(biome_now, say=print, terms=(BR, SC)):
+def item_pass(biome_now, say=print, terms=(BR, SC), *, cooldowns=None):
     """Use one of each item in `terms` in one Inventory visit; None if the Inventory couldn't be seen."""
     if stopped():
         return []
@@ -520,18 +545,19 @@ def item_pass(biome_now, say=print, terms=(BR, SC)):
     paced(SETTLE_S)
     used, unseen = [], True
     if open_by_click('inventory', stopped) and not stopped() and select_items(stopped):
-        say("Инвентарь · предметы открыты")
+        say(tr("Инвентарь · предметы открыты"))
         unseen = False
         for term in terms:
             if stopped():
                 break
-            say(f"Поиск предмета · {term}")
+            say(tr("Поиск предмета · {term}", term=term))
             slot = search_item(term, say, stopped, paced)        # reopens Inventory if Use shut it
-            if slot is not None and not stopped() and press_use(slot, term, say, biome_now):
+            if slot is not None and not stopped() and press_use(slot, term, say, biome_now, cooldowns=cooldowns):
                 used.append(term)
             elif not stopped():
                 unseen = unseen or not inventory_shown()
-                say('WARN item_not_used term="%s"' % term)
+                if not cooldowns or term not in cooldowns:
+                    say('WARN item_not_used term="%s"' % term)
     if unseen and not used and not stopped():
         say('WARN item_pass_unseen reason="Inventory not on screen"')
         used = None
@@ -702,7 +728,7 @@ def align_camera(stop=lambda: False):
         return False
 
     for go in range(1, 4):
-        if stop() or stopped():
+        if stop() or stopped() or not wait_for_cutscene(stop):
             return False
         state = collection_open()
         if state is None:
@@ -711,6 +737,8 @@ def align_camera(stop=lambda: False):
             break
         clicked = press_point('collection', settle=1.0, travel=0.6)
         if clicked:
+            if not wait_for_cutscene(stop):
+                return False
             state = collection_open()
             if state is True:
                 break
@@ -738,7 +766,7 @@ def align_camera(stop=lambda: False):
         return failed('collection_open')
 
     for go in range(4):
-        if stop() or stopped() or take_foreground() != window:
+        if stop() or stopped() or not wait_for_cutscene(stop) or take_foreground() != window:
             return False
         # A visible chat can intercept Exit. Don't repeat a blocked click
         # before checking the toolbar and the panel behind it.
@@ -752,6 +780,8 @@ def align_camera(stop=lambda: False):
                 return failed('collection_exit')
         if not press_point('exit_collection', settle=0.5):
             return failed('collection_exit_click')
+        if not wait_for_cutscene(stop):
+            return False
         state = collection_open()
         if state is False:
             break
@@ -815,7 +845,7 @@ def press_chat():
     if not window.contains(*at) or take_foreground() != window or stopped():
         return False
     move_to(*at, settle=.12, device_motion=True)
-    if not unchanged() or stopped() or take_foreground() != window or not desktop.click_at(*at):
+    if not unchanged() or cutscene_blocked() or stopped() or take_foreground() != window or not desktop.click_at(*at):
         return False
     paced(.3)
     return True
@@ -945,8 +975,8 @@ def controller_description_matches(description, term):
     return term in markers and all(fuzzy_has(description, phrase, cutoff=0.90) for phrase in markers[term])
 
 
-def selected_description():
-    """Read the description below the Use and quantity controls."""
+def selected_description(*, short=False):
+    """Read the effect text without including unrelated sections below it."""
     import points
     from ocr import read_lines
     amount = points.box('inventoryUseAmount')
@@ -954,16 +984,18 @@ def selected_description():
     if amount is None or use is None:
         return ""
     height = use[3] - use[1]
-    # Leave room for the final "of" in "Regardless of" at small window sizes.
+    # At 1600×900 both controller effects wrap onto a fifth line.
+    # Potions and the merchant locator have shorter, independent signatures.
+    depth = 2.83 if short else 4.23
     box = (amount[0] - round(height * 0.87), use[3] + round(height * 0.50),
-           use[2] + round(height * 0.93), use[3] + round(height * 2.83))
+           use[2] + round(height * 0.93), use[3] + round(height * depth))
     crop = grab(box)
-    if not crop.size:
+    if crop is None or not crop.size:
         return ""
     return " ".join(read_lines(cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)))
 
 
-def inventory_click(at, halt):
+def inventory_click(at, halt, *, verify=None):
     """Keep the original window and item panel through the hover."""
     if halt() or not at:
         return False
@@ -971,7 +1003,8 @@ def inventory_click(at, halt):
     if not window or not window.contains(*at):
         return False
     move_to(*at, settle=.24, device_motion=True)
-    return (not halt() and inventory_open() and unobstructed(window, halt)
+    return (not halt() and inventory_open() and (verify is None or verify())
+            and not halt() and unobstructed(window, halt)
             and desktop.click_at(*at))
 
 
@@ -1005,31 +1038,216 @@ def select_controller(slot, term, say, halt=stopped):
     return False
 
 
+def _biome_name(reading):
+    return reading[0] if isinstance(reading, tuple) else reading
+
+
 def await_biome_change(before, biome_now, halt, timeout=2.5):
     """Wait for a new biome from the game log after Use."""
+    original = base_biome(_biome_name(before) or "")
     deadline = time.monotonic() + timeout
     while True:
-        current = biome_now()
-        if current and current != before:
+        current = _biome_name(biome_now())
+        if current and base_biome(current) != original:
             return current
         if halt() or time.monotonic() >= deadline:
             return None
         _sleep(0.12)
 
 
-def controller_on_cooldown(term):
+def _controller_seconds(term, lines):
+    """Nightcap uses a middle dot and can omit the leading zero in seconds."""
+    matches = [s for s in lines if fuzzy_has(s, term + ' cooldown', cutoff=.93)]
+    if len(matches) != 1:
+        return None
+    text = ''.join(matches[0].lower().split())
+    found = re.fullmatch(r'([a-z]+)cooldown([0-9]{1,2})[:.·-]([0-5]?[0-9])[li]eft', text)
+    if not found or fold(found[1]) != fold(term):
+        return None
+    remaining = 60 * int(found[2]) + int(found[3])
+    return remaining if 0 < remaining <= CONTROLLER_SECONDS.get(term, 0) else None
+
+
+def _ambiguous_clock(term, caption):
+    """Only a constraint. Never use this reading to start a timer by itself."""
+    text = ''.join(caption.lower().split())
+    found = re.fullmatch(r'([a-z]+)cooldown([0-9a-z]{1,2})[:.·-]([0-9a-z]{1,2})[li]eft', text)
+    if not found:
+        return None
+    fields = found[2] + found[3]
+    # The enlarged panel can say "Stronoe" even when both the original
+    # and the isolated row show the correct name. Still require both.
+    name, expected = fold(found[1]), fold(term)
+    if (fields.isalpha() or len(name) != len(expected)
+            or sum(a != b for a, b in zip(name, expected)) > 1
+            or (name == expected and fields.isdigit())):
+        return None
+    return tuple(re.sub('[a-z]', '?', value) for value in (found[2], found[3]))
+
+
+def _agrees_with_clock(partial, digits):
+    """Letters carry no information. Widths and all actual digits must agree."""
+    return (len(digits) == 2 and all(len(a) == len(b) and all(x == y or x == '?' for x, y in zip(a, b))
+                                     for a, b in zip(partial, digits)))
+
+
+def _isolated_clock(term, row, clock_words, primary):
+    """Read an ambiguous number separately without turning a letter into a digit."""
+    from ocr import read_word
+
+    minutes, seconds = clock_words
+    r, g, b = cv2.split(row)
+    ink = (r >= 130) & (cv2.subtract(r, g) > 58) & (cv2.subtract(r, b) > 52)
+    runs = np.flatnonzero(np.diff(np.r_[False, ink.any(axis=0), False])).reshape(-1, 2)
+    # "ft" in "left" can touch at 900p. Accept only a single placement
+    # with a short separator, full-height digits and a gap on either side.
+    n, m = len(minutes), len(seconds)
+    candidates = []
+    for suffix in (4, 3):
+        start = len(runs) - suffix - n - m - 1
+        if start < 1:
+            continue
+        clock = runs[start:-suffix]
+        heights = [ink[:, l:r].any(axis=1).sum() for l, r in clock]
+        if heights[n] > .25 * len(row) or min(heights[:n] + heights[n+1:]) < .35 * len(row):
+            continue
+        left, right = clock[0, 0], clock[-1, 1]
+        if left - runs[start-1, 1] >= 3 and runs[-suffix, 0] - right >= 3:
+            candidates.append((left, right))
+    if len(candidates) != 1:
+        return None
+    left, right = candidates[0]
+    area = row[:, left-2:right+2]
+    reads = []
+    for image in (area, cv2.cvtColor(area[:, :, 0], cv2.COLOR_GRAY2RGB)):
+        value = ''.join(read_word(image).split())
+        digits = re.fullmatch(r'([0-9]{1,2})[:.·-]([0-9]{1,2})', value)
+        if not digits or not all(_agrees_with_clock(parts, digits.groups()) for parts in (clock_words, primary)):
+            return None
+        reads.append(_controller_seconds(term, [term + ' cooldown ' + value + ' left']))
+    return reads[0] if reads[0] == reads[1] else None
+
+
+def _controller_caption(crop):
+    """Isolate one red warning line below the heading, excluding the red frame."""
+    h, w = crop.shape[:2]
+    margin = max(1, w // 25)
+    if w < 120 or h < 72:
+        return None
+    r, g, b = cv2.split(crop[:, margin:-margin])
+    red = (r >= 130) & (cv2.subtract(r, g) > 58) & (cv2.subtract(r, b) > 52)
+    kernel = np.ones((max(1, round(.009 * h)), round(.042 * w)), np.uint8)
+    stats = cv2.connectedComponentsWithStats(cv2.dilate(red.astype(np.uint8), kernel))[2][1:]
+    candidates = [(x, y, width, height) for x, y, width, height, _ in stats
+                  if width > .41 * w and .02 * h <= height < .11 * h]
+    if len(candidates) != 1:
+        return None
+    x, y, width, height = candidates[0]
+    pad = max(2, round(.014 * h))
+    if y < pad or y + height + pad >= h:
+        return None
+    return crop[y-pad:y+height+pad-1, margin+x:margin+x+width]
+
+
+def _caption_seconds(term, row, primary):
+    """Confirm the red timer without replacing an OCR letter with a digit."""
+    from ocr import read_word
+
+    caption = read_word(row)
+    seconds = _controller_seconds(term, [caption])
+    if seconds is not None:
+        digits = re.findall(r'[0-9]+', caption)
+        if not _agrees_with_clock(primary, digits):
+            return None
+        red = cv2.cvtColor(row[:, :, 0], cv2.COLOR_GRAY2RGB)
+        other = read_word(red)
+        if _controller_seconds(term, [other]) == seconds:
+            return seconds
+        partial = _ambiguous_clock(term, other)
+        if partial and _agrees_with_clock(partial, digits):
+            # The red channel may lose a zero in the caption ("1·3o").
+            # Require two more complete reads of the numeric region alone.
+            return _isolated_clock(term, row, digits, primary)
+        return None
+    parts = _ambiguous_clock(term, caption)
+    if not parts or tuple(map(len, parts)) != tuple(map(len, primary)):
+        return None
+    # The full toast may say "0·4o" and the text line "O·40".
+    # Retry at two scales only if every digit is clear in at least one.
+    if all(a.isdigit() or b.isdigit() for a, b in zip(''.join(primary), ''.join(parts))):
+        red = cv2.cvtColor(row[:, :, 0], cv2.COLOR_GRAY2RGB)
+        first = read_word(red)
+        seconds = _controller_seconds(term, [first])
+        if seconds is None or not all(_agrees_with_clock(p, re.findall(r'[0-9]+', first))
+                                      for p in (parts, primary)):
+            return None
+        larger = cv2.resize(red, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        return seconds if _controller_seconds(term, [read_word(larger)]) == seconds else None
+    return _isolated_clock(term, row, parts, primary)
+
+
+def controller_on_cooldown(term, cooldowns=None):
     """Read the game's item-specific cooldown toast while it is still visible."""
-    from ocr import read_lines
+    from ocr import read_lines, read_word
 
     crop = grab(client_box((0.79, 0.62, 1.0, 0.86)))
-    if not crop.size:
+    if crop is None or not crop.size:
         return False
-    if crop.shape[1] < 360:
-        crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-    return any(fuzzy_has(line, term + ' cooldown', cutoff=0.93) for line in read_lines(crop))
+    small = crop.shape[1] < 360
+    zoom = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC) if small else crop
+    lines = read_lines(zoom)
+    matches = [line for line in lines if fuzzy_has(line, term + ' cooldown', cutoff=.93)]
+    if not matches:
+        return False
+    if cooldowns is None or len(matches) != 1:
+        return True
+    # Either scale can confuse a digit with a letter, such as 2·3s for 2·35.
+    # A fuzzy match blocks another Use. Setting the timer needs two full reads.
+    seconds = _controller_seconds(term, matches)
+    partial = _ambiguous_clock(term, matches[0])
+    if seconds is None and not partial:
+        return True
+    other = crop if small else cv2.resize(crop, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+    native = [line for line in read_lines(other) if fuzzy_has(line, term + ' cooldown', cutoff=.93)]
+    if len(native) > 1:
+        return True
+    other_seconds = _controller_seconds(term, native)
+    if seconds is not None and other_seconds is not None:
+        if seconds == other_seconds:
+            cooldowns[term] = seconds
+        return True
+    if seconds is not None:
+        partial = _ambiguous_clock(term, native[0]) if native else None
+    elif other_seconds is not None:
+        matches, seconds = native, other_seconds
+    elif native and partial != _ambiguous_clock(term, native[0]):
+        # Both scales are incomplete. Never let a cropped row override
+        # conflicting digits, field widths or an out-of-range clock.
+        return True
+    if not partial:
+        return True
+    row = _controller_caption(crop)
+    if row is None:
+        return True
+    if seconds is None:
+        seconds = _caption_seconds(term, row, partial)
+        if seconds is not None:
+            cooldowns[term] = seconds
+    elif (_agrees_with_clock(partial, re.findall(r'[0-9]+', matches[0]))
+          and _controller_seconds(term, [read_word(row)]) == seconds):
+        cooldowns[term] = seconds
+    return True
 
 
-def press_use(slot, term, say, biome_now, halt=stopped):
+def use_area(box):
+    """Keep the cursor left of the Use lettering during the final OCR check."""
+    if box is None:
+        return None
+    l, t, r, b = box
+    return l, t, l + 2 * round((r - l) * .15), t + 2 * round((b - t) * .37)
+
+
+def press_use(slot, term, say, biome_now, halt=stopped, *, cooldowns=None):
     import points
     if term not in (BR, SC) or not select_controller(slot, term, say, halt):
         return False
@@ -1037,10 +1255,10 @@ def press_use(slot, term, say, biome_now, halt=stopped):
     box = points.box('inventoryUseButton')
     if box is None:
         return False
-    l, t, r, b = box
-    at = (l + round((r - l) * 0.25), t + round((b - t) * 0.29))
+    l, t, r, b = use_area(box)
+    at = ((l + r) // 2, (t + b) // 2)
     before = biome_now()
-    if halt() or not before:
+    if halt() or not _biome_name(before):
         return False
     attempts = 2 if reset else 1
     for attempt in range(1, attempts + 1):
@@ -1063,17 +1281,34 @@ def press_use(slot, term, say, biome_now, halt=stopped):
         if biome_now() != before:
             say('WARN use_skipped term="%s" reason="biome changed"' % term)
             return False
-        if not inventory_click(at, halt):
+        def still_selected():
+            # Hover can change selection, amount or the biome. Compare the
+            # revision too, so even a quick A → B → A cancels this attempt.
+            return (biome_now() == before
+                    and controller_description_matches(selected_description(), term)
+                    and not halt() and items_shown() and find_item(term)[0] == slot and check(slot, term)
+                    and not halt() and use_lit() and points.box('inventoryUseButton') == box
+                    and biome_now() == before)
+
+        if not inventory_click(at, halt, verify=still_selected):
             if not halt():
                 say('WARN use_skipped term="%s" reason="Use click rejected"' % term)
             return False
         say('item_use_clicked term="%s" slot=%d attempt=%d' % (term, slot + 1, attempt))
+        notice_ready = time.monotonic() + .6
         current = await_biome_change(before, biome_now, halt)
-        if current or halt():
+        if not current and halt():
             break
-        if controller_on_cooldown(term):
+        # A natural biome can expire in the same second as a rejected Use.
+        # Let the warning slide in even when the log changes immediately.
+        remaining = notice_ready - time.monotonic()
+        if current and remaining > 0:
+            held(remaining)
+        if controller_on_cooldown(term, cooldowns):
             say('WARN item_use_cooldown term="%s"' % term)
             return False
+        if current or halt():
+            break
         if attempt == attempts:
             current = await_biome_change(before, biome_now, halt)
     if current:
@@ -1100,7 +1335,8 @@ def search_item(term, say, halt, wait, tries=SEARCH_TRIES):
             return None
         if not items_shown():
             continue
-        type_term(term)
+        if not type_term(term):
+            return None
         wait(0.6)
         slot, colours = None, []
         end = time.monotonic() + RESULTS_S * LIMIT
@@ -1129,7 +1365,7 @@ def open_by_click(name, halted=stopped):
     if name != "inventory":
         return False
     for _ in range(OPEN_TRIES):
-        if halted():
+        if halted() or not wait_for_cutscene(halted):
             return False
         current = storage_title()
         if current:
@@ -1239,7 +1475,12 @@ def _ranked_potion_label(crop, pitch, family):
         return read_word(enlarged).strip().casefold()
 
     names = ("haste", "hoste") if blue else ("fortune",)
-    if word(normalized[split:, :start - 1]) != "potion":
+    second = word(normalized[split:, :start - 1])
+    if second == "ppotion":
+        # The large dark margin on small Haste I cards can duplicate P.
+        # Trim only blank space before the measured first stroke.
+        second = word(normalized[split:, max(0, left-9):start - 1])
+    if second != "potion":
         return ""
     top = normalized[:split]
     if word(top) not in names:
@@ -1248,6 +1489,22 @@ def _ranked_potion_label(crop, pitch, family):
         if not any(word(foreground, k) in names for k in (3, 4)):
             return ""
     return family.title() + " Potion " + "I" * len(bars)
+
+
+def _compact_card_words(crop):
+    """Remove the thin frame and blank margins. Preserve separated suffixes."""
+    from ocr import read_word
+    margin = round(.065 * crop.shape[1])
+    for row in np.array_split(crop, 2):
+        light = row[:, margin:-margin].max(axis=2)
+        light[light <= 85] = 0
+        columns = np.flatnonzero(light.any(axis=0))
+        if not columns.size:
+            yield ""
+            continue
+        text = np.pad(light[:, columns[0]:columns[-1]+1], ((0, 0), (5, 5)))
+        text = cv2.cvtColor(text, cv2.COLOR_GRAY2RGB)
+        yield read_word(cv2.resize(text, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)).strip().casefold()
 
 
 def item_label(rgb, centre, pitch, *, term=None):
@@ -1268,6 +1525,28 @@ def item_label(rgb, centre, pitch, *, term=None):
             return label or ""
     enlarged = cv2.resize(crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
     label = " ".join(read_lines(enlarged))
+    if term == SC and label.casefold() == "stronge contraller" and 48 <= pitch <= 90:
+        # A second reading must independently meet the same full-name rule.
+        retry = " ".join(_compact_card_words(crop))
+        if controller_label_matches(retry, SC):
+            return retry
+    if term and (term.casefold(), label.casefold()) in (
+            ("heavenly potion", "heovenly potion"), ("rage potion", "roge potion")):
+        # Two small cards have a square "a". Verify the entire second line,
+        # including any suffix, and the distinct title colour before accepting.
+        top, bottom = (cv2.resize(row, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
+                       for row in np.array_split(crop, 2))
+        r, g, b = cv2.split(top)
+        pink = (cv2.subtract(r, g) > 45) & (cv2.subtract(b, g) > 25) & (b > 140)
+        red = cv2.subtract(r, cv2.max(g, b)) > 90
+        colour = pink if term.casefold() == "heavenly potion" else red
+        if colour.mean() > .025:
+            if term.casefold() == "heavenly potion" and 48 <= pitch <= 90:
+                first, second = _compact_card_words(crop)
+            else:
+                first, second = (read_word(row).strip().casefold() for row in (top, bottom))
+            if first in (label.split()[0].casefold(), term.split()[0].casefold()) and second == "potion":
+                return term.title()
     # The two-line recognizer confuses a and o on the Warp card. Require
     # independent exact reads of both rows, including the absence of a tier.
     if term and term.casefold() == "warp potion" and label.casefold() == "worp potion":

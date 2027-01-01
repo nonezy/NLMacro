@@ -17,6 +17,80 @@ from linux_desktop import Window
 
 
 class LabelTests(TestCase):
+    def test_shadow_cannot_override_the_known_title_or_a_different_denominator(self):
+        frame = np.full((49, 230, 3), 16, np.uint8)
+        frame[:29, :43] = (35, 56, 52)
+        frame[10:21, 80:155:2] = 255
+        with (patch.object(keep, "read_label") as read,
+              patch.object(keep.ocr, "read_lines", return_value=["meta", "1in 1", "10,000"]) as lines):
+            read.side_effect = [("l meta", "1in 10,000"), ("meta", "1in 10,000")]
+            self.assertTrue(keep._preview_matches(frame, "meta"))
+            for first, corrected, words in (
+                    ("l meta", "1in 90,000", ["meta", "1in 1", "10,000"]),
+                    ("l meta", "1in 10,000", ["meta", "1in 1", "10,001"]),
+                    ("l meta", "1in 10,000", ["meta", "1in 2", "10,000"]),
+                    ("Solar", "1in 10,000", ["meta", "1in 1", "10,000"]),
+                    ("l meta", "1in 10,000", ["meta", "Remove", "10,000"])):
+                with self.subTest(first=first, words=words):
+                    read.side_effect = [(first, "1in 10,000"), ("meta", corrected)]
+                    lines.return_value = words
+                    self.assertFalse(keep._preview_matches(frame, "meta"))
+
+    def test_compact_italic_rarity_can_be_clearer_at_native_size(self):
+        frame = np.zeros((49, 230, 3), np.uint8)
+        frame[31:42, 75:155:2] = 255
+        with (patch.object(keep, "read_label", return_value=("oth", "1 in 050.000.000")),
+              patch.object(keep.ocr, "read_lines", return_value=["Sloth", "1tn650,000,000"]),
+              patch.object(keep.ocr, "read_word", side_effect=lambda a:
+                           "1in650.000,000" if len(a) == 16 else "1in65o.000.000")):
+            self.assertTrue(keep._preview_matches(frame, "Sloth"))
+            self.assertFalse(keep._preview_matches(frame, "Solar"))
+
+    def test_dim_colored_rarity_requires_two_titles_and_two_matching_odds(self):
+        frame = np.zeros((49, 230, 3), np.uint8)
+        frame[31:43, 61:168:2] = (19, 155, 63)
+        full = "1 in 330 400.472"
+        with (patch.object(keep, "read_label", return_value=("CYTOKINESIS", "15 338422472 7")) as title,
+              patch.object(keep.ocr, "read_lines", return_value=["CYTOKINESIS"]) as lines,
+              patch.object(keep.ocr, "read_word", return_value=full) as word):
+            self.assertTrue(keep._preview_matches(frame, "CYTOKINESIS"))
+            word.side_effect = [full, "1 in 330 450.472"]
+            self.assertFalse(keep._preview_matches(frame, "CYTOKINESIS"))
+            word.reset_mock(side_effect=True)
+            for caption in (["A"], ["CYTOKINESIS", "Remove"], []):
+                lines.return_value = caption
+                self.assertFalse(keep._preview_matches(frame, "CYTOKINESIS"))
+            lines.return_value = ["CYTOKINESIS"]
+            title.return_value = ("CYTOKINESIS", "1in 330.400.420")
+            self.assertFalse(keep._preview_matches(frame, "CYTOKINESIS"))
+            title.return_value = ("CYTOKINESIS", "15 338422472 7")
+            frame[34:42, 19, 2] = 230
+            self.assertFalse(keep._preview_matches(frame, "CYTOKINESIS"))
+            word.assert_not_called()
+
+    def test_compact_preview_rechecks_only_a_damaged_rarity_under_a_complete_name(self):
+        frame = np.full((49, 230, 3), 25, np.uint8)
+        frame[32:39, 78:156:2] = (202, 213, 239)
+        with (patch.object(keep, "read_label", return_value=("oth", "1fn050,000,000")) as split,
+              patch.object(keep.ocr, "read_lines", return_value=["Sloth", "1t050,000,000"]) as full,
+              patch.object(keep.ocr, "read_word", return_value="1 in 650.000.000") as read):
+            self.assertTrue(keep._preview_matches(frame, "Sloth"))
+            full.return_value = ["Sloth", "1 in 050.000.000"]
+            self.assertTrue(keep._preview_matches(frame, "Sloth"))
+            for text in ("1in650,000", "in650000000", "1 in 650.000.000 x2"):
+                read.return_value = text
+                self.assertFalse(keep._preview_matches(frame, "Sloth"))
+            read.reset_mock()
+            read.return_value = "1 in 650.000.000"
+            full.return_value = ["Sloth", "1in150,000,000"]
+            self.assertFalse(keep._preview_matches(frame, "Sloth"))
+            full.return_value = ["Sloth", "1t050,000,000", "Remove"]
+            self.assertFalse(keep._preview_matches(frame, "Sloth"))
+            full.return_value = ["Sloth", "1t050,000,000"]
+            split.return_value = ("Solar", "1fn050,000,000")
+            self.assertFalse(keep._preview_matches(frame, "Sloth"))
+            read.assert_not_called()
+
     def test_title_preserves_descenders_without_the_rarity(self):
         rgb = np.zeros((59, 237, 3), dtype=np.uint8)
         rgb[33:35, 100:104, 0] = 220

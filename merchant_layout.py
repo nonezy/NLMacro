@@ -147,8 +147,8 @@ def _layouts(mask, boxes):
                            **dict(zip(_CONTROLS, buttons)), **dict(zip(_CARDS, cards))}
 
 
-def _brackets(brightness, rect, scale, *, coloured=False):
-    """Check all four corner strokes, including gradients on common items."""
+def _brackets(brightness, rect, scale, *, coloured=False, under_cursor=False):
+    """The Close hover alone can obscure the top right of the detail frame."""
     l, t, r, b = rect
     size = max(4, round(5 * scale))
     edge = max(2, round(2.4 * scale))
@@ -156,7 +156,8 @@ def _brackets(brightness, rect, scale, *, coloured=False):
     tile = brightness[t-pad:b+pad, l-pad:r+pad]
     if min(tile.shape) < 3 * size:
         return False
-    for part in (tile, tile[::-1], tile[:, ::-1], tile[::-1, ::-1]):
+    corners = (tile, tile[::-1], tile[::-1, ::-1], tile[:, ::-1])
+    for part in corners[:3 if under_cursor else 4]:
         # A scale change can round the projected frame in either direction.
         # Both strokes must survive across the interior span of each corner.
         stop = pad + edge
@@ -223,7 +224,7 @@ def _scroll_strip(rgb, white, strip):
     return [Box(b.l + left, b.t + top, b.r + left, b.b + top) for b in frames(tile)]
 
 
-def _stacked(rgb):
+def _stacked(rgb, *, closing=None):
     """Two enclosing brackets anchor the shop observed in Nightcap.
 
     At 1808 x 1018 the main frame measures 895 x 305. Its product strip
@@ -232,7 +233,18 @@ def _stacked(rgb):
     """
     white = cv2.inRange(rgb, (165,) * 3, (255,) * 3)
     boxes = frames(white)
-    for body in boxes:
+    bodies = boxes
+    if closing:
+        # Only the X may use this path. With a hand over the outer join,
+        # frames() loses the body even when all four outer brackets remain.
+        row = Box(*closing[_ROW])
+        scale = row.w / 895
+        body = Box(row.l, closing[_DETAIL][1] - round(4*scale), row.r,
+                   closing[_CONTROLS[0]][3] + round(5*scale))
+        if not _brackets(rgb.max(axis=2), body, scale):
+            return
+        bodies = [body]
+    for body in bodies:
         if body.w < .30 * min(white.shape) or not .334 < body.h/body.w < .348:
             continue
         scale = body.w / 895
@@ -260,8 +272,9 @@ def _stacked(rgb):
         stock = measured(25, 181, 166, 20)
         cards = [measured(5+179*i, 313, 170, 40) for i in range(5)]
         brightness = rgb.max(axis=2)
-        if (not all(_brackets(brightness, box, scale)
-                    for box in (preview, detail, amount, maximum, purchase, stock))
+        if (not _brackets(brightness, detail, scale, under_cursor=bool(closing))
+                or not all(_brackets(brightness, box, scale)
+                           for box in (preview, amount, maximum, purchase, stock))
                 or not all(_brackets(brightness, box, scale, coloured=True) for box in cards)):
             continue
         ink = (brightness > 125).astype(np.uint8)
@@ -288,3 +301,25 @@ def locate(rgb) -> dict[str, tuple[int, int, int, int]] | None:
     if first is None or next(layouts, None) is not None:
         return None
     return {name: tuple(rect) for name, rect in first.items()}
+
+
+def same_close(rgb, regions):
+    """Require the same X, title, strip, cards and controls after hover."""
+    if regions.keys() != STACKED_NAMES:
+        return False
+    close = Box(*regions[_CLOSE])
+    # Only the white hand under the left edge of the X can account for a
+    # missing inner corner. Require one compact shape below the actual X.
+    tile = rgb[close.t:close.b+2*close.h, close.l-close.w:close.r]
+    if tile.shape[:2] != (close.h*3, close.w*2):
+        return False
+    parts = cv2.connectedComponentsWithStats((tile.min(2) > 223).astype(np.uint8))[2][1:]
+    if sum(.55*close.w <= x <= close.w and .5*close.h <= y <= close.h
+           and .5*close.w <= w <= close.w and .8*close.h <= h <= 1.5*close.h
+           and .35*w*h < area < .8*w*h for x, y, w, h, area in parts) != 1:
+        return False
+    # A second full panel, including an ambiguous pair, invalidates this check.
+    mask = cv2.bitwise_not(cv2.inRange(rgb, (0, 0, 0), (134, 134, 134)))
+    if next(_stacked(rgb), None) or next(_layouts(mask, frames(mask)), None):
+        return False
+    return next(_stacked(rgb, closing=regions), None) == regions

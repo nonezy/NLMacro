@@ -72,6 +72,61 @@ class MeasuredShop(TestCase):
                 self.assertIsNone(merchant_layout.locate(damaged))
         self.assertIsNone(merchant_layout.locate(np.vstack([self.rgb, self.rgb])))
 
+    def test_hover_over_close_can_touch_the_corner_but_cannot_authorize_a_purchase(self):
+        found = merchant_layout.locate(self.rgb)
+        panel = points.Panel(self.window, self.rgb, found)
+        model = self.rgb.copy()
+        l, t, r, b = found[DETAIL]
+        # A white hand extends into the top-right join and its dark edge
+        # covers the right corner of the detail frame. The X stays visible.
+        model[t-4:t-2, r+3:r+12] = 245
+        model[t:t+10, r-9:r] = 25
+        self.assertIsNone(merchant_layout.locate(model))
+        without_hand = model.copy()
+        x, _, _, bottom = found[CLOSE]
+        model[bottom-7:bottom+13, x-2:x+2] = 255
+        model[bottom+2:bottom+10, x-7:x+8] = 255
+        with (patch.object(points, "_capture") as capture, patch.object(game, "roblox_window", return_value=self.window),
+              patch.object(game.desktop, "foreground", return_value=self.window),
+              patch.object(game, "take_foreground", return_value=self.window),
+              patch.object(game, "move_to"), patch.object(game, "unobstructed", return_value=True),
+              patch.object(inventory, "_require_clear_receipt"),
+              patch.object(game.desktop, "click_at", return_value=True) as send):
+            for key, damage, expected in ((CLOSE, None, True), (PURCHASE, None, False), (MAX, None, False),
+                                          (CLOSE, CLOSE, False), (CLOSE, MAX, False), (CLOSE, ROW, False),
+                                          (CLOSE, CARDS[1], False), (CLOSE, DETAIL, False)):
+                with self.subTest(key=key, damage=damage):
+                    capture.return_value = model.copy()
+                    if damage:
+                        clear(capture.return_value, found[damage])
+                    send.reset_mock()
+                    self.assertEqual(inventory._shop_click(panel, key, lambda: False, lambda v: True), expected)
+                    self.assertEqual(send.called, expected)
+            capture.return_value = model
+            send.reset_mock()
+            self.assertFalse(inventory._shop_click(panel, CLOSE, lambda: False, lambda v: False))
+            send.assert_not_called()
+            capture.return_value = without_hand
+            self.assertFalse(inventory._shop_click(panel, CLOSE, lambda: False, lambda v: True))
+            send.assert_not_called()
+
+    def test_rare_font_needs_a_second_clean_read_with_the_exact_tier(self):
+        title = np.zeros((19, 227, 3), np.uint8)
+        title[3:16, :162] = title[3:16, 182:] = 220
+        title[:, 170:173] = 220
+        with patch.object(merchant_offer, "_line", return_value=title):
+            for confirm, expected in (("rare", "lucky potion xl"), ("rore", ""), ("epic", ""), ("", "")):
+                with patch.object(merchant_offer, "_word", side_effect=["rore", confirm, "lucky potion xl"]):
+                    self.assertEqual(merchant_offer.selected(self.panel), expected)
+
+    def test_gear_name_needs_confirmation_without_changing_grade(self):
+        tile = np.full((14, 76, 3), 200, np.uint8)
+        with patch.object(merchant_offer, "_line", return_value=tile):
+            for confirmation, expected in ((["gear a", "gear a"], "gear a"),
+                                           (["gear a", "gear b"], ""), (["gear b", "gear b"], "")):
+                with patch.object(merchant_offer, "_word", side_effect=["geor a", *confirmation]):
+                    self.assertEqual(merchant_offer.card(self.panel, CARDS[1]), expected)
+
     def test_stacked_bounds_do_not_depend_on_the_client_origin(self):
         for amount in ("1", "25", "100", "250", "999"):
             with self.subTest(amount=amount):
@@ -173,6 +228,26 @@ class MeasuredShop(TestCase):
             with (self.subTest(word=word),
                   patch.object(merchant_offer.ocr, "read_word", side_effect=["Purchose for", word, "for"])):
                 self.assertEqual(merchant_offer._label(line, 1), expected)
+
+    def test_faint_parenthesis_edge_needs_a_continuous_bend(self):
+        arc = np.zeros((33, 11, 3), np.uint8)
+        for y in range(33):
+            start = round(6*((y-16)/16)**2)
+            arc[y, start:start+3] = 119 if y == 0 else 228
+        self.assertTrue(merchant_offer._parenthesis(arc))
+        self.assertFalse(merchant_offer._parenthesis(arc[:, ::-1]))
+        arc[17] = 0
+        self.assertFalse(merchant_offer._parenthesis(arc))
+
+    def test_ambiguous_rank_needs_two_exact_reads_and_never_a_guessed_tier(self):
+        tile = np.zeros((16, 180, 3), np.uint8)
+        with patch.object(merchant_offer, "_line", return_value=tile):
+            for replies, expected in ((["strange potion i", "stronge potion i"], "strange potion i"),
+                                      (["strange potion ii", "strange potion i"], ""),
+                                      (["strange potion !", "strange potion i"], "")):
+                with self.subTest(replies=replies), patch.object(
+                        merchant_offer, "_word", side_effect=["stronge potion !", *replies]):
+                    self.assertEqual(merchant_offer.card(self.panel, CARDS[0]), expected)
 
     def test_second_read_removes_dim_background_without_altering_original_label(self):
         line = np.full((15, 145, 3), (33, 54, 65), np.uint8)

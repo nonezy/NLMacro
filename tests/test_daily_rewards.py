@@ -19,6 +19,54 @@ from localization import tr
 
 
 class DailyTests(unittest.TestCase):
+    def test_bright_sky_only_runs_fallback_if_caption_edges_are_present(self):
+        title = np.zeros((53, 240, 3), np.uint8)
+        title[:, :180] = np.linspace((98, 154, 201), (176, 213, 244), len(title))[:, None]
+        title[:, 184:186] = 240
+        with (patch("panel_titles.detect_region", return_value={}),
+              patch("ocr.read_lines", return_value=["Daily Rewards"]) as lines,
+              patch("ocr.read_word", return_value="") as word):
+            self.assertFalse(reward_panel._has_title(title, (1600, 900), False))
+            lines.assert_not_called()
+            word.assert_not_called()
+            title[15:31, 84:155:4] = 215
+            self.assertTrue(reward_panel._has_title(title, (1600, 900), False))
+            lines.assert_called_once()
+
+    def test_green_terrain_and_off_center_highlights_do_not_start_slow_title_ocr(self):
+        geometry = reward_panel.layout(1600, 900)
+        l, t, r, b = geometry.capture
+        frame = np.full((b-t, r-l, 3), (100, 180, 222), dtype=np.uint8)
+        title = geometry.crop(frame, geometry.title)
+        title[6:17, -32:] = 210
+        geometry.crop(frame, geometry.claim)[:] = (43, 175, 74)
+        with (patch("panel_titles.detect_region", return_value={}),
+              patch("ocr.read_lines", return_value=["Daily Rewards"]) as detect,
+              patch("ocr.read_word", return_value="Claim")):
+            self.assertIsNone(reward_panel.read(frame, geometry))
+            detect.assert_not_called()
+            title[16:27, 86:155] = 225
+            self.assertEqual(reward_panel.read(frame, geometry), "claim")
+            detect.assert_called_once()
+
+    def test_green_framed_action_vetoes_input_while_the_header_is_hidden(self):
+        geometry = reward_panel.layout(1600, 900)
+        l, t, r, b = geometry.capture
+        frame = np.zeros((b-t, r-l, 3), np.uint8)
+        button = geometry.crop(frame, geometry.claim)
+        button[10:26, 96:144, 1] = 185
+        with (patch.object(reward_panel, "_has_title", return_value=False),
+              patch.object(reward_panel, "_action", return_value="claim") as caption):
+            self.assertIsNone(reward_panel.read(frame, geometry))
+            button[:, :2, 1] = 185
+            self.assertIsNone(reward_panel.read(frame, geometry))
+            button[:, -2:, 1] = 185
+            self.assertEqual(reward_panel.read(frame, geometry), "unreadable")
+            caption.return_value = "unreadable"
+            self.assertIsNone(reward_panel.read(frame, geometry))
+            caption.return_value = "covered"
+            self.assertIsNone(reward_panel.read(frame, geometry))
+
     def test_rewards_over_shop(self):
         window = Window("daily", -1920, 30, 1920, 1052)
         geometry = reward_panel.layout(window.width, window.height)
@@ -155,6 +203,7 @@ class DailyWindowTests(unittest.TestCase):
         self.enterContext(patch.object(game, "paced"))
         self.enterContext(patch.object(game.time, "sleep"))
         self.window = Window("daily", 0, 0, 1920, 1052)
+        self.enterContext(patch.object(app.aura_cutscene.Guard, "_sidebar", return_value=True))
         self.enterContext(patch.object(game, "take_foreground", return_value=self.window))
         self.enterContext(patch.object(game, "roblox_window", return_value=self.window))
         self.box = self.enterContext(patch.object(points, "rule_box", return_value=(0, 0, 120, 45)))

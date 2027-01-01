@@ -54,6 +54,23 @@ class Reports(unittest.TestCase):
                 self.assertEqual(a["embeds"][0][key], b["embeds"][0][key])
         return [data["embeds"][0] for data in first]
 
+    def test_full_webhook_keeps_the_final_summary_and_stop_in_order(self):
+        # Freeze both transports as if they were waiting out a Discord 429.
+        with patch.object(dn, "Thread") as worker:
+            worker.return_value.is_alive.return_value = False
+            out = self.notifier(events={"notify_status", "notify_summary", "notify_sc"})
+            for _ in range(90):
+                out.emit_controller("strange controller")
+            out.record_activity("caught", 24, "")
+            out.emit_status(False)
+            out.close()
+        for channel in out.channels:
+            channel._deliver()
+        records = self.embeds()
+        self.assertEqual([x["title"] for x in records[:-2]], ["Strange Controller Used"] * 64)
+        self.assertEqual([x["title"] for x in records[-2:]], ["Session summary", "🛑 Monitoring Stopped"])
+        self.assertIn("Caught · 24", records[-2]["description"])
+
     def test_failed_checks_show_zero_accepted_in_summary(self):
         out = self.notifier(events={"notify_summary"})
         out.record_activity("board_failed", 2, "")

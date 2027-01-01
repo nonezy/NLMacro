@@ -126,6 +126,21 @@ class RecordedHistory(unittest.TestCase):
         self.assertEqual(len({key(), key(pc_speed=1.5), key(action_speeds={"sale": .7}),
                               key(background_fps=30), key(background_fps=60), key(performance_mode=True)}), 6)
 
+    def test_enabled_game_rules_split_profiles_without_private_data(self):
+        def key(**kw):
+            return stats.profile_key(SimpleNamespace(**kw))
+
+        self.assertEqual(key(), key(private_server="SECRET", pop_rules="GLITCHED=Heavenly Potion*1"))
+        self.assertTrue(key(daily_rewards=True).startswith("Rewards-"))
+        self.assertNotEqual(key(auto_pop=True, pop_rules="GLITCHED=Heavenly Potion*1"),
+                            key(auto_pop=True, pop_rules="GLITCHED=Heavenly Potion*2"))
+        self.assertNotEqual(key(auto_selector=True, selector_schedule="0=HELL"),
+                            key(auto_selector=True, selector_schedule="30=HELL"))
+        self.assertNotEqual(key(merchant_buy=True, buy_budget=20, buy_rules="Mari=Lucky Potion*1@10"),
+                            key(merchant_buy=True, buy_budget=30, buy_rules="Mari=Lucky Potion*1@10"))
+        self.assertEqual(key(auto_craft=True, craft_single="Fortune Potion I"),
+                         key(auto_craft=True, craft_single="Fortune Potion I", craft_rules="SECRET"))
+
     def test_zero_disallowed_and_confirmed_cost_displayed(self):
         writer = self.start()
         for bad in (-1, 0, False, None, "6250", 10**12):

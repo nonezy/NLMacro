@@ -75,6 +75,15 @@ def _has_title(image, size, bright_button):
     white = cv2.inRange(image, (145, 145, 145), (255, 255, 255))
     if cv2.countNonZero(white) < white.size * .008:
         return False
+    # During a bite, grass can mimic the Claim button and sky gradients
+    # can fill a whole title row. Even a scaled caption needs a bright
+    # stroke against darker pixels in the middle third. A hidden header
+    # still goes through the independent rules and brackets veto in read().
+    third = white.shape[1] // 3
+    middle = image[:, third:-third].min(axis=2)
+    contrast = middle - cv2.erode(middle, np.ones((5, 5), np.uint8))
+    if not ((middle >= 145) & (contrast >= 24)).any():
+        return False
     if not bright_button:
         if white.mean(axis=1).max() < 150:
             return False
@@ -102,6 +111,16 @@ def _action(button, active):
     margin = row.shape[1] // 4
     for target in (row, row[:, margin:-margin]):
         word = _token(ocr.read_word(target))
+        if active and word == "ciaim":
+            # At 1600×900 the lower-case L can look like an I through
+            # the translucent panel. Independently read the whole green
+            # caption. Do not whitelist the ambiguous first result.
+            r, g, b = cv2.split(button)
+            ink = (g >= 145) & (cv2.subtract(g, r) > 40) & (cv2.subtract(g, b) > 30)
+            glyphs = cv2.cvtColor(ink.astype(np.uint8) * 255, cv2.COLOR_GRAY2RGB)
+            if _token(ocr.read_word(glyphs)) in ("claim", "cloim"):
+                return "claim"
+            break
         # In both of our captured button states RapidOCR reads the font's a as o.
         # Only allow the observed complete tokens. Never match "Claim All".
         if word in ("claimed", "cloimed", "alreadyclaimed", "alreadycloimed"):
@@ -133,10 +152,26 @@ def read(frame, geometry):
     title = geometry.crop(frame, geometry.title)
     button = geometry.crop(frame, geometry.claim)
     inset = button.shape[1] // 4
-    red, green, blue = cv2.split(button[:, inset:-inset])
-    lit = ((green >= 145) & (cv2.subtract(green, red) > 40)
-           & (cv2.subtract(green, blue) > 30))
+    red, green, blue = cv2.split(button)
+    mask = ((green >= 145) & (cv2.subtract(green, red) > 40)
+            & (cv2.subtract(green, blue) > 30))
+    lit = mask[:, inset:-inset]
     active = np.count_nonzero(lit) > .035 * lit.size
     if not _has_title(title, (geometry.width, geometry.height), active):
+        # The translucent heading can disappear over an aura. The paired
+        # green brackets survive even when the horizontal rules do not.
+        # Neither cue alone grants permission to claim or close anything.
+        if active:
+            rules = (title.min(axis=2) >= 130).mean(axis=1) > .8
+            third = len(rules) // 3
+            side = max(2, button.shape[1] // 18)
+            if rules[:third].any() and rules[-third:].any():
+                return "unreadable"
+            # A green world background can fill both margins. Require thin
+            # bracket strokes and the complete button caption for this veto.
+            brackets = all(edge.any(axis=1).mean() >= .75 and edge.mean() < .45
+                           for edge in (mask[:, :side], mask[:, -side:]))
+            if brackets and _action(button, True) == "claim":
+                return "unreadable"
         return None
     return _action(button, active)

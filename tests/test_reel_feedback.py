@@ -167,6 +167,25 @@ class FeedbackTests(TestCase):
         self.assertEqual(self.replay(sample(), sample()), 0)
         self.button.assert_not_called()
 
+    def test_one_slow_overlay_check_reacquires_the_slider(self):
+        def check():
+            if self.modal.call_count == 2:
+                self.advance(.49)
+        self.modal.side_effect = check
+        self.assertEqual(self.replay(sample(), sample(), sample(137), sample(82)), 1)
+        # Frame 2 was stale, 3 is on the right. Only 4 can cause input.
+        self.assertEqual(self.actions[0][2], 4)
+
+    def test_slow_check_cannot_click_through_new_overlay(self):
+        def check():
+            if self.modal.call_count == 2:
+                self.advance(.49)
+            if self.modal.call_count >= 3:
+                return "claim"
+        self.modal.side_effect = check
+        self.assertEqual(self.replay(sample(), sample(), sample()), 0)
+        self.button.assert_not_called()
+
     def test_bad_capture_does_not_create_a_bite(self):
         self.grab.return_value = None
         self.assertFalse(fishing.bitten(.5, lambda: False))

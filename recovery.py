@@ -24,6 +24,11 @@ TIMER = "NLMACRO_STOP_AT_NS"
 MAX_RELAUNCHES = 2
 
 
+def stop_on_disconnect():
+    """An opt-in session limit for a client already joined to a known instance."""
+    return os.environ.get("NLMACRO_STOP_ON_DISCONNECT") == "1"
+
+
 def minutes(value):
     """Tk supplies strings, the desktop controller and CLI supply integers."""
     if isinstance(value, str) and re.fullmatch(r"[0-9]{1,4}", value.strip()):
@@ -116,9 +121,22 @@ def launch_command(client, config, background, env=None):
     return [*command, CLIENTS[client], uri]
 
 
+def initial_form(config):
+    """Old versions could save Auto Rejoin without a usable Nightcap link."""
+    if isinstance(config, desktop_config.NeedsReview):
+        return config, tr(desktop_config.REVIEW)
+    if config.get("auto_rejoin"):
+        try:
+            private_server.game_uri(config.get("private_server", ""), "nightcap")
+        except ValueError:
+            return {**config, "auto_rejoin": False}, tr(
+                "Auto Rejoin выключен. Для возврата на приватный сервер укажи прямую ссылку с privateServerLinkCode.")
+    return config, ""
+
+
 def validate(config):
     if config.get("auto_rejoin"):
-        private_server.server_link(config["private_server"])
+        private_server.game_uri(config.get("private_server", ""), "nightcap")
         if any(config.get(key) for key in RESOURCE_ACTIONS):
             raise ValueError(tr("Выключи Auto Rejoin при автоматических покупках, крафте или использовании зелий."))
 
@@ -143,7 +161,8 @@ class Recovery:
         return self.cancel.is_set() or self.expired()
 
     def may_retry(self):
-        return (self.config.get("auto_rejoin") and self.ticket is not None and not self.halted()
+        return (not stop_on_disconnect() and self.config.get("auto_rejoin")
+                and self.ticket is not None and not self.halted()
                 and self.attempts < MAX_RELAUNCHES and not self.pending)
 
     def environment(self, env, ticket=None):

@@ -20,8 +20,8 @@ class ReleaseTests(unittest.TestCase):
         import profiles
         import session_stats
         self.assertEqual(season.BETA, 6)
-        self.assertEqual(season.RELEASE_VERSION, "0.2.1")
-        self.assertEqual(season.VERSION, "0.2.1" if season.RELEASE else "0.1.6-beta-6")
+        self.assertEqual(season.RELEASE_VERSION, "0.2.2")
+        self.assertEqual(season.VERSION, "0.2.2" if season.RELEASE else "0.1.6-beta-6")
         self.assertEqual(config.CONFIG.name, "desktop-016-beta2.json")
         self.assertEqual(session_stats.path().name, "stats-016-beta2.sqlite3")
         self.assertEqual(profiles.path().name, "profiles-016-beta2.json")

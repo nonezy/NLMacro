@@ -4,6 +4,7 @@ from unittest.mock import ANY, Mock, patch
 import numpy as np
 
 import fishing
+from linux_desktop import Window
 
 
 def keep_running():
@@ -14,6 +15,31 @@ class SellGuardTests(TestCase):
     def setUp(self):
         # These tests model the shop alone. Modal overlap has separate tests.
         self.enterContext(patch.object(fishing.game, 'daily_state', return_value=None))
+
+    def test_hover_keeps_the_cursor_off_the_sell_all_caption(self):
+        # At 1600x900 the hand on the middle letter turns "Sell All" into "Selj All".
+        win = Window("fixture", 0, 0, 1600, 900, "nightcap")
+        pointer, authorized = [], []
+
+        def hover(at, halt, *, device_motion, verify):
+            pointer.append(at)
+            authorized.append(verify())
+            return False  # Never submit a transaction in this probe.
+
+        with (patch.object(fishing.game, 'roblox_window', return_value=win),
+              patch.object(fishing.game, 'load_points', return_value={}) as saved,
+              patch.object(fishing.game, 'handle_daily_rewards', return_value=True),
+              patch.object(fishing, 'sell_confirmation', return_value=None),
+              patch.object(fishing, 'sell_page', side_effect=lambda: not pointer or pointer[-1][0] > 592),
+              patch.object(fishing, 'sells_for', return_value=54),
+              patch.object(fishing, 'product_selected', return_value=True),
+              patch.object(fishing, 'click_with_hover', side_effect=hover)):
+            self.assertFalse(fishing.sell_all(keep_running, Mock()))
+            self.assertEqual(authorized, [True])
+            self.assertEqual(pointer, [(599, 680)])
+            key = next(k for k, v in fishing.game.BUILT_IN.items() if v == fishing.SELL_ALL)
+            saved.return_value = {key: (510/1600, 667/900)}
+            self.assertEqual(fishing.points.centre(fishing.SELL_ALL), (510, 667))
 
     def test_hover_refusal_distinguishes_unreadable_moved_and_lost_dialogs(self):
         sell, cancel = (673, 586), (1054, 586)
@@ -33,6 +59,7 @@ class SellGuardTests(TestCase):
                   patch.object(fishing, "confirm_up", return_value=(sell, cancel)),
                   patch.object(fishing, "sell_page", return_value=True),
                   patch.object(fishing, "sells_for", return_value=23),
+                  patch.object(fishing, "product_selected", return_value=True),
                   patch.object(fishing.points, "centre", return_value=(120, 115)),
                   patch.object(fishing, "click_with_hover", side_effect=hover),
                   patch.object(fishing, "answer") as answer):
@@ -51,6 +78,18 @@ class SellGuardTests(TestCase):
               patch.object(fishing, "fishing_shop_open", return_value=False)):
             self.assertFalse(fishing.close_fishing_shop(keep_running, Mock()))
 
+    def test_selling_validates_the_name_and_placeholder_on_the_same_capture(self):
+        product = np.zeros((28, 160, 3), np.uint8)
+        product[10:23, 54:102] = 230
+        with (patch.object(fishing.points, "grab", return_value=product) as grab,
+              patch.object(fishing, "located_text", return_value=[("fish", 1, 2)]) as read,
+              patch.object(fishing.game, "grab", side_effect=AssertionError)):
+            self.assertTrue(fishing.product_selected())
+            grab.assert_called_once_with(fishing.PRODUCT_NAME)
+            self.assertIs(read.call_args.args[0], product)
+            read.return_value = []
+            self.assertFalse(fishing.product_selected())
+
     def test_a_readable_product_name_cannot_replace_the_price(self):
         for price, expected in ((None, None), (0, None), (13, True)):
             with (self.subTest(price=price),
@@ -59,9 +98,8 @@ class SellGuardTests(TestCase):
                   patch.object(fishing, '_until', return_value=True),
                   patch.object(fishing, 'click_with_hover', return_value=True),
                   patch.object(fishing, 'nap', return_value=True),
-                  patch.object(fishing, 'product_cleared', return_value=False),
-                  patch.object(fishing, 'sells_for', return_value=price),
-                  patch.object(fishing, '_text', return_value="fish")):
+                  patch.object(fishing, 'product_selected', return_value=True),
+                  patch.object(fishing, 'sells_for', return_value=price)):
                 self.assertIs(fishing.to_sell(keep_running), expected)
 
     def test_ultrawide_button_ignores_scenery_but_still_requires_the_blue_label(self):

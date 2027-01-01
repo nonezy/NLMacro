@@ -24,12 +24,16 @@ LOG_ANNOUNCEMENT = re.compile(rf"\[Merchant\]\s*:\s*({NAMES})\s+has arrived\b", 
 # OCR can merge adjacent words or read the double "r" as a single letter.
 CHAT_ANNOUNCEMENT = re.compile(rf"\b({NAMES})\s*has\s*ar{{1,2}}ived\s*on\s*the\s*island\b", re.IGNORECASE)
 LOG_TIMESTAMP = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?=,)")
-# Spending requires the full Player header, optionally wrapped by Nightcap.
+# Accept shortened legacy announcements only for display. Spending requires
+# the full Player header, optionally wrapped by Nightcap.
 # Do not strip arbitrary tags here: a player name such as <John> is not markup.
+ANNOUNCEMENT = (
+    rf"\[Merchant\][ \t]*:[ \t]*(?:{NAMES}|<b>(?:{NAMES})</b>)[ \t]+has arrived on the island(?:[.!]|\.\.\.)?[ \t]*\r?\n?")
+LEGACY_LINE = re.compile(r"(?:" + LOG_TIMESTAMP.pattern + r",[ \t]+)?" + ANNOUNCEMENT)
 SYSTEM_LINE = re.compile(
     r"(?:\[I/Roblox\] )?" + LOG_TIMESTAMP.pattern
     + r",[0-9]+(?:\.[0-9]+)?,[0-9a-fA-F]+,[0-9a-fA-F]+(?:,Info)? \[FLog::Output\] "
-    rf"\[Merchant\][ \t]*:[ \t]*(?:{NAMES}|<b>(?:{NAMES})</b>)[ \t]+has arrived on the island(?:[.!]|\.\.\.)?[ \t]*\r?\n?")
+    + ANNOUNCEMENT)
 # CreatorOutput also carries ordinary player chat. Never accept a substring,
 # a quoted announcement or arbitrary formatting for an opted-in trip.
 EXPCHAT_LINE = re.compile(
@@ -39,7 +43,9 @@ EXPCHAT_LINE = re.compile(
 
 
 def arrival_from_log(text, started_at, *, allow_undated):
-    match = LOG_ANNOUNCEMENT.search(re.sub(r"<[^>]+>", "", text))
+    if not any(pattern.fullmatch(text) for pattern in (SYSTEM_LINE, EXPCHAT_LINE, LEGACY_LINE)):
+        return None
+    match = LOG_ANNOUNCEMENT.search(text.replace("<b>", "").replace("</b>", ""))
     if not match:
         return None
     stamp = LOG_TIMESTAMP.search(text)

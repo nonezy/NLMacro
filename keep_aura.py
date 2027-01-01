@@ -9,6 +9,7 @@ import game
 import ocr
 import points
 from aura_data import AURAS
+from aura_watch import UNKNOWN
 from localization import tr
 
 
@@ -70,16 +71,64 @@ def read_label(rgb):
     return word(top), word(bottom)
 
 
+def _compact_rarity(rgb, name, key, lines):
+    """900p storage can omit a dim second line or merge an italic 'in'."""
+    if not lines or normalized(lines[0]) != normalized(name):
+        return False
+    if len(lines) == 1 and key == normalized(name):
+        # Dark colored text needs the original channels. Require two complete
+        # crops to agree, including the denominator, under two exact titles.
+        if max(rgb[29:45, :42].max(), rgb[29:45, 188:].max()) >= 140:
+            return False
+        readings = []
+        for section in (rgb[28:45, 42:188], rgb[28:48, 40:190]):
+            larger = cv2.resize(section, None, fx=2, fy=3, interpolation=cv2.INTER_CUBIC)
+            readings.append(normalized(ocr.read_word(larger)))
+        return readings[0] == readings[1] and matches((name, readings[0]), name)
+    if (len(lines) != 2 or not any(char.isdigit() for char in lines[1])
+            or any(normalized(label) == key and label != name for label, _, _ in AURAS)):
+        return False
+    band = rgb[28:44].min(axis=2)
+    if max(band[:, :40].max(), band[:, 190:].max()) >= 140:
+        return False
+    light = cv2.cvtColor(band[:, 40:190], cv2.COLOR_GRAY2RGB)
+    native = ocr.read_word(light)
+    if normalized(native).startswith("1in") and normalized(native)[3:].isdecimal():
+        return matches((name, native), name)
+    larger = cv2.resize(light, None, fx=3.5, fy=3.5, interpolation=cv2.INTER_CUBIC)
+    return matches((name, ocr.read_word(larger)), name)
+
+
 def _preview_matches(rgb, name):
     title, rarity = read_label(rgb)
     if matches((title, rarity), name):
         return True
     # A long title can occupy both lines, so read the whole preview too.
-    if matches(ocr.read_lines(rgb), name):
+    lines = ocr.read_lines(rgb)
+    if matches(lines, name):
+        return True
+    # At 900p the glow around italic lettering can join "in" to the
+    # denominator. Keep the full name and read the white strokes separately.
+    # A conflicting name or an already legible rarity blocks this fallback.
+    key = normalized(title)
+    # A vertical shadow through the transparent panel can add an extra
+    # stroke. The detector sometimes splits "1 in 10,000" into two boxes
+    # sharing the first digit. Require the same full number from both views.
+    if rgb.shape[:2] == (49, 230) and len(lines) == 3 and key == "l" + normalized(name):
+        digits = normalized(lines[2])
+        if (digits.isdecimal() and normalized(lines[0]) == normalized(name)
+                and normalized(lines[1]) == "1in" + digits[0]
+                and normalized(rarity) == "1in" + digits and matches((name, rarity), name)
+                and not any(normalized(label) == key for label, _, _ in AURAS)):
+            clean = read_label(cv2.subtract(rgb, (44, 44, 44)))
+            return normalized(clean[1]) == normalized(rarity) and matches(clean, name)
+    if (rgb.shape[:2] == (49, 230)
+            and all(not text.startswith("1in") or text.startswith("1in0")
+                    for text in map(normalized, (rarity, *lines[1:])))
+            and _compact_rarity(rgb, name, key, lines)):
         return True
     # Wide lettering can make OCR read a g as q. Retry only an unknown
     # title of the same length and keep the original rarity from this frame.
-    key = normalized(title)
     if (not key or len(key) != len(normalized(name))
             or not matches((name, rarity), name)
             or any(normalized(label) == key for label, _, _ in AURAS)):
@@ -117,7 +166,7 @@ class Keeper:
 
     def due(self, log):
         current = log.auras.current
-        if self.disabled or current in (None, self.index) or log.session.job != self.job:
+        if self.disabled or current in (None, UNKNOWN, self.index) or log.session.job != self.job:
             self.pending = None
             return False
         now = time.monotonic()
@@ -170,7 +219,7 @@ class Keeper:
             # Keep the watcher's current aura up to date without a clip or ping.
             log.auras.restoring = self.index
             try:
-                if invalid() or not game.desktop.click_at(*first[1]):
+                if game.cutscene_blocked() or invalid() or not game.desktop.click_at(*first[1]):
                     return False
                 return fishing._until(lambda: log.auras.current == self.index, 8, changed)
             finally:

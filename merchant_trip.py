@@ -119,7 +119,7 @@ def _merchant_label():
 
 
 def _selected():
-    description = game.item_key(game.selected_description())
+    description = game.item_key(game.selected_description(short=True))
     # At 1600x900 the first OCR box can include part of the next word's
     # capital M. Never accept the spurious N without an exact second read.
     return (all(word in description for word in ("mechanicaldevice", "teleports", "youtothelocation"))
@@ -149,7 +149,8 @@ def _teleport(halt, report):
         return False
     # Never click Use twice, even if the inventory or the prompt fails to update.
     use = points.box("inventoryUseButton")
-    return inventory.click(use, halt, lambda: points.box("inventoryUseButton") == use and _selected())
+    return inventory.click(game.use_area(use), halt,
+                           lambda: points.box("inventoryUseButton") == use and _selected())
 
 
 def _talk(name):
@@ -214,7 +215,8 @@ def _open_choice():
 
 
 def _request_shop(halt):
-    game.tap("e", hold=.52, gap=.58)
+    if game.tap("e", hold=.52, gap=.58) is False:
+        return None
     if not halt() and fishing.skip_visible() and not _open_choice():
         points.click("dialogueSkipDialogue", .05, verify=fishing.skip_visible, halt=halt)
     return inventory.wait(_open_choice, halt, 10)

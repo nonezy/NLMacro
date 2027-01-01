@@ -4,7 +4,7 @@ set -eu
 project=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 image=${NLMACRO_APPIMAGE:-"$project/dist/NLMacro-0.1.6-beta-6-x86_64.AppImage"}
 if [ -z "${NLMACRO_APPIMAGE:-}" ]; then
-    for version in 0.2.1 0.2.0; do
+    for version in 0.2.2 0.2.1 0.2.0; do
         candidate="$project/dist/NLMacro-$version-x86_64.AppImage"
         if [ -x "$candidate" ]; then
             image="$candidate"
@@ -23,5 +23,5 @@ if [ "${1-}" = --check ]; then
     cd -- "$project"
     exec /usr/bin/python3 -B -m installer "$@"
 fi
-echo 'Сначала собери 0.2.1 или Beta 6 в dist/ или укажи путь через NLMACRO_APPIMAGE.' >&2
+echo 'Сначала собери 0.2.2 или Beta 6 в dist/ или укажи путь через NLMACRO_APPIMAGE.' >&2
 exit 1

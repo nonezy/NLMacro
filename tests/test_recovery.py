@@ -94,6 +94,13 @@ class RecoveryTests(TestCase):
         self.log.identity = (0, 0)
         self.assertFalse(self.ticket.matches(CLIENT, self.log, self.session))
 
+    def test_stop_on_disconnect_disables_an_otherwise_authorized_relaunch(self):
+        self.plan.ticket = recovery.Ticket("nightcap", recovery.job_tag(JOB), self.log.identity)
+        self.assertTrue(self.plan.may_retry())
+        with patch.dict(recovery.os.environ, NLMACRO_STOP_ON_DISCONNECT="1"):
+            self.assertFalse(self.plan.may_retry())
+        self.assertTrue(self.plan.may_retry())
+
     def test_manual_stop_or_expired_timer_cancels_pending_launch(self):
         self.assertTrue(self.plan.may_retry())
         self.plan.attempts = recovery.MAX_RELAUNCHES

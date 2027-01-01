@@ -340,6 +340,23 @@ class RecoveryTests(unittest.TestCase):
             ), 1)
             arm.assert_called_once()
 
+    def test_stop_on_disconnect_never_probes_a_new_solo_server(self):
+        log = SimpleNamespace(session=self.original, identity=1)
+        args = SimpleNamespace(private_server="", log_file="fixture", log_dir=None, hold_biome=())
+
+        def leave(*a, **kw):
+            log.session = arrived(self.lost, SECOND)
+
+        with (patch.dict(app.os.environ, NLMACRO_STOP_ON_DISCONNECT="1"),
+              patch.object(game.desktop, "foreground", return_value=self.window),
+              patch.object(game.desktop, "arm") as arm, patch.object(game.desktop, "close"),
+              patch.object(app, "run_game_actions", side_effect=leave),
+              patch.object(app, "wait_for_reconnect", return_value=None) as reconnect):
+            self.assertEqual(app.run_game_session(args, self.stop, log, self.report, None,
+                                                  None, {game.SC: 0}, 0), 1)
+            arm.assert_called_once()
+            reconnect.assert_not_called()
+
     def test_teleport_interrupts_actions_before_loading_and_resumes_after_solo_check(self):
         log = SimpleNamespace(session=self.original, identity=1)
         args = SimpleNamespace(private_server="valid", log_file="fixture", log_dir=None, vip=False, sell_every=25,

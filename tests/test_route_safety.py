@@ -493,6 +493,7 @@ class FlargSafety(unittest.TestCase):
                   patch.object(fishing, "sell_confirmation", side_effect=[existing, after]),
                   patch.object(fishing, "sell_page", return_value=True),
                   patch.object(fishing, "sells_for", return_value=25),
+                  patch.object(fishing, "product_selected", return_value=True),
                   patch.object(fishing, "confirm_up", return_value=(sell, None)),
                   patch.object(points, "centre", return_value=(120, 115)),
                   patch.object(game, "move_to"),

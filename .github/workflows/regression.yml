@@ -1,0 +1,48 @@
+name: NLMacro regression tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the verified runtime without launching Roblox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1
+          cd "$RUNNER_TEMP"
+          image=NLMacro-0.2.1-x86_64.AppImage
+          gh release download v0.2.1 --repo "$GITHUB_REPOSITORY" --pattern "$image"
+          echo "01be1064d0688e12f7467c0ebaab5fb71b03fff4b68fd1ae97541c071eb399e8  $image" | sha256sum -c -
+          chmod +x "$image"
+          ./"$image" --appimage-extract >/dev/null
+          mkdir bin
+          ln -s "$RUNNER_TEMP/squashfs-root/usr/python/bin/python3.12" bin/python3
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE:$RUNNER_TEMP/squashfs-root/usr/lib/nlmacro" >> "$GITHUB_ENV"
+      - name: Check current sources and installer on an isolated display
+        run: |
+          xvfb-run -a -s '-screen 0 2496x1664x24 -nolisten tcp' python3 -m unittest discover -s tests
+          xvfb-run -a -s '-screen 0 2496x1664x24 -nolisten tcp' python3 -m unittest discover -s installer/tests
+          python3 tests/verify_webhooks_loopback.py
+      - name: Check local UI messages and rendering
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ui" playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
+          export CHROMIUM="$(command -v google-chrome)"
+          for page in season alerts setup polish studio live; do
+            node "tests/verify_${page}_ui.cjs"
+          done

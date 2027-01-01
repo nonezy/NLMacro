@@ -28,12 +28,40 @@ class AppearanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cfg.save_appearance("ru", "invalid")
         self.assertFalse(self.config.exists())
-        for contents in ("{", "[]", "false"):
+        for contents in ("{", "[]", "false", "{}", '{"fishing":false,"fishing":true}', '{"stop_minutes":"90"}'):
             with self.subTest(contents=contents):
                 self.config.write_text(contents)
                 with self.assertRaises(ValueError):
                     cfg.save_appearance("en", "dark")
                 self.assertEqual(self.config.read_text(), contents)
+
+    def test_explicit_save_preserves_an_original_corrupt_profile_privately(self):
+        broken = b'{"stop_minutes":'
+        self.config.write_bytes(broken)
+        draft = cfg.load()
+        self.assertIsInstance(draft, cfg.NeedsReview)
+        self.assertFalse(draft["fishing"] or draft["auto_rejoin"])
+        cfg.save(draft)
+        backup, = self.config.parent.glob("*.damaged-*")
+        self.assertEqual(backup.read_bytes(), broken)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+        self.assertNotIsInstance(cfg.load(), cfg.NeedsReview)
+
+    def test_old_rejoin_setting_without_link_shows_a_warning_in_a_draft_only(self):
+        import recovery
+
+        for url in ("", "https://www.roblox.com/share?code=SECRET&type=Server"):
+            original = dict(cfg.DEFAULTS, auto_rejoin=True, private_server=url)
+            with self.subTest(url=url):
+                form, message = recovery.initial_form(original)
+                self.assertTrue(original["auto_rejoin"])
+                self.assertFalse(form["auto_rejoin"])
+                self.assertIn("Auto Rejoin", message)
+                self.assertNotIn("SECRET", message)
+                with self.assertRaises(ValueError):
+                    recovery.validate(original)
+        direct = dict(original, private_server="https://www.roblox.com/games/15532962292?privateServerLinkCode=test")
+        self.assertEqual(recovery.initial_form(direct), (direct, ""))
 
     def test_switching_theme_on_first_launch_preserves_beta1_and_imports_its_options(self):
         previous = self.config.with_name("desktop-016-beta1.json")

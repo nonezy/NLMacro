@@ -165,6 +165,68 @@ class SelectorTests(unittest.TestCase):
             self.assertEqual(press.call_count, 2)
             self.report.assert_not_called()
 
+    def test_cooldown_estimates_can_only_postpone_a_fresh_check(self):
+        for text, expected in (("recharging... 99%", (False, 60)), ("recharging 50%", (False, 1800)),
+                               ("cooldown 05:30", (False, 330)), ("connection unstable", (True, 60)),
+                               ("connection unstable 42:00", (True, 1200)), ("code=403", None),
+                               ("recharging 50% cancel", None), ("recharging... [biome] unchanged", None),
+                               ("recharging connection unstable", None)):
+            with self.subTest(text=text):
+                self.assertEqual(bs._cooldown(text), expected)
+
+    def test_external_cooldown_resumes_only_after_two_clear_frames_and_expiry(self):
+        entry = self.entry
+        notice = bs._Cooling(False, 1800, (500, 200, 533, 233))
+        with (patch.object(bs, "_open", return_value=3), patch.object(bs, "_press", side_effect=notice) as press,
+              patch.object(bs.game, "held"), patch.object(bs, "_screen", side_effect=notice),
+              patch.object(bs, "click", side_effect=lambda box, halt, aligned: aligned()) as close):
+            entry.visit(active, self.report)
+            close.assert_called_once()
+            press.assert_called_once()
+            self.assertFalse(press.call_args.args[1])
+        self.assertEqual(len(entry.pending), 2)
+        self.assertEqual(entry.next_visit, 2800)
+        self.now.return_value = 2799
+        with (patch.object(bs, "_screen", side_effect=[False, True, False, False]),
+              patch.object(bs.game, "items_shown", return_value=True)):
+            for _ in range(3):
+                entry.check_dialog(active)
+                self.assertTrue(entry.dialog)
+            entry.check_dialog(active)
+        self.assertFalse(entry.dialog)
+        self.assertFalse(entry.due())
+        self.now.return_value += 1
+        self.assertTrue(entry.due())
+        with (patch.object(bs, "_open", return_value=3), patch.object(bs, "_press", return_value=True) as press,
+              patch.object(bs, "_drive_count", return_value=2),
+              patch.object(bs.game, "await_biome_change", return_value="SNOWY")):
+            entry.visit(active, self.report)
+        self.assertEqual(press.call_count, 2)
+        self.assertEqual(entry.next_visit, 6400)
+
+    def test_missing_inventory_only_has_one_early_retry(self):
+        with patch.object(bs, "_open", return_value=None) as open_item:
+            for now in (1000, 1059, 1060, 1120):
+                self.now.return_value = now
+                self.entry.visit(active, self.report)
+        self.assertEqual(open_item.call_count, 2)
+        self.assertEqual(self.entry.pending, [(4600, "RAINY")])
+
+    def test_inventory_search_text_does_not_keep_a_closed_cooldown_modal_open(self):
+        drive = bs.DRIVES["HELL"]
+        with (patch.object(bs.game, "client_box", return_value=(0, 0, 1600, 900)),
+              patch.object(bs.game, "grab", return_value=np.zeros((700, 900, 3), np.uint8)),
+              patch.object(bs.labels, "selector", return_value=[]),
+              patch.object(bs.game, "items_shown", return_value=True) as items,
+              patch.object(bs.ocr, "read_lines", return_value=["Inventory", "Biome Selector", "Use"]) as read):
+            self.assertFalse(bs._screen(drive, False, visible_only=True))
+            for marker in ("RECHARGING", "Connection Unstable", "Are you sure?", "Confirm", "Infernal Flame Drive"):
+                read.return_value = ["Inventory", "Biome Selector", marker]
+                self.assertTrue(bs._screen(drive, False, visible_only=True))
+            items.return_value = False
+            read.return_value = ["Biome Selector"]
+            self.assertTrue(bs._screen(drive, False, visible_only=True))
+
     def test_no_use_without_drive_stack(self):
         with patch.object(bs.game, "open_by_click", return_value=True), patch.object(bs.game, "select_items", return_value=True), \
                 patch.object(bs.game, "search_item", return_value=0) as search, patch.object(bs, "stack", return_value=None), \
@@ -184,7 +246,7 @@ class SelectorTests(unittest.TestCase):
 
     def test_open_returns_only_a_stable_drive_count_before_use(self):
         drive = "Chilling Frost Drive"
-        for readings, expected in (([4, 4], 4), ([4, 3], False), ([4, None], False)):
+        for readings, expected in (([4, 4], 4), ([4, 3], None), ([4, None], None)):
             with (self.subTest(readings=readings), patch.object(bs.game, "open_by_click", return_value=True),
                   patch.object(bs.game, "select_items", return_value=True),
                   patch.object(bs.game, "search_item", side_effect=[1, 0]) as search,

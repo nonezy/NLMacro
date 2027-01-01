@@ -142,6 +142,29 @@ def held_biomes(settings):
     return tuple(name for name, key in BIOME_HOLDS.items() if settings[key])
 
 
+REVIEW = "Настройки повреждены. Автоматические действия отключены. Проверь и сохрани настройки перед запуском."
+
+
+class NeedsReview(dict):
+    """A readable draft. Never persist a marker in the user's settings."""
+    def __init__(self, settings):
+        super().__init__(settings)
+        actions = (*season.RESOURCE_ACTIONS, "merchant_auto", "merchant_expchat",
+                   "fishing", "sell_on_start", "unequip_once", "biome_randomizer",
+                   "strange_controller", "anti_afk", "daily_rewards", "auto_play",
+                   "auto_rejoin", "memory_match", "quest_board", "quest_claim",
+                   "discord", "second_webhook_link", "eden_watch", "clip_eden")
+        self.update(dict.fromkeys(actions, False))
+        self.update(keep_aura=0, clip_aura=0)
+
+
+def _unique(entries):
+    result = dict(entries)
+    if len(result) != len(entries):
+        raise ValueError("Duplicate settings")
+    return result
+
+
 def load():
     source = CONFIG
     if not source.exists():
@@ -150,17 +173,28 @@ def load():
         source = previous if previous.exists() else CONFIG.with_name("desktop.json")
     try:
         with source.open(encoding="utf-8") as file:
-            saved = json.load(file)
-    except (OSError, ValueError):
-        return DEFAULTS.copy()
-    if not isinstance(saved, dict):
-        return DEFAULTS.copy()
+            saved = json.load(file, object_pairs_hook=_unique)
+    except FileNotFoundError:
+        return NeedsReview(DEFAULTS) if source.is_symlink() else DEFAULTS.copy()
+    except (OSError, ValueError, RecursionError):
+        return NeedsReview(DEFAULTS)
+    if not isinstance(saved, dict) or not saved:
+        return NeedsReview(DEFAULTS)
     migrate_quest_kinds(saved)
     if type(saved.get("items")) is bool:
         for key in ("biome_randomizer", "strange_controller"):
             saved.setdefault(key, saved["items"])
     settings = {key: saved[key] if type(saved.get(key)) is type(value) else value
                 for key, value in DEFAULTS.items()}
+    # A damaged restriction must never fall back to "unlimited" or enable
+    # an action by inheriting a first-run default. Older fields may be absent.
+    damaged = (not DEFAULTS.keys() & saved.keys() or
+               any(key in saved and type(saved[key]) is not type(value)
+                   for key, value in DEFAULTS.items() if type(value) in (bool, int)) or
+               not 0 <= settings["stop_minutes"] <= 1440)
+    for key in BIOME_HOLDS.values():
+        if key in saved and type(saved[key]) is not bool:
+            settings[key] = True
     if source != CONFIG:
         # Preserve readable plans from older desktop files for review. Only this
         # beta's own settings may authorize use, purchase, or transfer of items.
@@ -202,7 +236,8 @@ def load():
     if settings["summary_minutes"] not in SUMMARY_MINUTES:
         settings["summary_minutes"] = 0
     _retire_event_settings(settings)
-    return season.sanitize(settings)
+    settings = season.sanitize(settings)
+    return NeedsReview(settings) if damaged else settings
 
 
 def _retire_event_settings(settings):
@@ -226,7 +261,10 @@ def save_appearance(language, theme):
     """Keep the two views in sync without saving unsaved gameplay options."""
     if language not in LANGUAGES or theme not in ("light", "dark"):
         raise ValueError("Invalid language or theme")
-    current = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.is_file() else load()
+    draft = load()
+    if isinstance(draft, NeedsReview):
+        raise ValueError(REVIEW)
+    current = json.loads(CONFIG.read_text(encoding="utf-8"), object_pairs_hook=_unique) if CONFIG.is_file() else draft
     if not isinstance(current, dict):
         raise ValueError("Invalid configuration")
     if current.get("language") != language or current.get("theme") != theme:
@@ -237,6 +275,13 @@ def save(settings):
     interval = settings.get("anti_afk_interval", DEFAULTS["anti_afk_interval"])
     if type(interval) is not int or interval < 1:
         raise ValueError("anti_afk_interval must be a positive integer")
+    if CONFIG.is_file() and isinstance(load(), NeedsReview):
+        # Do not overwrite the only copy of a damaged profile. The original
+        # may contain private URLs, so the backup is private even on umask 022.
+        data = CONFIG.read_bytes()
+        with tempfile.NamedTemporaryFile(prefix=CONFIG.name + ".damaged-", dir=CONFIG.parent,
+                                         delete=False) as backup:
+            backup.write(data)
     write_json(CONFIG, settings | {"launch_client": DEFAULTS["launch_client"]})
 
 

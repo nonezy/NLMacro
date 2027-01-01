@@ -223,6 +223,49 @@ def _button(img, box, word, colour=None):
     return _word(crop) == compact(word)
 
 
+def selector_close(img, title, expected, origin, detected):
+    """Find the single framed X aligned to the moving title and known control."""
+    if not expected or not _rgb(img):
+        return None
+    x, y, r, b = expected
+    size = b - y
+    if size < 12:
+        return None
+    ox, oy = origin
+    cy = (title[1] + title[3]) // 2
+    if abs(cy + oy - (y + b) // 2) > .55*size:
+        return None
+    left, top = max(0, x - ox - size // 2), max(0, cy - size)
+    tile = img[top:cy+size, left:r-ox+size//2]
+    if not tile.size:
+        return None
+    # Whole-frame OCR can skip a single letter. Look for a square border
+    # independently, then read the interior at two different margins.
+    mask = (tile.max(2) > 105).astype(np.uint8)
+    targets = []
+    for l, t, w, h, area in cv2.connectedComponentsWithStats(mask)[2][1:]:
+        if (min(l, t, tile.shape[1]-l-w, tile.shape[0]-t-h) <= 0
+                or not .8*size <= min(w, h) <= max(w, h) <= 1.2*size
+                or abs(w-h) > .13*size or not 2.6*size <= area < .42*w*h):
+            continue
+        x0, y0 = int(left+l), int(top+t)
+        if (not x < x0 + ox + w//2 < r or title[2] >= x0
+                or abs(y0 + h//2 - cy) > size // 4):
+            continue
+        if detected:
+            dl, dt, dr, db = detected
+            if not (x0 < (dl+dr)//2 < x0+w and y0 < (dt+db)//2 < y0+h):
+                continue
+        edges = mask[t:t+h, l:l+w]
+        band = max(2, size // 10)
+        if any(side.max(0).mean() < .85 for side in
+               (edges[:band], edges[-band:], edges[:, :band].T, edges[:, -band:].T)):
+            continue
+        if all(_word(tile[t+p:t+h-p, l+p:l+w-p]) == "x" for p in (round(size*.10), round(size*.16))):
+            targets.append((x0+ox, y0+oy, int(x0+ox+w), int(y0+oy+h)))
+    return targets[0] if len(targets) == 1 else None
+
+
 def selector(img, W, H, want=None, picked=None):
     """Return local (label, box) pairs for a ready list or one exact confirmation."""
     if (not _rgb(img) or img.shape[0] > H or img.shape[1] > W or
@@ -238,7 +281,9 @@ def selector(img, W, H, want=None, picked=None):
         return []
     result = [(TITLE, title)]
     if blocked(text):
-        for line, box, _ in rows:
+        for line, box, score in rows:
+            if line == "x" and score >= .84:
+                result.append(("Close", box))
             if "recharg" in line:
                 result.append(("RECHARGING...", box))
             if "unstable" in line:

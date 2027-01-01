@@ -53,14 +53,14 @@ class Window:
         self.closing = False
         self.stop_requested = False
         self.last_error = None
-        self.config = desktop_config.load()
+        self.config, initial_notice = recovery.initial_form(desktop_config.load())
         self.launch_env = {**os.environ, "NLMACRO_LANG": language()}
         self.fields = {
             key: (tk.BooleanVar(value=value) if isinstance(value, bool) else tk.StringVar(value=value))
             for key, value in self.config.items() if key not in ("desktop_mode", "language")
         }
         self.status = tk.StringVar(value=tr("Готов к запуску"))
-        self.feedback = tk.StringVar()
+        self.feedback = tk.StringVar(value=initial_notice)
         self.biome = tk.StringVar(value="—")
         self.caught = tk.StringVar(value="0")
         self.bag = self.bag_target = 0
@@ -294,8 +294,18 @@ class Window:
         self.check(discord, tr("Отправлять в Discord"), "discord", 0, 0, span=1)
         self.check(discord, tr("Добавлять ссылку на приватный сервер во второй вебхук"),
                    "second_webhook_link", 4, 0, span=3)
-        self.fields["webhook_url_2"].trace_add(
-            "write", lambda *_: self.fields["second_webhook_link"].set(False))
+        # The WebKit controller sends the whole form on every save. A Tk
+        # write may therefore be the same endpoint the user already approved.
+        previous_hook = self.fields["webhook_url_2"].get().strip()
+
+        def check_second_hook(*_):
+            nonlocal previous_hook
+            current = self.fields["webhook_url_2"].get().strip()
+            if current != previous_hook:
+                self.fields["second_webhook_link"].set(False)
+                previous_hook = current
+
+        self.fields["webhook_url_2"].trace_add("write", check_second_hook)
         self.test_buttons = {}
         self.test_ids = {}
         for number, key in enumerate(discord_notify.WEBHOOK_FIELDS, 1):
@@ -535,7 +545,11 @@ class Window:
         settings = desktop_config.load()
         selected = LANGUAGE_IDS[self.language_choice.current()]
         try:
-            desktop_config.save({**settings, "language": selected})
+            desktop_config.save_appearance(selected, settings["theme"])
+        except ValueError:
+            self.language_choice.current(LANGUAGE_IDS.index(settings["language"]))
+            self.feedback.set(tr(desktop_config.REVIEW))
+            return
         except OSError:
             self.language_choice.current(LANGUAGE_IDS.index(settings["language"]))
             self.feedback.set(tr("Не удалось сохранить язык."))
@@ -616,6 +630,7 @@ class Window:
                 settings[key] = speed
             settings.update(profiles.gameplay(settings))
             season.validate(settings)
+            recovery.validate(settings)
             if settings["discord"]:
                 discord_notify.webhook_settings(settings)
             desktop_config.save(settings)
@@ -802,6 +817,9 @@ class Window:
 
     def start(self):
         if self.child is not None or self.closing or self.background.busy:
+            return
+        if isinstance(desktop_config.load(), desktop_config.NeedsReview):
+            self.feedback.set(tr(desktop_config.REVIEW))
             return
         if self.background.host and not self.background.host.running():
             self.background.tick()

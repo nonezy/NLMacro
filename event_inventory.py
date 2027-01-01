@@ -42,7 +42,7 @@ def matches(line, item):
     return "".join(line.split()) == "".join(item.lower().split())
 
 
-def click(box, halt, confirmed=lambda: True):
+def click(box, halt, confirmed=lambda: True, *, before_press=None):
     """Move first, re-check the screen for irreversible operations, then verify the pointer."""
     if box is None or halt():
         return False
@@ -52,6 +52,8 @@ def click(box, halt, confirmed=lambda: True):
         return False
     game.move_to(x, y, settle=.18, device_motion=True)
     return (not halt() and confirmed() and game.unobstructed(window, halt)
+            and (before_press is None or before_press())
+            and not halt()
             and game.desktop.click_at(x, y))
 
 
@@ -130,21 +132,40 @@ def _effect_tag(row, h, count):
             or not 0 < bracket[0] - strokes[-1][1] - 1 <= .14 * h):
         return False
     for i, (start, end) in enumerate(strokes):
-        if (not .03 <= (end - start + 1) / h <= .11
-                or not .23 <= columns[start:end + 1].max() / h <= .335
+        if (not .03*h <= end-start+1 <= round(.11*h)
+                or not .23*h <= columns[start:end + 1].max() <= round(.335*h)
                 or (i and not .08 <= (start - strokes[i - 1][0]) / h <= .18)):
             return False
     return True
 
 
+def _effect_pane(amount, use):
+    h = use[3] - use[1]
+    # At 900p the second line's descenders need three more pixels.
+    return game.grab((amount[0] - round(.87*h), use[3] + round(.5*h),
+                      use[2] + round(.93*h), use[3] + round((1.85 if h == 26 else 1.73)*h)))
+
+
+def _effect_lines(pane, scale=1):
+    """Keep the full 900p duration and bonus, excluding the next heading."""
+    def word(line):
+        if scale != 1:
+            line = cv2.resize(line, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        return "".join(ocr.read_word(line).casefold().split())
+
+    return word(pane[:18]) + word(pane[18:35])
+
+
 def _ranked_effect(amount, use, family, rank):
     """Verify the two-line effect when the preview shows only a bottle."""
     h = use[3] - use[1]
-    area = (amount[0] - round(.87 * h), use[3] + round(.5 * h),
-            use[2] + round(.93 * h), use[3] + round(1.73 * h))
-    pane = game.grab(area)
+    pane = _effect_pane(amount, use)
     if pane is None or not pane.size or len(pane) < 2:
         return False
+    compact = pane.shape[:2] == (35, 234) and h == 26
+    original = pane
+    if compact:
+        pane = pane[:32]
     r, g, b = cv2.split(pane)
     haste = family.lower() == "haste"
     ink = cv2.subtract(b, cv2.max(r, g)) if haste else cv2.subtract(g, cv2.max(r, b))
@@ -167,6 +188,11 @@ def _ranked_effect(amount, use, family, rank):
     expected = rf"givesyou5minutesof{tag}{tag}:\+{effect}"
     empty = rf"\[{family}\]"
     partial = rf"givesyou5minutesof(?:{tag}{empty}|{empty}{tag}):\+{effect}"
+    if compact:
+        text = _effect_lines(original)
+        if re.fullmatch(partial, text):
+            text = _effect_lines(original, 2)
+        return bool(re.fullmatch(expected, text))
     for scale in (3, 2):
         lines = ocr.read_lines(cv2.resize(body, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC))
         text = "".join("".join(lines).lower().split())
@@ -179,6 +205,49 @@ def _ranked_effect(amount, use, family, rank):
     return False
 
 
+# At 1600x900 these previews show a rotating icon in place of a title.
+# Each entry gives the number of flavour lines, bottle colour and exact effect.
+_ICON_EFFECTS = {
+    "Heavenly Potion": (0, (255, 255, 255), "givesyou[heavenly][heavenly]:+150,000luckfornext1roll"),
+    "Warp Potion": (0, (164, 255, 255), "setstherollingcooltimetoinstantfornext2,000rolls"),
+    "Jewelry Potion": (2, (198, 255, 255), "givesyou10minutesof[brilliant][brilliant]:+120%luck"),
+    "Zombie Potion": (1, (50, 255, 44), "givesyou10minutesof[undying][undying]:+150%luck"),
+    "Diver Potion": (1, (31, 196, 255), "givesyou10minuteof[dived][dived]:+40%rollspeed"),
+    "Rage Potion": (2, (255, 39, 39), "givesyou10minutesof[raged][raged]:+35%rollspeed"),
+}
+
+
+def _icon_effect(amount, use, item):
+    """Read a centred bottle and the entire effect twice from one compact panel."""
+    skip, colour, expected = _ICON_EFFECTS[item]
+    height = 53 if item == "Heavenly Potion" else 35
+    top = amount[1] - 182
+    bottom = use[3] + 13 + 16 * skip + height
+    panel = game.grab((amount[0] - 23, top, use[2] + 24, bottom))
+    if panel is None or panel.shape != (bottom - top, 234, 3):
+        return False
+    icon = panel[18:164, 21:212]
+    x, y, w, h = cv2.boundingRect((icon.max(axis=2) >= 90).astype(np.uint8))
+    if not (32 <= w <= 148 and 45 <= h <= 120 and abs(x + w/2 - 96) < 18
+            and y >= 5 and y + h <= 130):
+        return False
+    centre = np.median(icon[66:80, 85:105], axis=(0, 1))
+    if np.max(np.abs(centre - colour)) > 52:
+        return False
+    effect = panel[-height:].copy()
+    effect[effect.max(axis=2) < 90] = 0
+    for scale in (1, 1.5):
+        image = effect if scale == 1 else cv2.resize(effect, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        text = "".join("".join(ocr.read_lines(image)).casefold().split())
+        if (scale != 1 and item == "Heavenly Potion" and text == expected.replace("givesyou", "givesyyou")):
+            # The enlarged first word sometimes swallows the y of "you".
+            # Recheck each line at native size, including the isolated "Roll".
+            text = _effect_lines(effect) + "".join(ocr.read_word(effect[35:]).casefold().split())
+        if text != expected:
+            return False
+    return True
+
+
 def _potion_identity(slot, item):
     amount, use = points.box("inventoryUseAmount"), points.box("inventoryUseButton")
     if amount is None or use is None or not game.items_shown() or not game.use_lit():
@@ -186,6 +255,11 @@ def _potion_identity(slot, item):
     h = use[3] - use[1]
     title = (amount[0] - round(h * .8), amount[1] - round(h * 7), use[2] + round(h * .8), amount[1])
     names = _preview_names(title, item)
+    # The white Heavenly bottle can itself be read as a question mark.
+    # Never discard a conflicting name, or use the icon as sole evidence.
+    if (item in _ICON_EFFECTS and h == 26 and use[2] - amount[0] == 187
+            and (names == [] or (item == "Heavenly Potion" and names == ["?"]))):
+        return _icon_effect(amount, use, item) and game.find_item(item.lower())[0] == slot
     if names is None or (names and (len(names) != 1 or not matches(names[0], item))):
         return False
     ranked = game.RANKED_POTION.fullmatch(item)
@@ -198,7 +272,20 @@ def _potion_identity(slot, item):
     # lasts one minute, while L and XL last five and ten minutes.
     if game.find_item(item.lower())[0] != slot:
         return False
-    description = "".join(game.selected_description().casefold().split())
+    if h == 26 and use[2] - amount[0] == 187:
+        pane = _effect_pane(amount, use)
+        if pane is None or pane.shape[:2] != (35, 234):
+            return False
+        description = _effect_lines(pane)
+        if item == "Lucky Potion" and re.fullmatch(r"givesyou1minuteof\[lucky\]\[lucky\]:\+25%luck[*+]{1,3}",
+                                                   description):
+            # Empty space after the short second line can read as stars.
+            # Confirm the entire untrimmed effect with the multiline reader.
+            effect = pane.copy()
+            effect[effect.max(axis=2) < 90] = 0
+            description = "".join("".join(ocr.read_lines(effect)).casefold().split())
+    else:
+        description = "".join(game.selected_description(short=True).casefold().split())
     if item == "Lucky Potion":
         # At 1808x1018 the next section's heading fits in the same OCR box.
         return description.removesuffix("totalluck") == "givesyou1minuteof[lucky][lucky]:+25%luck"
@@ -255,7 +342,8 @@ def prepare_amount(slot, item, halt):
     game.held(.25)
     if not unchanged() or not game.unobstructed(window, halt):
         return False
-    game.type_term("1")
+    if not game.type_term("1"):
+        return False
     # Blur in the inert preview pane, never on Use or via Enter.
     left, top, right, bottom = amount
     h = bottom - top
@@ -270,7 +358,8 @@ def prepare_amount(slot, item, halt):
 
 def _ready_stock(slot, item, halt):
     """Re-read a flickering card once, without pressing Use."""
-    attempts = 2 if item in ("Lucky Potion", "Speed Potion") or game.RANKED_POTION.fullmatch(item) else 1
+    attempts = 2 if (item in ("Lucky Potion", "Speed Potion") or item in _ICON_EFFECTS
+                     or game.RANKED_POTION.fullmatch(item)) else 1
     before = None
     for attempt in range(attempts):
         if halt():
@@ -314,7 +403,8 @@ def _consume_one(slot, item, halt):
         return (verified and not halt() and stack(slot, item) == before
                 and (before > 1 or not last_use_receipt()))
 
-    if not click(points.box("inventoryUseButton"), halt, confirmed):
+    use = points.box("inventoryUseButton")
+    if not click(game.use_area(use), halt, lambda: points.box("inventoryUseButton") == use and confirmed()):
         return False
 
     def decreased():
@@ -548,7 +638,11 @@ def quote(item, merchant, view=None, *, quantity=1):
     button = _field(view, _PURCHASE)
     if not shop_open(view, button) or _field(view, _AMOUNT) != [str(quantity)]:
         return None
-    cost = price(panel[1:] + [" ".join(button)], merchant)
+    balance = merchant_offer.stock(view, panel=panel[1:])
+    if quantity > 1 and balance != quantity:
+        return None
+    fields = [line for line in panel[1:] if not (balance and merchant_offer.STOCK_LINE.fullmatch(line))]
+    cost = price(fields + [" ".join(button)], merchant)
     return cost if cost and merchant_name(view) == merchant else None
 
 
@@ -566,6 +660,8 @@ def _shop_click(view, key, halt, confirmed):
             if halt():
                 return False
         fresh = points.merchant_panel()
+        if fresh is None and key == _CLOSE and merchant_offer.stacked(view):
+            fresh = points.merchant_close_hover(view)
         return (fresh is not None and fresh.window == view.window and fresh.box(key) == box
                 and confirmed(fresh) and not halt() and game.take_foreground() == view.window)
 
@@ -625,13 +721,19 @@ def _require_clear_receipt():
 def _max_quote(view, merchant, item, unit, budget, halt):
     """Verify a change from one unit to a priced batch in the same shop."""
     stacked = merchant_offer.stacked(view)
-    remaining = merchant_offer.stock(view) if stacked else None
-    if stacked and (not remaining or remaining <= 1 or unit * remaining > budget):
+    def stock(fresh):
+        if stacked:
+            return merchant_offer.stock(fresh)
+        box = fresh.box(_DETAIL)
+        return merchant_offer.stock(fresh, panel=_field(fresh, box)[1:]) if box else None
+
+    remaining = stock(view)
+    if not remaining or remaining <= 1 or unit * remaining > budget:
         return None
 
     def unchanged(fresh):
         return (merchant_offer.stacked(fresh) == stacked and quote(item, merchant, fresh) == unit
-                and (not stacked or merchant_offer.stock(fresh) == remaining))
+                and stock(fresh) == remaining)
 
     if not _shop_click(view, _MAX, halt, unchanged):
         return None
@@ -644,13 +746,13 @@ def _max_quote(view, merchant, item, unit, budget, halt):
         return None
     if stacked:
         count = merchant_offer.amount(batch)
-        if count != remaining:
-            return None
     else:
         amount = _field(batch, _AMOUNT)
         if len(amount) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", amount[0]):
             return None
         count = int(amount[0])
+    if count != remaining:
+        return None
     total = unit * count
     # An unchanged 1 could be a stale frame. Never assume a unit price is a
     # total, buy a partial batch, or fall back to another purchase on failure.
@@ -781,6 +883,13 @@ def purchase(shops, halt, report, *, window=None):
     if halt():
         return
     view = points.merchant_panel()
-    if (not same_shop(view) or not _shop_click(view, _CLOSE, halt, same_shop)
-            or not wait(lambda: not shop_open(), halt)):
+    if not same_shop(view) or not _shop_click(view, _CLOSE, halt, same_shop):
+        raise game.DialogError(message("Auto Buy · закрой магазин.", "Auto Buy · close the shop."))
+    # A hand covering the corner can hide an open shop after a dropped X.
+    if halt():
+        return
+    if game.take_foreground() != initial.window or game.cutscene_blocked():
+        raise game.DialogError(message("Auto Buy · проверь магазин.", "Auto Buy · check the shop."))
+    game.park_pointer(initial.window)
+    if not wait(lambda: not shop_open(), halt):
         raise game.DialogError(message("Auto Buy · закрой магазин.", "Auto Buy · close the shop."))

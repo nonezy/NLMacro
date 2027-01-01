@@ -1,4 +1,4 @@
-"""Verify offline installation and repair from a single Beta 6 or 0.2.1 AppImage.
+"""Verify offline installation and repair from a single Beta 6 or 0.2.2 AppImage.
 
 Run with python tests/verify_setup_bundle.py /path/to/NLMacro.AppImage.
 Optionally supply an earlier compatible AppImage to verify an in-place update.
@@ -41,7 +41,7 @@ esac
 
 def check(image, previous=None):
     VERSION = image.name.removeprefix("NLMacro-").removesuffix("-x86_64.AppImage")
-    assert VERSION in ("0.1.6-beta-6", "0.2.1")
+    assert VERSION in ("0.1.6-beta-6", "0.2.2")
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise SystemExit("Install bubblewrap to run the isolated setup test.")
@@ -134,7 +134,7 @@ def check(image, previous=None):
             action = shortcut["Desktop Action Setup"]
             assert action["Name"] == "NL Setup"
             assert shlex.split(action["Exec"]) == [str(launcher), "--setup"]
-            assert fields["StartupWMClass"] == ("io.nlmacro.NLMacro020" if VERSION == "0.2.1" else "io.nlmacro.Beta016v6")
+            assert fields["StartupWMClass"] == ("io.nlmacro.NLMacro020" if VERSION == "0.2.2" else "io.nlmacro.Beta016v6")
             assert not list(data.glob("nlmacro-016-beta[345]"))
             assert not list(config.glob("mmacro-linux/*016-beta[345]*"))
             assert set(menu.glob("*.desktop")) == {entry, *(p for p in preserved if p.parent == menu)}
@@ -163,7 +163,7 @@ def check(image, previous=None):
             assert digest(installed) == digest(previous) != expected
             old_version = json.loads((base / "installation.json").read_text())["version"]
             assert old_version in ("0.1.6-beta-2", "0.1.6-beta-3", "0.1.6-beta-4",
-                                   "0.1.6-beta-5", "0.1.6-beta-6", "0.2.0", VERSION)
+                                   "0.1.6-beta-5", "0.1.6-beta-6", "0.2.0", "0.2.1", VERSION)
             assert old_version in entry.read_text()
             assert old_version in run(launcher, "--version")
             status(SOURCE, "update")
@@ -186,13 +186,13 @@ def check(image, previous=None):
         verify_files()
         assert not list(base.glob(".run.*"))
         assert not list(base.glob(".setup-*")) and not list(menu.glob(".setup-*"))
-        if previous and old_version in ("0.1.6-beta-5", "0.1.6-beta-6", "0.2.0"):
+        if previous and old_version in ("0.1.6-beta-5", "0.1.6-beta-6", "0.2.0", "0.2.1"):
             assert (base / "previous.zip").stat().st_mode & 0o777 == 0o600
             run(launcher, "--setup", "--rollback")
             assert digest(installed) == digest(previous)
             assert old_version in run(launcher, "--version")
             assert old_version in entry.read_text() and not (base / "previous.zip").exists()
-            if old_version == "0.2.0":
+            if old_version in ("0.2.0", "0.2.1"):
                 assert "StartupWMClass=io.nlmacro.NLMacro020\n" in entry.read_text()
                 assert json.loads(run(launcher, "--setup", "--check"))["installation"] == "installed"
             run(SOURCE, "--install")

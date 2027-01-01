@@ -73,7 +73,7 @@ class Dispatch(TestCase):
                         stamp = self.watch.started_at + timedelta(seconds=offset)
                         offer.assert_called_once_with("Mari", self.server, stamp)
 
-    def test_bad_prefix_or_quoted_merchant_only_notifies(self):
+    def test_bad_prefix_or_quoted_merchant_never_hides_a_real_arrival(self):
         line = "[I/Roblox] " + self.line().replace(",6 ", ",6,Info ")
         for record in ("Player: " + line, line.replace("Info", "Debug"),
                        line.replace("1.45230", ".."), line.replace(",af35", ""),
@@ -83,6 +83,8 @@ class Dispatch(TestCase):
             with self.subTest(record=record):
                 self.watch.read_log(record, allow_undated=True)
                 self.assertFalse(self.visit.due())
+        self.assertEqual(self.alerts, [])
+        self.watch.read_log(line, allow_undated=True)
         self.assertEqual(self.alerts, ["Jester"])
 
     def test_ellipsis_is_valid_only_at_the_end_of_a_system_announcement(self):
@@ -420,7 +422,7 @@ class MerchantTrip(TestCase):
                         self.panel = None
                     return True
             self.fail(f"unexpected shop input {(x, y)}")
-        action = {(800, 440): "card", (640, 540): "Use", (408, 802): "Open"}[x, y]
+        action = {(800, 440): "card", (619, 535): "Use", (408, 802): "Open"}[x, y]
         self.events.append(action)
         if action == "Open":
             self.dialogue = False
@@ -477,12 +479,12 @@ class MerchantTrip(TestCase):
 
     def test_unreadable_card_while_hovering_use_cancels_teleport(self):
         def obscure_on_use(x, y, **kwargs):
-            if (x, y) == (640, 540):
+            if (x, y) == (619, 535):
                 self.find.return_value = None, []
 
         self.move.side_effect = obscure_on_use
         self.visit.visit(active, Mock())
-        self.assertEqual(self.move.call_args.args, (640, 540))
+        self.assertEqual(self.move.call_args.args, (619, 535))
         self.assertEqual(self.events, ["inventory", "card", "X"])
         self.assertFalse(self.visit.due())
 

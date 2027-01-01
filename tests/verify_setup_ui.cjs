@@ -176,8 +176,10 @@ async function pages(browser, version = release.version) {
           assert.match(news, /Resonance/);
           assert.ok(news.includes(version.replace("-beta-", " Beta ")));
           assert.match(news, /\/stats/);
-          if (version === "0.2.1") {
-            assert.match(news, /0\.2\.0.*Beta 2.*6/);
+          if (version === "0.2.2") {
+            assert.match(news, /0\.2\.0.*0\.2\.1.*Beta 2.*6/);
+            assert.match(news, lang === "en" ? /cutscene.*45 seconds/i : /катсцен.*45 секунд/i);
+            assert.match(news, /Biome Selector.*30.*90/);
             assert.match(news, /Biome Selector.*SNOWY.*NORMAL/);
           }
           assert.match(news, /экспериментальн|experimental/i);
@@ -217,8 +219,8 @@ async function returnPath(browser) {
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM || "/usr/bin/chromium"});
   try {
-    await pages(browser, "0.2.1");
-    console.log("NL Setup · 0.2.1 pages OK");
+    await pages(browser, "0.2.2");
+    console.log("NL Setup · 0.2.2 pages OK");
     for (const test of [lifecycle, diagnostics, pages, returnPath]) {
       await test(browser);
       console.log("NL Setup · " + test.name + " OK");

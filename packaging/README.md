@@ -1,10 +1,10 @@
 # Building the x86-64 AppImage
 
-## Beta 6 and 0.2.1 with NL Setup
+## Beta 6 and 0.2.2 with NL Setup
 
 Run `packaging/build_beta.sh /path/to/NLMacro-0.1.5-x86_64.AppImage ./dist` with Python 3.11+ and `mksquashfs`. This checks the base image and reuses its Python and OCR dependencies. The builder checks the SHA-256 of [uruntime 0.8.5](https://github.com/VHSgunzo/uruntime/releases/tag/v0.8.5) before prepending it to the filesystem. For offline builds set `NLMACRO_URUNTIME` to the downloaded `uruntime-appimage-squashfs-lite-x86_64` file. Otherwise the script checks `$XDG_CACHE_HOME/nlmacro-build/uruntime/v0.8.5/` (default cache in `~/.cache`) and downloads it if missing.
 
-Append `--release` after the destination to package 0.2.1 from the same checkout. Without the flag the build reports 0.1.6-beta-6. Both reuse the Beta 2 settings and installation directory. The version is embedded in the zipapp. Start from a clean checkout to record the revision. In an exported source archive the builder reads `../src-commit.txt`.
+Append `--release` after the destination to package 0.2.2 from the same checkout. Without the flag the build reports 0.1.6-beta-6. Both reuse the Beta 2 settings and installation directory. The version is embedded in the zipapp. Start from a clean checkout to record the revision. In an exported source archive the builder reads `../src-commit.txt`.
 
 The resulting file includes the macro and the installer. Use `./nlsetup --check` to inspect the built image. The [Beta 6 verification commands](../BETA-016.md) exercise the UI, CLI, installation and a test session. The isolated window tests need bubblewrap, D-Bus, Xvfb and the system GTK/WebKit bindings. Browser layout tests use Playwright and Chromium.
 

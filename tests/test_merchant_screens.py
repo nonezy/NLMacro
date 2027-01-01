@@ -151,6 +151,15 @@ class MerchantScreens(TestCase):
                 self.assertEqual(inv._buy_one("Mari", self.order, 10, lambda: False), 0)
             self.click.assert_not_called()
 
+    def test_max_cannot_infer_stock_from_amount_price_or_budget(self):
+        order = replace(self.order, set_to_max=True)
+        for stock in (None, "0", "2+5", "5P", "05"):
+            with self.subTest(stock=stock):
+                self.render(stock=stock)
+                with patch.object(inv, "_shop_reply", return_value=[]):
+                    self.assertEqual(inv._buy_one("Mari", order, 50, lambda: False), 0)
+                self.click.assert_not_called()
+
     def test_max_reads_real_pixels_before_and_after_the_batch_selection(self):
         order = replace(self.order, set_to_max=True)
         for shop, unit in (("Mari", " Coins"), ("Jester", "P")):
@@ -160,8 +169,10 @@ class MerchantScreens(TestCase):
                                                     (9990, "999", "9990", True), (2499, "250", "2500", False),
                                                     (2520, "250", "2510", False), (2500, "2+5", "2500", False)):
                 with self.subTest(shop=shop, budget=budget, amount=amount, total=total):
-                    self.render(shop)
-                    steps = [CARDS[0], MAX] + ([PURCHASE] if allowed else []) + [CLOSE]
+                    stock = amount if amount.isdigit() and amount != "1" else "5"
+                    self.render(shop, stock=stock)
+                    steps = [CARDS[0]] + ([MAX] if int(stock)*10 <= budget else [])
+                    steps += ([PURCHASE] if allowed else []) + [CLOSE]
                     receipt = []
 
                     def clicked(x, y):
@@ -169,7 +180,7 @@ class MerchantScreens(TestCase):
                         l, t, r, b = self.boxes[key]
                         self.assertTrue(l < x-self.window.x < r and t < y-self.window.y < b, key)
                         if key == MAX:
-                            self.render(shop, amount=amount, price=total+unit)
+                            self.render(shop, amount=amount, price=total+unit, stock=stock)
                         elif key == PURCHASE:
                             receipt.append(f"purchased {amount}x lucky potion for {total}" + unit.lower())
                         elif key == CLOSE:
@@ -189,7 +200,10 @@ class MerchantScreens(TestCase):
             self.click.reset_mock()
 
             def cursor(x, y, **kwargs):
-                self.render(merchant)
+                # Moving off the X redraws the pointer, but must not
+                # recreate a shop which the previous click closed.
+                if self.rgb.any():
+                    self.render(merchant)
                 u, v = x-self.window.x, y-self.window.y
                 cv2.fillConvexPoly(self.rgb, np.array([(u, v), (u, v+27), (u+21, v+19)]),
                                    (248, 248, 248))

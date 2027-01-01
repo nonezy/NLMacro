@@ -124,22 +124,26 @@ class Recorder(threading.Thread):
         self.log = log
         self.report = report
         self.requests = queue.Queue(maxsize=1)
+        self.eden_requests = queue.Queue(maxsize=1)
         self.reset()
 
     def reset(self):
         self.target = None
         self.buffer = Buffer()
         self.pending = None
-        try:
-            self.requests.get_nowait()
-        except queue.Empty:
-            pass
+        self.eden_pending = None
+        for requests in (self.requests, self.eden_requests):
+            try:
+                requests.get_nowait()
+            except queue.Empty:
+                pass
 
     def request(self, name):
         target = self.target
         if name in NAMES and target and not self.stop.is_set():
+            requests = self.eden_requests if name == "Eden" else self.requests
             try:
-                self.requests.put_nowait((time.monotonic(), name, target))
+                requests.put_nowait((time.monotonic(), name, target))
             except queue.Full:
                 pass
 
@@ -164,18 +168,29 @@ class Recorder(threading.Thread):
             self.reset()
             return
         self.buffer.append(now, encode(frame))
-        try:
-            when, name, previous = self.requests.get_nowait()
-            if previous == target and not self.pending:
-                self.pending = when, name
-        except queue.Empty:
-            pass
-        if self.pending and now >= self.pending[0] + AFTER:
-            _, name = self.pending
+        # Coalesce bursts per category. Both clips share one bounded buffer
+        # but have independent post-roll times, even when requested together.
+        finished = False
+        for requests, attr in ((self.requests, "pending"), (self.eden_requests, "eden_pending")):
+            pending = getattr(self, attr)
+            try:
+                when, name, previous = requests.get_nowait()
+                if previous == target and pending is None:
+                    pending = when, name
+                    setattr(self, attr, pending)
+            except queue.Empty:
+                pass
+            if pending is None or now < pending[0] + AFTER:
+                continue
+            _, name = pending
+            setattr(self, attr, None)
             saved = save(name, self.buffer.frames, self.stop)
-            self.reset()
+            finished = True
             if saved:
                 self.report(tr("Клип ауры сохранён — {file}", file=saved))
+        if (finished and self.pending is None and self.eden_pending is None
+                and self.requests.empty() and self.eden_requests.empty()):
+            self.buffer = Buffer()
 
     def run(self):
         desktop = NestedDesktop()

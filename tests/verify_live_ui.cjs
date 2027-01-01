@@ -25,7 +25,7 @@ function packet(i) {
     aura: i % 2 ? "Origin" : "Starborn",
     clocks: {elapsed: "00:02:" + String(i % 60).padStart(2, "0"), biome: "00:01:07",
       rate: (10 + i / 2).toFixed(1), stop: "00:19:22", grail: "00:57:30",
-      board: "00:10:27", memory: "00:32:07", sc: "00:02:24", br: "00:30:07"},
+      board: "00:10:27", memory: "00:32:07", sc: "00:02:24", br: "00:30:07", selector: "00:14:56"},
     counts: {failed: i, points: 100 + i, spent: 6250, unpriced: i + 1, claimed: i + 2, accepted: i + 3, memory: i + 4,
       board: i + 5, uncertain: i + 6},
     logs: Array.from({length: 100}, (_, j) => "Рыбалка · " + (100 + i - j)),

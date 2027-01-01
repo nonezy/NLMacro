@@ -12,6 +12,7 @@ import threading
 import time
 from Xlib import error as xerror
 
+import aura_cutscene
 import aura_features
 from auto_play import PlayButton
 import recovery
@@ -36,7 +37,8 @@ import session_stats
 from localization import tr
 from runtime_paths import VERSION
 
-COOLDOWN = {game.BR: 35 * 60 + 15, game.SC: 20 * 60 + 15}
+CONTROLLER_MARGIN = 15
+COOLDOWN = {term: seconds + CONTROLLER_MARGIN for term, seconds in game.CONTROLLER_SECONDS.items()}
 RETRY = 5 * 60
 MIXED_CATCH_LIMIT = 45
 IDLE_REWARD_INTERVAL = 15
@@ -91,16 +93,20 @@ def follow(log, stop, notifier=None, merchants=None, stats=None, *, scenario=Non
         if cadence:
             cadence.begin()
         current = log.poll(merchants)
+        changes = getattr(log, "transitions", ())
+        readings = changes if isinstance(changes, list) and changes else (current,)
         # The menu can report the same biome as the subsequent admission.
         # Defer the first observation so the live value still produces an event.
         if scenario is not None and not same_scenario_session(scenario, log):
-            current = None
+            readings = (None,)
         if _DESKTOP_PROGRESS and getattr(log, "auras", None):
             index = log.auras.current or 0
             if last_aura != index:
                 progress("aura", index)
                 last_aura = index
-        if first or current != previous:
+        for current in readings:
+            if not first and current == previous:
+                continue
             say(tr("Биом: ") + (current or tr("ожидаю запись Sol’s RNG")))
             if stats and current and (not previous or biome.base_biome(current) != biome.base_biome(previous)):
                 stats.record("biome", 1, biome.base_biome(current))
@@ -177,9 +183,10 @@ class AntiAfk:
 
     def jump_if_due(self, halt):
         now = time.monotonic_ns()
-        if now >= self.deadline and not halt():
-            game.tap(" ", hold=0.1)
-            local_stages.emit("Anti-AFK · прыжок")
+        if now >= self.deadline and not halt() and not game.cutscene_blocked() and not halt():
+            if game.tap(" ", hold=0.1) is False:
+                return
+            local_stages.emit(tr("Anti-AFK · прыжок"))
             self.deadline = now + self.interval
 
     def wait(self, stop):
@@ -268,6 +275,8 @@ def run_macro(args, stop, log, report=say, notifier=None, record=session_stats.i
     if not (args.fishing or controllers or args.anti_afk or visits or keep_aura or daily_rewards):
         if hasattr(args, "scenario_action"):
             return monitor_scenario(args, stop, log, report)
+        if getattr(args, "auto_play", False):
+            report(tr("Режим наблюдения не управляет игрой. Нажми Play вручную."))
         progress("stage", "monitor")
         stop.wait()
         return 0
@@ -358,6 +367,8 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
             return False
         if play:
             play.check(stop, log, session)
+        if getattr(session, "menu", False) is True or getattr(log, "at_menu", False) is True:
+            return False
         if scenario and sources:
             return same_scenario_session(args, log)
         if spending or phone_target:
@@ -385,7 +396,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
         play.job = session.job
     if (verify_server or resume) and args.private_server:
         expected_job = session.job
-    if _DESKTOP_PROGRESS and sources and getattr(args, "auto_rejoin", False):
+    if _DESKTOP_PROGRESS and sources and getattr(args, "auto_rejoin", False) and not recovery.stop_on_disconnect():
         ticket = recovery.confirmed_ticket(target_window.client, args.private_server, log, session)
         if ticket is not None:
             with _OUTPUT_LOCK:
@@ -402,7 +413,8 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
         grail.bind(session, log_identity, report)
 
     def interrupted():
-        return stop.is_set() or log.session.generation != generation or log.identity != log_identity
+        return (stop.is_set() or log.session.generation != generation or log.identity != log_identity
+                or getattr(log, "at_menu", False) is True or getattr(log.session, "menu", False) is True)
 
     if scenario and fisher is not None:
         fisher.on_incomplete_sale = stop.set
@@ -412,6 +424,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
         if phone_target and not phone_game.active(phone_target):
             raise NotFocused(tr("Игровое окно потеряло фокус"))
         game.desktop.arm(target_window)
+        game.cutscene = aura_cutscene.Guard(target_window, report)
         if resume and not restarts:
             record("rejoin")
             report(tr("Auto Rejoin подтвердил прежний сервер. Возобновляю работу."))
@@ -455,7 +468,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                 if fisher is not None and fisher.sale_in_progress:
                     report(tr("Связь прервалась во время продажи у Flarg. Проверь сумку и баланс FP."))
                     return 1
-                if scenario or spending:
+                if scenario or spending or recovery.stop_on_disconnect():
                     report(tr("Сеанс прерван. Запусти макрос вручную."))
                     return 1
                 if log.identity != log_identity:
@@ -478,6 +491,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
                     if interrupted() or log.session != resumed:
                         return int(not stop.is_set())
                     game.desktop.arm(target_window)
+                    game.cutscene = aura_cutscene.Guard(target_window, report)
                     if interrupted() or log.session != resumed:
                         return int(not stop.is_set())
                     if grail is not None:
@@ -518,6 +532,7 @@ def run_game_session(args, stop, log, report, notifier, fisher, due, restarts, *
         if scenario and game.daily_claims.pending:
             args.scenario_daily_pending = True
         game.daily_claims = game.DailyClaims()
+        game.cutscene = None
         game.INTERRUPT = None
         game.desktop.close()
     return 0
@@ -609,7 +624,7 @@ def wait_for_reconnect(stop, log, report, generation, expected_job, target_windo
 
 def run_single_action(action, fisher, visits, halt, report):
     """Run a bounded scenario visit. A timeout or unreadable result never means success."""
-    if halt() or not game.handle_daily_rewards(halt, report) or halt():
+    if halt() or not game.wait_for_cutscene(halt) or not game.handle_daily_rewards(halt, report) or halt():
         return None
     if action == "sell" and fisher is not None and fisher.sell_pending and not fisher.sell_limit:
         progress("stage", "flarg")
@@ -636,7 +651,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
     def show(key, value):
         if _DESKTOP_PROGRESS and displayed.get(key) != value:
             if key == "stage":
-                local_stages.emit("Этап · " + str(value))
+                local_stages.emit(tr("Этап · {stage}", stage=value))
             displayed[key] = value
             progress(key, value)
 
@@ -673,12 +688,23 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             return None
         if game.desktop.foreground() is None:
             raise NotFocused(tr("Игровое окно потеряло фокус"))
+        if not game.wait_for_cutscene(halt):
+            break
         destination = None if batch_active() else next((task for task in visits if task.due()), None)
         if _DESKTOP_PROGRESS:
             for task in visits:
                 show("next-" + task.activity, task.next_visit)
             for item, ready in due.items():
                 show("next-br" if item == game.BR else "next-sc", ready)
+        modal = next((v for v in visits if v.activity == "selector" and v.dialog), None)
+        if modal:
+            show("stage", "idle")
+            try:
+                modal.check_dialog(halt)
+            except game.DialogError as exc:
+                return str(exc)
+            stop.wait(1)
+            continue
         returning = keeper and (fisher is None or not fisher.line_out) and keeper.due(log)
         idle_check = daily_rewards and time.monotonic() >= next_daily_check
         if fisher is not None or due or destination or returning or idle_check:
@@ -694,7 +720,7 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
             if _DESKTOP_PROGRESS:
                 show("stage", destination.activity)
             try:
-                with game.action_pace(destination.activity):
+                with game.action_pace(getattr(destination, "pace", destination.activity)):
                     moved = destination.visit(halt, report)
             except game.DialogError as exc:
                 return str(exc)
@@ -754,9 +780,10 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 report(tr("Пропускаю контроллер: окно результата рыбалки ещё открыто."))
                 continue
             game.INTERRUPT = controller_interrupted
+            cooldowns = {}
             try:
                 with game.action_pace("controllers"):
-                    got = game.item_pass(lambda: log.current, say=report, terms=(term,)) or ()
+                    got = game.item_pass(log.snapshot, say=report, terms=(term,), cooldowns=cooldowns) or ()
                 if term in got:
                     record("br" if term == game.BR else "sc")
                     if notifier and not halt():
@@ -770,8 +797,12 @@ def run_game_actions(stop, log, report, notifier, fisher, due, restarts, halt, *
                 if not halt() and game.desktop.foreground() is not None:
                     game.close_inventory()
             # A hold before Use leaves the item due. A confirmed roll may itself start a hold.
-            if term in got or not controller_interrupted():
-                due[term] = time.monotonic() + (COOLDOWN[term] if term in got else RETRY)
+            if term in got or term in cooldowns or not controller_interrupted():
+                delay = COOLDOWN[term] if term in got else RETRY
+                if term not in got and term in cooldowns:
+                    delay = cooldowns[term] + CONTROLLER_MARGIN
+                    report(tr("{term} · следующая проверка через {seconds} с.", term=term, seconds=delay))
+                due[term] = time.monotonic() + delay
             # Let the next biome update arrive before attempting the other controller.
             stop.wait(1.5)
             if fisher:
@@ -1094,6 +1125,8 @@ def main():
         if args.scenario_condition != "timer":
             args.scenario_goal = scenarios.Goal(args.scenario_condition, args.scenario_target)
     if args.mode == "run":
+        if isinstance(device, desktop_config.NeedsReview) and args.desktop_config:
+            parser.error(tr(desktop_config.REVIEW))
         game.desktop.keyboard_layout = args.keyboard_layout or device["keyboard_layout"]
     args.record_stats = args.mode == "run" and not args.no_stats and device["record_stats"]
     if args.pc_speed is None:
@@ -1186,7 +1219,8 @@ def main():
         import biome_selector
         try:
             args.event_settings.update(hold_normal="NORMAL" in args.hold_biome,
-                                       hold_snowy="SNOWY" in args.hold_biome)
+                                       hold_snowy="SNOWY" in args.hold_biome,
+                                       stop_minutes=args.stop_after or getattr(args, "stop_minutes", 0))
             plan = biome_selector.schedule(args.event_settings)
         except ValueError as exc:
             parser.error(str(exc))
@@ -1310,7 +1344,8 @@ def main():
             say(tr("Таймер истёк. Останавливаю макрос."))
             return 0
         restarts = aura_restart_count()
-        if args.event_settings or os.environ.get("NLMACRO_SCENARIO") == "1" or restarts >= MAX_AURA_RESTARTS:
+        if (args.event_settings or os.environ.get("NLMACRO_SCENARIO") == "1" or recovery.stop_on_disconnect()
+                or restarts >= MAX_AURA_RESTARTS):
             say(tr("Рыбалка остановлена: {reason}", reason=exc))
             return 1
         say(tr("Сбой Aura Storage: {reason} Перезапускаю NLMacro ({attempt}/{limit}).",

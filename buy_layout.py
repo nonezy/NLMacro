@@ -103,7 +103,9 @@ def locate(rgb):
     if (not isinstance(rgb, np.ndarray) or rgb.dtype != np.uint8
             or rgb.ndim != 3 or rgb.shape[2] != 3 or min(rgb.shape[:2]) < 360):
         return None
-    mask = cv2.bitwise_not(cv2.inRange(rgb, (0, 0, 0), (134, 134, 134)))
+    # At 900p the scenery and item description show through at 135–150.
+    # Keep them separate from the brighter grid and Purchase corners.
+    mask = cv2.bitwise_not(cv2.inRange(rgb, (0, 0, 0), (164, 164, 164)))
     layouts = _layout(rgb, frames(mask))
     first = next(layouts, None)
     if first is None or next(layouts, None) is not None:

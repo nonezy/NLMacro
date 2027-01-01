@@ -132,6 +132,11 @@ def _plan(settings):
     if settings.get("auto_pop"):
         for biome, order in _orders(settings, "pop_rules", POTIONS, "GLITCHED=Heavenly Potion*1"):
             pop.setdefault(biome, []).append(order)
+        for biome, orders in pop.items():
+            if {"Heavenly Potion", "Oblivion Potion"} <= {order.item for order in orders}:
+                raise ValueError(f"{biome} · " + message(
+                    "Оставь в очереди одно зелье, Heavenly или Oblivion. Их эффекты несовместимы.",
+                    "Choose Heavenly or Oblivion for this queue. Their effects are incompatible."))
     craft = []
     if settings.get("auto_craft"):
         single = settings.get("craft_single", "")

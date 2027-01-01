@@ -18,7 +18,7 @@ def _word(crop, pad, scale):
         return ""
 
 
-def _zero(digit):
+def square_zero(digit):
     """The small square font has a single tall rectangular hole in a zero."""
     h, w = digit.shape[:2]
     if not .65 * h <= w <= 1.05 * h:
@@ -84,7 +84,7 @@ def _amount(crop, ink):
     # read as 9. Keep two independent scales and require exact agreement.
     margin = 3 if h <= 8 and len(runs) > 1 else 1
     text = _word(crop, margin, 4)
-    if len(runs) == 1 and _zero(crop):
+    if len(runs) == 1 and square_zero(crop):
         # A detached square is often read as a box instead of a number.
         return 0 if text in ("0", "□", "口") else None
     if text == "B" and pattern == ["d"] and _eight(crop):

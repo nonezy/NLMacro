@@ -36,7 +36,8 @@ def atlas_cases(path):
 
 
 def pc_cases(folder):
-    allowed = {"Flarg · магазин открыт", "Flarg · вкладка продажи открыта", "WARN sell_tab_unverified"}
+    allowed = {"Flarg · магазин открыт", "Flarg · вкладка продажи открыта", "WARN sell_tab_unverified",
+               "Flarg · shop opened", "Flarg · Sell tab opened"}
     for path in sorted(folder.glob("*/events.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)

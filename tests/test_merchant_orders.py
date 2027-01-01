@@ -124,6 +124,8 @@ class ShopChecks(TestCase):
         self.panel = ["lucky potion"]
         self.button = ["purchase"]
         self.quantity = "1"
+        self.stock = 5
+        self.enterContext(patch.object(inv.merchant_offer, "stock", side_effect=lambda view, **kw: self.stock))
         self.receipt = []
         self.clicks = []
         self.closed = False
@@ -184,6 +186,7 @@ class ShopChecks(TestCase):
     def test_max_pays_once_only_for_verified_batch(self):
         self.assertEqual(self.max_payment(), 50)
         self.assertEqual(self.clicks, [self.maximum, self.pay])
+        self.stock = 15
         self.assertEqual(self.max_payment("15", "150P", budget=150, receipt="purchased x15 lucky potion for 150p"), 150)
         self.assertEqual(self.clicks, [self.maximum, self.pay])
 
@@ -194,11 +197,14 @@ class ShopChecks(TestCase):
                                      ("+5", "50P", 50), ("05", "50P", 50), ("", "50P", 50)):
             with self.subTest(count=count, total=total, budget=budget):
                 self.assertEqual(self.max_payment(count, total, budget=budget), 0)
-                self.assertEqual(self.clicks, [self.maximum])
+                self.assertEqual(self.clicks, [] if budget < 50 else [self.maximum])
         self.assertEqual(self.max_payment(budget=9), 0)
         self.assertFalse(self.clicks)
 
     def test_max_revalidates_quantity_price_and_shop_after_moving(self):
+        self.assertEqual(self.max_payment(hover=lambda: setattr(self, "stock", 4)), 0)
+        self.assertEqual(self.clicks, [self.maximum])
+        self.stock = 5
         for field, value in (("quantity", "1"), ("quantity", "6"), ("cost", "51P"), ("name", "mari")):
             with self.subTest(field=field):
                 self.assertEqual(self.max_payment(hover=lambda: setattr(self, field, value)), 0)
@@ -219,6 +225,20 @@ class ShopChecks(TestCase):
         self.assertIn("Jester", report.call_args.args[0])
         self.assertIn("−10 Dark Points", report.call_args.args[0])
         self.assertFalse(self.visit.due())
+
+    def test_hover_can_hide_a_shop_when_the_close_click_is_dropped(self):
+        # The cursor covers a corner, making the shop invisible to the
+        # detector until it moves off the header. A dropped click must stop.
+        def uncover(w):
+            self.assertEqual(w, self.view.window)
+            self.assertEqual(self.clicks[-1], self.close)
+            self.closed = False
+
+        with patch.object(game, "park_pointer", side_effect=uncover) as park:
+            with self.assertRaises(game.DialogError):
+                self.visit.visit(active, Mock())
+            park.assert_called_once()
+        self.assertEqual(self.clicks, [self.choose, self.pay, self.close])
 
     def test_mari_uses_coins_only(self):
         self.name, self.cost = "mari's shop", "$50"

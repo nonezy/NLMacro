@@ -20,7 +20,7 @@ _IMAGE = "NLMacro-x86_64.AppImage"
 _RECEIPT = "installation.json"
 _PREVIOUS = "previous.zip"
 # A beta must never replace a stable installation.
-_PREVIOUS_STABLE = ("0.2.0",) if RELEASE else ()
+_PREVIOUS_STABLE = ("0.2.0", "0.2.1") if RELEASE else ()
 # Earlier builds cannot read the format-2 scenario library.
 _RESTORABLE = ("0.1.6-beta-5", BETA_VERSION, *_PREVIOUS_STABLE, VERSION)
 # Only releases that use the same install location and settings schema.

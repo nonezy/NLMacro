@@ -492,4 +492,5 @@ AURAS = (
     ('Guiding Star', 1730000, {}),
     ('Northern Dream', 47000000, {}),
     ('Wishing Star', 650000056, {}),
+    ('Carillion', 0, {}),
 )

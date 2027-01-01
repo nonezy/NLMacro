@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 import app
 from biome import BiomeLog
 import event_actions as actions
@@ -246,6 +248,78 @@ class PotionQueues(TestCase):
         for panel, modal in (([], ["10/10"]), (["10/10"], []), (["10/10"], ["10/10"])):
             with patch.object(craft, "read", side_effect={"left": panel, "middle": modal}.get):
                 self.assertEqual(craft._counts(boxes), ((10, 10),))
+
+    def test_compact_heavenly_needs_all_five_counters_and_four_visible_matches(self):
+        panel = np.zeros((212, 376, 3), np.uint8)
+        for y in (54, 75, 96, 117, 138):
+            panel[y-4:y+4, 303:346] = 225
+        modal = np.zeros((213, 396, 3), np.uint8)
+        counters = ["(250/250)", "(2/2)", "(0/1)", "(0/2)", "(0/5)"]
+        with (patch.object(craft.ocr, "read_lines") as lines,
+              patch.object(craft, "_ingredient_matches", return_value=True) as match):
+            lines.side_effect = [counters, counters]
+            self.assertEqual(craft._compact_counts(panel, modal),
+                             ((250, 250), (2, 2), (0, 1), (0, 2), (0, 5)))
+            self.assertEqual(match.call_count, 4)
+            for other in (counters[:-1], counters[:-1]+["(1/5)"], counters[:-1]+["(/5)"]):
+                lines.side_effect = [counters, other]
+                self.assertFalse(craft._compact_counts(panel, modal))
+            lines.side_effect = [counters, counters]
+            match.side_effect = [True, True, False, True]
+            self.assertFalse(craft._compact_counts(panel, modal))
+
+    def test_900p_requires_the_counter_for_every_visible_row(self):
+        panel = np.zeros((212, 376, 3), np.uint8)
+        modal = np.zeros((213, 396, 3), np.uint8)
+        panel[50:60, 310:346] = 225
+        with (patch.object(craft.ocr, "read_lines", return_value=["(0 / 10)"]),
+              patch.object(craft, "_ingredient_matches", return_value=True)):
+            self.assertEqual(craft._compact_counts(panel, modal), ((0, 10),))
+            panel[71:81, 310:346] = 225
+            self.assertFalse(craft._compact_counts(panel, modal))
+            panel[50:60, 310:346] = 0
+            self.assertFalse(craft._compact_counts(panel, modal))
+
+    def test_compact_counter_requires_a_visible_zero_and_the_right_denominator(self):
+        image = np.zeros((213, 396, 3), np.uint8)
+        image[119:125, 190:195] = 255
+        image[120:124, 191:193] = 0
+        image[118:126, 198:202] = np.eye(4, dtype=np.uint8)[::-1].repeat(2, axis=0)[:, :, None]*255
+        image[119:125, 205:208] = 255
+        with patch.object(craft.ocr, "read_word", return_value="□/1"):
+            self.assertTrue(craft._ingredient_matches(image, 2, 0, 1))
+            self.assertFalse(craft._ingredient_matches(image, 2, 0, 2))
+            self.assertFalse(craft._ingredient_matches(image, 2, 1, 1))
+            image[119, 192] = 0
+            self.assertFalse(craft._ingredient_matches(image, 2, 0, 1))
+
+    def test_900p_partly_filled_counter_ignores_an_unreadable_rule(self):
+        image = np.zeros((213, 396, 3), np.uint8)
+        image[119:125, 190:193] = 255
+        image[118:126, 197:201] = np.eye(4, dtype=np.uint8)[::-1].repeat(2, axis=0)[:, :, None]*255
+        image[119:125, 204:209] = 255
+        with patch.object(craft.ocr, "read_word", side_effect=["17.7", "1/7"]):
+            self.assertTrue(craft._ingredient_matches(image, 2, 1, 7))
+        with patch.object(craft.ocr, "read_word", side_effect=["2/7", "1/7"]):
+            self.assertFalse(craft._ingredient_matches(image, 2, 1, 7))
+
+    def test_full_counters_require_a_tick_instead_of_a_green_patch(self):
+        image = np.zeros((213, 396, 3), np.uint8)
+        image[15:31, 187:208, 1] = 255
+        with patch.object(craft.ocr, "read_word", return_value="20/20"):
+            self.assertFalse(craft._ingredient_matches(image, 0, 20, 20))
+
+    def test_two_digit_requirement_must_match_at_both_scales(self):
+        image = np.zeros((213, 396, 3), np.uint8)
+        image[119:125, 186:191] = 255
+        image[120:124, 187:189] = 0
+        image[118:126, 194:198] = np.eye(4, dtype=np.uint8)[::-1].repeat(2, axis=0)[:, :, None]*255
+        image[119:125, 201:204] = image[119:125, 207:212] = 255
+        with patch.object(craft.ocr, "read_word") as read:
+            for other in ("10", "100", "1", "面"):
+                read.side_effect = ["0.7-10", "10", other]
+                self.assertEqual(craft._ingredient_matches(image, 2, 0, 10), other == "10")
+            self.assertEqual(read.call_args_list[-1].args[0].shape[:2], (22, 26))
 
     def test_detached_tier_does_not_authorize_another_craft(self):
         for lines in (["potion crafted", "fortune potion i", "i"],

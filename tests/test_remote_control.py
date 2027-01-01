@@ -505,15 +505,24 @@ class SessionTest(unittest.TestCase):
             commands, reply, _, _ = item
             if reply is not None:
                 reply.put([session.act(cmd) for cmd in commands])
+        clock = [0]
+
+        def advance(delay):
+            clock[0] += delay
+            return clock[0] >= 21
+
         with (patch.object(remote.time, "time", return_value=NOW),
+              patch.object(remote.time, "monotonic", side_effect=lambda: clock[0]),
               patch.object(remote, "request", side_effect=[DM, [], [msg("/stop")],
-                                                           remote.DiscordError(429, 13), {}]) as api,
-              patch.object(session.cancel, "wait", side_effect=[False, False, True]) as wait,
+                                                           remote.DiscordError(429, 13), [], [], [], [], [], {}]) as api,
+              patch.object(session.cancel, "wait", side_effect=advance) as wait,
               patch.object(session.incoming, "put", side_effect=dispatch)):
             session.serve()
         self.w.stop.assert_called_once()
-        self.assertEqual(wait.call_args_list, [call(3), call(13), call(3)])
-        self.assertEqual(api.call_args_list[-1], api.call_args_list[-2])
+        self.assertEqual(wait.call_args_list, [call(3)] * 7)
+        self.assertEqual(api.call_args_list[-1], api.call_args_list[3])
+        for request in api.call_args_list[4:-1]:
+            self.assertIn("?after=", request.args[0])
         self.assertEqual(api.call_args.args[1]["allowed_mentions"]["parse"], [])
 
     def test_ambiguous_failed_post_is_not_resent(self):

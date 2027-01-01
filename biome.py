@@ -35,6 +35,8 @@ def live_game(log, client):
     """Check that the current log still belongs to the confirmed game."""
     session = log.session
     path = log.path
+    if getattr(log, "at_menu", False) is True or getattr(session, "menu", False) is True:
+        return None
     if not (session.ready and session.accepted and session.job and path
             and client in PLAYER_LOG_SOURCES and path.parent in player_sources(client) and not path.is_symlink()):
         return None
@@ -115,6 +117,8 @@ class BiomeLog:
         self.continuous = False
         self._reading = (None, 0)
         self._replaying = False
+        self.at_menu = False
+        self.transitions = []
         self.session = RobloxSession()
         self.auras = None
 
@@ -125,6 +129,8 @@ class BiomeLog:
     @current.setter
     def current(self, name):
         previous, revision = self._reading
+        if not self._replaying and name != previous:
+            self.transitions.append(name)
         if name != previous and base_biome(name or "") != base_biome(previous or ""):
             revision += 1
         # Publish one immutable pair to the action thread. A → B → A in a
@@ -137,6 +143,7 @@ class BiomeLog:
         return (None, self._reading[1]) if self._replaying else self._reading
 
     def reset_session(self):
+        self.at_menu = False
         if self.auras:
             self.auras.reset()
         if self.track_session and self.session.job:
@@ -175,6 +182,7 @@ class BiomeLog:
             self._tail = raw[-128:]
 
     def poll(self, merchants=None):
+        self.transitions = []
         self.continuous = False
         _, path = newest_log(self.paths)
         if path is None:
@@ -199,12 +207,16 @@ class BiomeLog:
                     data = presence.read(text)
                     name = name_from_presence(data)
                     state = data.get("state") if name else None
+                    if data and data.get("state") == "In Main Menu":
+                        self.at_menu = True
+                    elif isinstance(state, str) and state.startswith("Equipped "):
+                        self.at_menu = False
                     if data is not None and not name:
                         # An unreadable event cannot authorize item use. It
                         # also tells us nothing about the last equipped aura.
                         self.current = None
                         self.continuous = False
-                    elif "! Joining game" in text or "leaveUGCGameInternal" in text:
+                    elif presence.transition(text):
                         self.continuous = False
                         self.current = None
                         if self.auras:
@@ -217,7 +229,7 @@ class BiomeLog:
                         previous = session
                         session = previous.read(
                             text, in_game=isinstance(state, str) and state.startswith("Equipped "),
-                            in_menu=state == "In Main Menu",
+                            in_menu=bool(data and data.get("state") == "In Main Menu"),
                         )
                         if session.generation != previous.generation:
                             self.continuous = False

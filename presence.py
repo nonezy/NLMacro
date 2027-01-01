@@ -7,11 +7,20 @@ import re
 # messages for a marker. A player can paste an RPC string into chat.
 MARKER = "[BloxstrapRPC]"
 LIMIT = 64 * 1024
-_PREFIX = re.compile(
+_SOURCE = (
     r"(?:\[I/Roblox\] )?"
     r"(?:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z,[\d.]+,[\da-fA-F]+,[\da-fA-F]+(?:,Info)? )?"
-    r"(?P<creator>\[FLog::CreatorOutput\] )?\[BloxstrapRPC\][ \t]*"
 )
+_HEADER = _SOURCE + r"(?P<creator>\[FLog::CreatorOutput\] )?"
+_PREFIX = re.compile(_HEADER + r"\[BloxstrapRPC\][ \t]*")
+_TORN = re.compile(_HEADER + r"(\[Blox[a-zA-Z]*)$")
+_TRANSITION = re.compile(_SOURCE + r"(?:"
+                         r"(?:\[FLog::Output\] )?! Joining game\b|"
+                         r"(?:\[FLog::UgcExperienceController\] (?:UgcExperienceController: )?)?leaveUGCGameInternal\b)")
+
+
+def transition(line):
+    return bool(_TRANSITION.match(line))
 
 
 def creator_record(line):
@@ -22,7 +31,11 @@ def creator_record(line):
 
 def started(partial):
     """Only pause on a partial event from the log source, never quoted chat."""
-    return bool(_PREFIX.match(partial[:256].decode("ascii", errors="replace")))
+    line = partial[:256].decode("ascii", errors="replace")
+    if _PREFIX.match(line):
+        return True
+    pending = _TORN.match(line)
+    return bool(pending and MARKER.startswith(pending[2]))
 
 
 def _unique(pairs):
