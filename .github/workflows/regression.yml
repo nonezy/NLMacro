@@ -22,7 +22,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libgl1
+          sudo apt-get install -y xvfb xauth libgl1 iproute2 util-linux
           cd "$RUNNER_TEMP"
           image=NLMacro-0.2.1-x86_64.AppImage
           gh release download v0.2.1 --repo "$GITHUB_REPOSITORY" --pattern "$image"
@@ -37,7 +37,12 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 2496x1664x24 -nolisten tcp' python3 -m unittest discover -s tests
           xvfb-run -a -s '-screen 0 2496x1664x24 -nolisten tcp' python3 -m unittest discover -s installer/tests
-          python3 tests/verify_webhooks_loopback.py
+      - name: Check webhook delivery with loopback only
+        run: |
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$2" "$3" tests/verify_webhooks_loopback.py
+          ' _ "$(id -un)" "$PYTHONPATH" "$(command -v python3)"
       - name: Check local UI messages and rendering
         run: |
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ui" playwright@1.62.1
